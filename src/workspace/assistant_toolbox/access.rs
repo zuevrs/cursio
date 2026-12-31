@@ -35,23 +35,8 @@ pub(super) fn named_tool(server: &str, name: &str) -> Option<String> {
     Some(format!("{} · {}", clean(server)?, clean(name)?))
 }
 
-// Outside both wire namespaces. Reset clears this restriction alongside live blocks.
-pub(super) const NO_LAUNCH_TOOLS: &str = "launch:none";
-
-fn valid(key: &str) -> bool {
-    if key == NO_LAUNCH_TOOLS {
-        return true;
-    }
-    if key.starts_with("mcp__") && !key.contains(" · ") {
-        return tool(key).as_deref() == Some(key);
-    }
-    if key.starts_with('/') {
-        return command(key).as_deref() == Some(key);
-    }
-    key.split_once(" · ").is_some_and(|(server, name)| {
-        [server, name].iter().all(|part| super::names::identifier(part).as_deref() == Some(*part))
-    })
-}
+pub(super) use crate::assistants::connectors::{NO_LAUNCH_TOOLS, NO_SERVERS};
+use crate::assistants::connectors::{read_blocks, valid_block as valid};
 
 fn folder() -> std::path::PathBuf {
     crate::config::data_dir().join("assistant-toolbox")
@@ -67,7 +52,11 @@ pub(in crate::workspace) struct Policy {
 
 impl Policy {
     pub(in crate::workspace) fn blocks_launch_tools(&self) -> bool {
-        self.keys.contains(NO_LAUNCH_TOOLS)
+        self.blocks_all_servers() || self.keys.contains(NO_LAUNCH_TOOLS)
+    }
+
+    pub(super) fn blocks_all_servers(&self) -> bool {
+        self.keys.contains(NO_SERVERS)
     }
 }
 
@@ -80,37 +69,7 @@ fn regular(path: &Path) -> Result<bool, ()> {
 }
 
 fn load(root: &Path, id: &str) -> Result<Policy, ()> {
-    if !crate::agents::valid_assistant_id(id) || root.is_symlink() {
-        return Err(());
-    }
-    let file = root.join(format!("{id}.blocked"));
-    if !regular(&file)? {
-        return Ok(Policy { owner: Some(id.to_owned()), ..Policy::default() });
-    }
-    let text = fs::read_to_string(file).map_err(|_| ())?;
-    let (header, body) = text.split_once('\n').ok_or(())?;
-    if !text.ends_with('\n') {
-        return Err(());
-    }
-    let (revision, count) = if header == "v1" {
-        (0, None)
-    } else {
-        let (owner, version) = header.strip_prefix("v2 ").and_then(|line| line.split_once(' ')).ok_or(())?;
-        if owner != id {
-            return Err(());
-        }
-        let (version, count) = version.split_once(' ').ok_or(())?;
-        (version.parse::<u64>().map_err(|_| ())?, Some(count.parse::<usize>().map_err(|_| ())?))
-    };
-    let mut keys = BTreeSet::new();
-    for key in body.lines() {
-        if !valid(key) || !keys.insert(key.to_owned()) {
-            return Err(());
-        }
-    }
-    if count.is_some_and(|count| count != keys.len() || revision == 0) {
-        return Err(());
-    }
+    let (keys, revision) = read_blocks(root, id)?;
     Ok(Policy { keys, revision, owner: Some(id.to_owned()) })
 }
 
@@ -121,15 +80,23 @@ pub(in crate::workspace) fn blocked(id: &str) -> Result<Policy, ()> {
 // Apply the ceiling after resolving the assistant, before normal project defaults.
 // The last Cursio scope wins. Never edit adapter arguments or a quoted separator.
 pub(in crate::workspace) fn restrict_line(policy: Result<Policy, ()>, line: String) -> Option<String> {
-    let Ok(policy) = policy else { return without_tools(line) };
+    let Ok(policy) = policy else { return without_servers(line) };
     let line = match policy.owner {
         Some(ref owner) => crate::agents::with_assistant(line, owner)?,
         None => line,
     };
+    if policy.blocks_all_servers() { return without_servers(line) }
     if policy.blocks_launch_tools() { without_tools(line) } else { Some(line) }
 }
 
+fn without_servers(line: String) -> Option<String> {
+    insert_option(line, " --tools no-servers")
+}
+
 pub(in crate::workspace) fn without_tools(line: String) -> Option<String> {
+    if crate::agents::saved_tools_scope(&line).is_some_and(|s| s.eq_ignore_ascii_case("no-servers")) {
+        return Some(line)
+    }
     insert_option(line, " --tools none")
 }
 
@@ -150,7 +117,7 @@ fn insert_option(mut line: String, option: &str) -> Option<String> {
 pub(crate) fn launch(id: &str, line: String) -> Option<String> {
     match blocked(id) {
         Ok(policy) => restrict_line(Ok(policy), line),
-        Err(()) => without_tools(crate::agents::with_assistant(line, id)?),
+        Err(()) => without_servers(crate::agents::with_assistant(line, id)?),
     }
 }
 
@@ -307,7 +274,8 @@ mod tests {
         assert_eq!(capped, line.replace(" -- adapter", " --assistant alpha --tools none -- adapter"));
         assert_eq!(run("beta"), line.replace(" -- adapter", " --assistant beta -- adapter"));
         assert!(restrict_line(Err(()), "other -- adapter".into()).is_none());
-        assert_eq!(restrict_line(Err(()), line.into()).unwrap(), line.replace(" -- adapter", " --tools none -- adapter"));
+        // An unreadable policy must also withhold explicitly configured connectors.
+        assert_eq!(restrict_line(Err(()), line.into()).unwrap(), line.replace(" -- adapter", " --tools no-servers -- adapter"));
         let before = load(&root, "alpha").unwrap();
         assert!(super::change(&root, "alpha", &before, None, || false).is_err());
         assert_eq!(run("alpha"), capped);
@@ -322,6 +290,22 @@ mod tests {
             return Err(());
         }
         super::change(root, id, &snapshot, Some(key), || true)
+    }
+
+    #[test]
+    fn all_servers_ceiling_survives_a_workspace_cap_and_can_be_removed_independently() {
+        let root = crate::testkit::scratch::fresh("toolbox-all-servers");
+        let line = "cursio acp --tools all -- driver --tools read";
+        let run = || restrict_line(load(&root, "bot"), line.into()).unwrap();
+        change(&root, "bot", NO_LAUNCH_TOOLS, false).unwrap();
+        change(&root, "bot", NO_SERVERS, false).unwrap();
+        let capped = without_tools(run()).unwrap();
+        assert_eq!(crate::agents::saved_tools_scope(&capped), Some("no-servers"));
+        assert_eq!(crate::agents::acp_command_of(&capped), Some("driver --tools read"));
+        change(&root, "bot", NO_SERVERS, true).unwrap();
+        assert_eq!(crate::agents::saved_tools_scope(&run()), Some("none"));
+        change(&root, "bot", NO_LAUNCH_TOOLS, true).unwrap();
+        assert_eq!(crate::agents::saved_tools_scope(&run()), Some("all"));
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::config::ChatTools;
+use crate::assistants::connectors::{self, Diagnostic, Source};
 
 /// Individual tool group within a granular `ToolScope`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -48,11 +49,17 @@ pub struct ToolScope {
     /// The scope of one window and nothing else (`attended`): the tool of the window that the person lent to the Thread (`mcp::window`), and no group of tools, no tool of the person's library, no plugin
     /// tool and no tool that asks. It is a scope of its own and no level of the others, and it is given to the agent as a server that has nothing else to give (`cursio mcp --attended`).
     pub attended: bool,
+    // Unlike workspace scope "none", this also forbids explicit assistant servers.
+    block_all_servers: bool,
     legacy: Option<ChatTools>,
 }
 
 impl ToolScope {
-    /// No tools (`none`).
+    fn no_servers() -> Self {
+        Self { block_all_servers: true, ..Self::none() }
+    }
+
+    /// No workspace tools (`none`).
     pub fn none() -> Self {
         Self::from_chat_tools(ChatTools::None)
     }
@@ -66,12 +73,13 @@ impl ToolScope {
     /// Converts a legacy `ChatTools` level into a `ToolScope`.
     pub fn from_chat_tools(level: ChatTools) -> Self {
         match level {
-            ChatTools::None => Self { read: false, all: false, groups: Vec::new(), attended: false, legacy: Some(ChatTools::None) },
+            ChatTools::None => Self { read: false, all: false, groups: Vec::new(), attended: false, block_all_servers: false, legacy: Some(ChatTools::None) },
             ChatTools::Read => Self {
                 read: true,
                 all: false,
                 groups: vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git],
                 attended: false,
+                block_all_servers: false,
                 legacy: Some(ChatTools::Read),
             },
             ChatTools::Panes => Self {
@@ -79,6 +87,7 @@ impl ToolScope {
                 all: false,
                 groups: vec![ScopeGroup::Panes, ScopeGroup::Browser, ScopeGroup::Git],
                 attended: false,
+                block_all_servers: false,
                 legacy: Some(ChatTools::Panes),
             },
             ChatTools::All => Self {
@@ -93,13 +102,14 @@ impl ToolScope {
                     ScopeGroup::Plugins,
                 ],
                 attended: false,
+                block_all_servers: false,
                 legacy: Some(ChatTools::All),
             },
         }
     }
 
-    /// Parses a single or comma-separated tool scope string (`none`, `read`, `panes`, `browser`, `git`, `all`,
-    /// or combinations like `read,browser,git`).
+    /// The standalone `no-servers` ceiling also covers a bot's explicit connectors.
+    /// Other scopes name workspace tools, including combinations like `read,browser,git`.
     pub fn parse(spec: &str) -> Result<Self, String> {
         Self::parse_on(spec, crate::win_help::here())
     }
@@ -108,6 +118,9 @@ impl ToolScope {
     /// begun with it would be told of tools that its list does not have. `all` is every tool that the system has (`cursio mcp --all`).
     pub fn parse_on(spec: &str, windows: bool) -> Result<Self, String> {
         let trimmed = spec.trim();
+        if trimmed.eq_ignore_ascii_case("no-servers") {
+            return Ok(Self::no_servers());
+        }
         if trimmed.is_empty() {
             return Err("`--tools` wants a scope (none, read, panes, browser, git, all)".to_string());
         }
@@ -181,7 +194,7 @@ impl ToolScope {
         } else {
             chosen.into_iter().collect()
         };
-        Ok(Self { read, all, groups, attended: false, legacy: None })
+        Ok(Self { read, all, groups, attended: false, block_all_servers: false, legacy: None })
     }
 
     /// Whether this scope disables `cursio mcp` injection (`none`).
@@ -266,6 +279,7 @@ pub fn scope_gives_tools(spec: &str) -> bool {
 pub fn restored_scope(spec: &str, limit: ChatTools) -> String {
     use ChatTools::{All, None as Off, Panes, Read};
     let Ok(saved) = ToolScope::parse(spec) else { return "none".into() };
+    if saved.block_all_servers { return "no-servers".into() }
     if limit == Off || saved.is_none() { return "none".into() }
     if saved.attended {
         return if matches!(limit, Panes | All) { "attended" } else { "none" }.into();
@@ -510,8 +524,11 @@ pub fn servers_for_session(
     let mut seen = BTreeSet::from([crate::mcp_setup::NAME.to_owned()]);
     let path = env("PATH");
     for spec in discover_library_mcp(library) {
-        if seen.insert(spec.name.clone()) {
+        if seen.insert(spec.name.to_ascii_lowercase()) {
             add_program(spec, path.as_deref(), &mut servers, &mut notes);
+        } else {
+            let winner = if spec.name.eq_ignore_ascii_case(crate::mcp_setup::NAME) { Source::BuiltIn } else { Source::Host };
+            notes.push(Diagnostic::Collision(winner).skip_note(&spec.name));
         }
     }
     (servers, notes)
@@ -527,20 +544,17 @@ fn add_program(mut spec: McpServerSpec, path: Option<&str>, servers: &mut Vec<Mc
     }
 }
 
-/// Bot settings have already checked the complete URL for credentials and unsafe components.
-/// Only a loopback service may receive headers over cleartext.
-fn secure_endpoint(url: &str) -> bool {
-    if url.starts_with("https://") {
-        return true;
+/// A running Thread may wake with a stricter policy than its original command.
+fn assistant_scope(scope: ToolScope, root: &Path, id: &str) -> ToolScope {
+    if scope.block_all_servers { return scope }
+    match connectors::read_blocks(root, id) {
+        Err(()) => ToolScope::no_servers(),
+        Ok((keys, _)) if keys.contains(connectors::NO_SERVERS) => ToolScope::no_servers(),
+        Ok((keys, _)) if keys.contains(connectors::NO_LAUNCH_TOOLS) => {
+            if scope.attended { ToolScope::no_servers() } else { ToolScope::none() }
+        }
+        _ => scope,
     }
-    let Some(rest) = url.strip_prefix("http://") else { return false };
-    let authority = rest.split('/').next().unwrap_or_default();
-    let host = if let Some(ip) = authority.strip_prefix('[') {
-        ip.split(']').next().unwrap_or_default()
-    } else {
-        authority.split(':').next().unwrap_or_default()
-    };
-    host.eq_ignore_ascii_case("localhost") || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// A bot's Library permissions are independent of its access to Cursio's workspace tools.
@@ -553,50 +567,64 @@ pub fn servers_for_assistant(
     store: &crate::assistants::store::Store,
     env: impl Fn(&str) -> Option<String>,
 ) -> (Vec<McpServerSpec>, Vec<String>) {
-    use crate::assistants::{connectors::Transport, id::AssistantId, opening};
+    use crate::assistants::{connectors::{Connectors, Transport}, id::AssistantId, opening};
+    if scope.block_all_servers { return (Vec::new(), Vec::new()) }
     let mut servers: Vec<_> = server_for_scope(scope, exe, &env).into_iter().collect();
     let mut notes = Vec::new();
-    if scope.attended {
-        return (servers, notes);
-    }
+    if scope.attended { return (servers, notes) }
     let snapshot = store.inspect();
     let settings = AssistantId::parse(assistant_id)
         .and_then(|id| snapshot.get(&id))
         .filter(|one| opening::readable(&snapshot) && one.is_active() && one.host.is_empty())
-        .and_then(|one| one.bot_settings().ok());
-    let Some(settings) = settings else {
+        .and_then(|one| Connectors::for_launch(one, &mut notes));
+    let Some(config) = settings else {
         notes.push("The assistant’s tool servers are unavailable.".into());
         return (servers, notes);
     };
-    let connectors = settings.connectors;
-    let mut seen = BTreeSet::from([crate::mcp_setup::NAME.to_owned()]);
     let path = env("PATH");
-    if connectors.inherit_host_mcp_servers {
-        for spec in discover_library_mcp(library) {
-            if connectors.allows_host(&spec.name) && seen.insert(spec.name.clone()) {
-                add_program(spec, path.as_deref(), &mut servers, &mut notes);
+    let program = |mut spec: McpServerSpec, servers: &mut Vec<McpServerSpec>, notes: &mut Vec<String>| {
+        if command_can_start(&spec.command, path.as_deref()).is_err() {
+            notes.push(Diagnostic::LaunchFailed.skip_note(&spec.name));
+        } else {
+            spec.command = whole_command(&spec.command, path.as_deref());
+            servers.push(spec);
+        }
+    };
+    if config.inherit_host_mcp_servers && !config.host_mcp_allowlist.is_empty() {
+        let mut host = discover_library_mcp(library);
+        for name in &config.host_mcp_allowlist {
+            if let Some(issue) = config.collision(name, Source::Host) {
+                notes.push(issue.skip_note(name));
+                continue;
             }
+            let Some(at) = host.iter().position(|spec| spec.name == *name) else {
+                notes.push(Diagnostic::LaunchFailed.skip_note(name));
+                continue;
+            };
+            program(host.remove(at), &mut servers, &mut notes);
         }
     }
-    for server in connectors.servers.into_iter().filter(|s| s.enabled) {
-        let name = server.name;
-        if !seen.insert(name.clone()) {
+    for server in config.servers.iter().filter(|s| s.enabled) {
+        let name = &server.name;
+        if let Some(issue) = config.collision(name, Source::Bot) {
+            notes.push(issue.skip_note(name));
             continue;
         }
-        let variables = || server.env_var_names.iter().filter_map(|key| {
-            env(key).filter(|value| !value.is_empty()).map(|value| (key.clone(), value))
-        });
-        match server.transport {
+        let variables = match server.resolve(&env) {
+            Ok(values) => values,
+            Err(issue) => {
+                notes.push(issue.skip_note(name));
+                continue;
+            }
+        };
+        match &server.transport {
             Transport::Stdio { command, args } => {
-                let spec = McpServerSpec { name, command, args, env: variables().collect() };
-                add_program(spec, path.as_deref(), &mut servers, &mut notes);
+                let spec = McpServerSpec { name: name.clone(), command: command.clone(), args: args.clone(), env: variables };
+                program(spec, &mut servers, &mut notes);
             }
-            Transport::StreamableHttp { url } if secure_endpoint(&url) => {
-                // There is no separate header mapping. Preserve the configured names and reject control bytes.
-                let headers = variables().filter(|(_, value)| value.bytes().all(|b| (32..=126).contains(&b))).collect();
-                servers.push(McpServerSpec { name, command: url, args: Vec::new(), env: headers });
-            }
-            Transport::StreamableHttp { .. } => notes.push(format!("MCP server {name} has an unsafe address and was left out.")),
+            Transport::StreamableHttp { url } => servers.push(McpServerSpec {
+                name: name.clone(), command: url.clone(), args: Vec::new(), env: variables,
+            }),
         }
     }
     (servers, notes)
@@ -612,8 +640,12 @@ pub(super) fn servers_here(level: ChatTools) -> Vec<McpServerSpec> {
 pub(super) fn servers_here_for(level: ChatTools, assistant: Option<&str>) -> Vec<McpServerSpec> {
     remember_skipped_mcp_notes(Vec::new());
     let scope = active_scope_for(level);
-    remember_thread_tools_env(level, &scope);
-    if scope.is_none() && assistant.is_none() {
+    let scope = match assistant {
+        Some(id) => assistant_scope(scope, &crate::config::data_dir().join("assistant-toolbox"), id),
+        None => scope,
+    };
+    remember_thread_tools_env(scope.to_chat_tools(), &scope);
+    if scope.block_all_servers || (scope.is_none() && assistant.is_none()) {
         return Vec::new();
     }
     match std::env::current_exe() {
