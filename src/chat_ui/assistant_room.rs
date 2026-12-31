@@ -1,12 +1,18 @@
 #![cfg(feature = "gui")]
 
 use super::foot_card::{FootCard, Sign, Way};
-use super::{THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
+use super::{PROSE, THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
 use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::{Attachment, Room, RoomId, State}, transcript::{DisplayRow, Sender, TopicDivider, Transcript}};
 use crate::assistant_rooms::threads::{RoomThreadId, ReplyMode};
 use crate::assistants::{id::AssistantId, lines::Pulse, snapshot::Snapshot};
 use crate::design::{self, Form, Lit, Shaped, Surface, Tone, LG, MD, SM, XS};
+use super::{media_row, narrow, send_ways, slots};
+use crate::chat_offer::{self, Builtin, Offer};
 use crate::field::Field;
+use crate::whole_letters::WholeLetters as _;
+use gpui_kit::component::input::{Paste, Textarea, TextareaState};
+use gpui_kit::component::Sizable as _;
+use gpui_kit::Focusable as _;
 use crate::scale::px;
 use crate::theme::Theme;
 use crate::workspace::{Workspace, assistant_identity};
@@ -153,6 +159,7 @@ pub(crate) enum Action {
     More, DismissMenu, Select(usize), Dismiss, Retry(Option<String>), StopAll, NewBot,
     Reply(AssistantId), Files(Vec<std::path::PathBuf>), Remove(RoomId),
     Threads, NewThread, Switch(RoomThreadId), Rename, SaveName, Mode(ReplyMode), Attach,
+    Queue, Voice, MentionFile(String), Command, EditQueued, PasteError(String),
 }
 
 /// A hit beyond recent scrollback gets a bounded view of its own topic.
@@ -188,6 +195,79 @@ impl SearchView {
     }
 }
 
+#[derive(Clone)]
+pub(crate) enum RoomField {
+    Name(Entity<Field>),
+    Draft(Entity<TextareaState>),
+}
+
+impl RoomField {
+    pub(crate) fn focus(&self, cx: &gpui_kit::App) -> gpui_kit::FocusHandle {
+        match self {
+            Self::Name(name) => name.read(cx).focus.clone(),
+            Self::Draft(input) => input.focus_handle(cx),
+        }
+    }
+}
+
+pub(crate) fn draft(window: &mut gpui_kit::Window, cx: &mut Context<TextareaState>) -> TextareaState {
+    TextareaState::new(window, cx).scroll_bounce(false).auto_grow(field::REST_ROWS, field::MAX_ROWS)
+        .submit_on_enter(true).placeholder(tr!("Message all bots, or @name for one"))
+}
+
+// A Room delivery has no way to steer a live turn. Both send keys wait for its last recipient.
+fn send_facts(working: bool, files: bool, choice: send_ways::Choice) -> send_ways::SendFacts {
+    send_ways::SendFacts { working, files, choice, stopping: false, asked: false, steers: false, takes_files: false, slash: false }
+}
+
+pub(crate) fn entered(working: bool, secondary: bool, config: &crate::config::Config) -> Option<Action> {
+    use send_ways::{SendAs, SendKey};
+    let choice = send_ways::Choice::of(config);
+    let key = if secondary { SendKey::Command } else { SendKey::Plain };
+    if key == SendKey::Plain && choice.with == crate::config::SendWith::CommandReturn { return None }
+    Some(match send_ways::ways(send_facts(working, false, choice)).of_key(key) {
+        SendAs::Send => Action::Send,
+        SendAs::Queue | SendAs::Steer => Action::Queue,
+    })
+}
+
+fn margin(width: f32) -> f32 { narrow::margin(narrow::class(width)) }
+
+fn column_width(width: f32) -> f32 {
+    (width - 2.0 * margin(width)).clamp(0.0, column_cap())
+}
+
+pub(crate) fn thread_only(text: &str) -> bool {
+    chat_offer::slash_name(text).and_then(|(name, _)| Builtin::named(name)).is_some_and(|cmd| cmd != Builtin::New)
+}
+
+pub(crate) fn slash_query(text: &str, caret: usize) -> Option<String> {
+    if caret != text.len() { return None }
+    let word = chat_offer::word_at(text, caret)?;
+    (word.kind == chat_offer::Kind::Command).then_some(word.typed)
+}
+
+// Keep the standard token verbatim in inline code. An unquoted @ is a recipient
+// in the Room protocol, even in the middle of prose. Never infer a broadcast
+// from an unrecognised address or let a file name introduce another address.
+fn file_token(path: &str) -> Option<String> {
+    if path.contains(['`', '"', '\n', '\r']) || path.match_indices('@').any(|(i, _)| mentions::address_start(&path[..i])) {
+        return None;
+    }
+    let token = Offer::File(path.to_owned()).text();
+    Some(format!("`{}` ", token.trim_end()))
+}
+
+#[derive(Default)]
+pub(crate) struct DraftLayout {
+    last: std::cell::Cell<field::Last>,
+    refused: std::cell::Cell<Option<field::Refusal>>,
+    limit: std::cell::Cell<Option<usize>>,
+    found: std::cell::RefCell<crate::file_find::Narrowing>,
+}
+
+type Picker = (AnyElement, Vec<Option<Action>>, usize);
+
 pub(crate) struct Panel<'a> {
     pub room: Option<&'a RoomCoordinator>,
     pub pulses: &'a std::collections::HashMap<AssistantId, Pulse>,
@@ -197,7 +277,12 @@ pub(crate) struct Panel<'a> {
     pub eligible: usize,
     pub dialog: Option<(gpui_kit::FocusHandle, bool)>,
     pub editing: Option<&'a [AssistantId]>,
-    pub field: Entity<Field>,
+    pub field: RoomField,
+    pub index: Option<&'a std::sync::Arc<Vec<String>>>,
+    pub layout: &'a DraftLayout,
+    pub config: &'a crate::config::Config,
+    pub queued: usize,
+    pub listening: bool,
     pub attach: gpui_kit::FocusHandle,
     pub scroll: &'a ScrollHandle,
     pub search: Option<&'a SearchView>,
@@ -224,12 +309,12 @@ fn room_pick_hint(eligible: usize, choices: usize, selected: usize) -> Option<&'
     (selected < 2).then(|| tr!("Select 2+ bots"))
 }
 
-fn picker_key(key: &str, at: usize, names: &[String]) -> Option<Action> {
+fn picker_key(key: &str, at: usize, names: &[Option<Action>]) -> Option<Action> {
     if names.is_empty() { return None; }
     match key {
         "up" => Some(Action::Select((at + names.len() - 1) % names.len())),
         "down" => Some(Action::Select((at + 1) % names.len())),
-        "tab" | "enter" => Some(Action::Mention(names.get(at)?.clone())),
+        "tab" | "enter" => names.get(at)?.clone(),
         "escape" => Some(Action::Dismiss),
         _ => None,
     }
@@ -274,7 +359,7 @@ impl gpui_kit::RenderOnce for RoomOutline {
     }
 }
 
-// Field has no internal padding. Include the inset that Thread's text area supplies.
+// The text area supplies the last inset itself.
 const TEXT_LEFT: f32 = field::SIDE + field::PLUS_CIRCLE + super::slots::GAP + field::KIT_SIDE;
 
 /// The header needs the window to follow the same hover fade as the other heads.
@@ -518,7 +603,7 @@ impl Panel<'_> {
     fn messages(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> AnyElement {
         let theme = self.theme;
         let inset = px(design::pane_head().height);
-        let mut stream = div().flex_1().min_h_0().px(px(MD)).pt(inset);
+        let mut stream = div().flex_1().min_h_0().px(px(margin(self.width))).pt(inset);
         let mut previous = None;
         let now = super::running_card::now_secs();
         let history = self.search.and_then(|hit| hit.past.as_ref()).unwrap_or_else(|| turns.history());
@@ -632,18 +717,61 @@ impl Panel<'_> {
     }
 
     fn column(&self) -> f32 {
-        (self.width - 2.0 * MD).clamp(0.0, column_cap())
+        column_width(self.width)
     }
 
-    fn composer(&self, model: &RoomViewModel, ready: bool, cx: &Context<Workspace>) -> Div {
+    fn shape(&self, draft: &TextareaState, text: &str, cx: &gpui_kit::App) -> field::Shape {
+        let bar = self.column() - 2.0 * field::SIDE_CONTROLS;
+        let items = [slots::Slot::Attach, slots::Slot::Voice, slots::Slot::Send]
+            .map(|slot| slots::Item { slot, width: slots::HEIGHT });
+        let measure = |line: &str| controls::choice_shape::words_width(cx, line, PROSE, gpui_kit::FontWeight::NORMAL);
+        let wanted = field::room_for_line(text, measure).unwrap_or_default();
+        let row = slots::one_row_for(bar, &items, None, None, wanted);
+        let fits = row.fits && field::fits_one_line(text, row.text, measure);
+        let last = field::Last { kit_rows: draft.display_map().wrap_row_count(), ..self.layout.last.get() };
+        let (rows, refused) = field::rows_planned(fits, wanted, bar, last, self.layout.refused.get());
+        let shape = field::shape(rows, !self.files.is_empty(), row.fits.then_some(row.text));
+        self.layout.last.set(field::Last { row: shape == field::Shape::OneRow, wanted, kit_rows: 0 });
+        self.layout.refused.set(refused);
+        shape
+    }
+
+    fn attachments(&self, cx: &Context<Workspace>) -> gpui_kit::Stateful<Div> {
+        let mut strip = div().id("room-files").flex().items_center().overflow_x_scroll().gap(px(media_row::GAP))
+            .mx(px(field::SIDE)).mb(px(field::GAP));
+        for (i, file) in self.files.iter().enumerate() {
+            let id = file.id.clone();
+            let key = format!("room-remove-{}", id.as_str());
+            let chip = match media_row::look_of(&file.path, false) {
+                media_row::Shape::Thumb => media_row::thumbnail(&file.path, None, Some(file.bytes),
+                    ("room-thumb", i), &format!("room-thumb-{i}"), None, None, self.theme),
+                media_row::Shape::Card => super::cards::file_chip(super::cards::file_card(&file.path, None,
+                    Some(file.bytes), None, ("room-file", i), self.theme), ("room-chip", i)),
+            };
+            let remove = controls::small_button(SharedString::from(key.clone()), assets::CLOSE, self.theme)
+                .tip_said(tr!("Remove"), None).on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    ws.room_action(Action::Remove(id.clone()), window, cx);
+                }));
+            strip = strip.child(div().flex().flex_none().items_center().child(chip).child(probe::named(remove, move || key)));
+        }
+        strip
+    }
+
+    fn composer(&self, draft: &Entity<TextareaState>, shape: field::Shape, model: &RoomViewModel, ready: bool, cx: &Context<Workspace>) -> Div {
         let stop = model.can_stop_all;
         let action = model.primary();
         let key = if stop { "room-stop" } else { "room-send" };
         let label = if stop { tr!("Stop") } else { tr!("Send") };
         let colours = send_colours(self.theme, ready, stop);
         let mut button = div().id(key).size(px(field::SEND_CIRCLE)).flex_none().flex().items_center().justify_center()
-            .shaped(Form::Round).bg(colours.fill).role(gpui_kit::Role::Button).aria_label(label)
-            .tooltip(widgets::tip(label, None, None, self.theme));
+            .shaped(Form::Round).bg(colours.fill).role(gpui_kit::Role::Button).aria_label(label);
+        let facts = send_facts(stop, !self.files.is_empty(), send_ways::Choice::of(self.config));
+        let tip = send_ways::tip(facts);
+        let mut rows: Vec<widgets::TipRow> = tip.rows.into_iter()
+            .map(|(word, key)| (word.into(), key.map(SharedString::from))).collect();
+        if stop { rows.insert(0, (label.into(), None)); }
+        button = button.tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), self.theme));
         if ready || stop {
             button = controls::fade_fill_with_press(button.cursor_pointer(), colours.hover)
                 .active(move |style| style.bg(colours.press))
@@ -663,54 +791,132 @@ impl Panel<'_> {
                 cx.stop_propagation();
                 ws.room_action(Action::Attach, window, cx);
             }));
-        let focus = self.field.read(cx).focus.clone();
+        let focus = draft.focus_handle(cx);
         let outline = RoomOutline { focus: focus.clone(), theme: self.theme };
-        div().relative().flex().items_center().min_h(px(field::ONE_ROW)).gap(px(super::slots::GAP))
+        let full = self.files.len() >= 8;
+        let input = div().min_w_0().cursor_text().whole_letters_of(draft)
+            .capture_action(cx.listener(move |ws, _: &Paste, window, cx| {
+                let Some(item) = cx.read_from_clipboard() else { return };
+                let Some(size) = super::picture_size_on(&item) else { return };
+                cx.stop_propagation();
+                let action = if full {
+                    Action::PasteError(tr!("Review the updated draft and attachments before sending.").into())
+                } else if let Some(why) = super::refusal_words(tr!("Pasted image"), size, false, "") {
+                    Action::PasteError(why)
+                } else if let Some(picture) = super::picture_on(&item) {
+                    match super::keep_picture(&picture, &super::pasted_dir()) {
+                        Ok(path) => Action::Files(vec![path]),
+                        Err(error) => Action::PasteError(crate::io_words::why(&error)),
+                    }
+                } else { return };
+                ws.room_action(action, window, cx);
+            }))
+            .on_action(cx.listener(|_, _: &crate::actions::PasteClipboard, window, cx| window.dispatch_action(Box::new(Paste), cx)))
+            .child(Textarea::new(draft).appearance(false).bordered(false).xsmall().text_size(px(PROSE)).line_height(px(field::LINE)));
+        let voice = controls::icon_button("room-voice", assets::MIC, self.theme).selected(self.listening)
+            .tip_said(if self.listening { tr!("Stop recording") } else { tr!("Dictate") }, None)
+            .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                ws.room_action(Action::Voice, window, cx);
+            }));
+        let mut card = div().relative().flex().flex_col().min_h(px(field::rest_height(shape)))
             .shaped(Form::Composer).bg(design::block_fill(&self.theme))
+            .on_drop(cx.listener(|ws, paths: &gpui_kit::ExternalPaths, window, cx| {
+                ws.room_action(Action::Files(paths.paths().to_vec()), window, cx);
+            }));
+        let mut bar = div().flex().items_center().gap(px(slots::GAP))
             .pl(px(field::SIDE_CONTROLS + field::PLUS_INSET)).pr(px(field::SIDE_CONTROLS + field::SEND_INSET))
-            .child(probe::named(div().flex_none().child(attach), || "room-attach".into()))
-            .child(div().min_w_0().flex_1().px(px(field::KIT_SIDE)).cursor_text()
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
-                .child(self.field.clone()))
-            .child(probe::named(button.child(mark), || key.into()))
+            .child(probe::named(div().flex_none().child(attach), || "room-attach".into()));
+        if shape == field::Shape::OneRow {
+            let editor = draft.clone();
+            bar = bar.h(px(field::ONE_ROW)).child(input.flex_1())
+                .on_children_prepainted(move |_, window, cx| {
+                    if editor.read(cx).display_map().wrap_row_count() > field::REST_ROWS { window.request_animation_frame(); }
+                });
+        } else {
+            let mut top = div().w_full().min_w_0().flex().flex_col().pt(px(field::TOP)).pb(px(field::GAP));
+            if !self.files.is_empty() { top = top.child(self.attachments(cx)); }
+            card = card.child(top.child(input.px(px(field::TEXT_INSET))));
+            bar = bar.pb(px(field::BOTTOM)).child(div().flex_1());
+        }
+        card.on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
+            .child(bar.child(probe::named(voice, || "room-voice".into()))
+                .child(probe::named(button.child(mark), || key.into())))
             .child(outline)
     }
 
-    fn mentions(&self, names: &[(AssistantId, String)], before: &str, cx: &Context<Workspace>) -> Option<(AnyElement, Vec<String>, usize)> {
-        let query = mentions::query(before)?;
+    fn suggestions(&self, names: &[(AssistantId, String)], text: &str, caret: usize, shape: field::Shape,
+        cx: &Context<Workspace>) -> Option<Picker>
+    {
         if self.dismissed || self.more || self.managing || self.switching { return None; }
-        let single = self.room.and_then(|turns| match &turns.room().reply_mode {
-            ReplyMode::Single(id) => Some(id),
-            _ => None,
-        });
-        let mut choices = names.iter().filter(|(id, name)| single.is_none_or(|only| only == id) && mentions::matches(name, query))
-            .map(|(id, name)| (Some(id), name.clone())).collect::<Vec<_>>();
-        // A member called All takes precedence in the address parser too.
-        if single.is_none() && mentions::matches("all", query) && !names.iter().any(|(_, name)| name.eq_ignore_ascii_case("all")) {
-            choices.push((None, "all".to_owned()));
+        let before = text.get(..caret)?;
+        let mut choices = Vec::new();
+        if let Some(typed) = slash_query(text, caret) {
+            let mut commands = Builtin::ALL;
+            commands.sort_by_key(|cmd| *cmd != Builtin::New);
+            for command in commands {
+                let Some(name) = command.names().iter().find(|name| mentions::matches(name, &typed)) else { continue };
+                let enabled = command == Builtin::New;
+                let hint = if enabled { tr!("New topic") } else { command.about() };
+                choices.push((format!("room-command-{name}"), format!("/{name}"), Some(hint.into()), None,
+                    enabled.then_some(Action::Command)));
+            }
+        } else {
+            let query = mentions::query(before)?;
+            let single = self.room.and_then(|turns| match &turns.room().reply_mode {
+                ReplyMode::Single(id) => Some(id),
+                _ => None,
+            });
+            for (id, name) in names {
+                if single.is_none_or(|only| only == id) && mentions::matches(name, query) {
+                    choices.push((format!("room-suggest-{}", id.as_str()), format!("@{name}"),
+                        Some(self.status(id).into()), Some(self.face(id)), Some(Action::Mention(name.clone()))));
+                }
+            }
+            if single.is_none() && mentions::matches("all", query) && !names.iter().any(|(_, name)| name.eq_ignore_ascii_case("all")) {
+                choices.push(("room-suggest-all".into(), "@all".into(), Some(tr!("Everyone in room").into()), None,
+                    Some(Action::Mention("all".to_owned()))));
+            }
+            let files = self.index.map(|index| {
+                self.layout.found.borrow_mut().is_for(index);
+                chat_offer::files_kept(index, query, 8, Some(&self.layout.found))
+            }).unwrap_or_default();
+            for offer in files {
+                let Offer::File(path) = offer else { continue };
+                if let Some(token) = file_token(&path) {
+                    let icon = crate::files_list::icon_small_of(&path, false);
+                    choices.push((format!("room-file-{}", choices.len()), path, None,
+                        Some(div().child(glyph(icon, controls::ICON, self.theme.text_dim))), Some(Action::MentionFile(token))));
+                }
+            }
         }
         if choices.is_empty() { return None; }
         let at = self.selection.min(choices.len() - 1);
         let width = MENU.min(self.column());
-        let caret = controls::choice_shape::words_width(cx, before, THREAD_ROW, gpui_kit::FontWeight::NORMAL);
-        let left = (TEXT_LEFT + caret).min(self.column() - width);
-        let mut list = widgets::card_of(self.theme, design::POP).id("room-mentions").absolute().occlude().p(px(XS))
-            .left(px(left)).bottom(px(field::ONE_ROW + XS)).w(px(width));
+        let line = before.rsplit('\n').next().unwrap_or_default();
+        let offset = controls::choice_shape::words_width(cx, line, PROSE, gpui_kit::FontWeight::NORMAL);
+        let inset = if shape == field::Shape::OneRow { TEXT_LEFT } else { field::SIDE };
+        let left = (inset + offset).min(self.column() - width);
+        let mut list = widgets::card_of(self.theme, design::POP).id("room-mentions").occlude().p(px(XS)).w(px(width))
+            .overflow_y_scroll();
         let rows = ((self.height - 120.0) / design::card::ROW).floor().clamp(2.0, 6.0) as usize;
-        // Keep the broadcast choice in sight while the member window follows the keyboard.
-        let broadcast = choices.last().is_some_and(|(id, _)| id.is_none());
-        let visible = rows - usize::from(broadcast);
-        let first = at.saturating_sub(visible - 1).min(choices.len().saturating_sub(rows));
-        for (i, (id, name)) in choices.iter().enumerate() {
-            if id.is_some() && !(first..first + visible).contains(&i) { continue; }
-            let (key, hint, face) = match id {
-                Some(id) => (id.as_str(), self.status(id), Some(self.face(id))),
-                None => ("all", tr!("Everyone in room"), None),
+        let actions = choices.iter().map(|row| row.4.clone()).collect();
+        let scroll = ScrollHandle::new();
+        scroll.scroll_to_item(at);
+        list = list.track_scroll(&scroll);
+        for (i, (key, label, hint, face, action)) in choices.into_iter().enumerate() {
+            let child = if let Some(action) = action {
+                self.row(key, label, hint, face, i == at, action, cx)
+            } else {
+                widgets::menu_row(SharedString::from(key.clone()), label.clone(), hint.clone(), None, false, i == at, self.theme)
+                    .h(px(design::card::ROW)).flex_none().tooltip(widgets::tip(tr!("Thread only"), None, None, self.theme))
+                    .into_any_element()
             };
-            list = list.child(self.row(format!("room-suggest-{key}"), format!("@{name}"), Some(hint.into()), face,
-                i == at, Action::Mention(name.clone()), cx));
+            list = list.child(child);
         }
-        Some((list.into_any_element(), choices.into_iter().map(|(_, name)| name).collect(), at))
+        let list = list.max_h(px(rows as f32 * design::card::ROW + 2.0 * XS));
+        let popup = div().absolute().left(px(left)).bottom(gpui_kit::relative(1.0)).pb(px(XS)).child(list);
+        Some((popup.into_any_element(), actions, at))
     }
 
     fn pick_row(&self, member: Option<&AssistantId>, selected: &[AssistantId], cx: &Context<Workspace>) -> AnyElement {
@@ -773,8 +979,9 @@ impl Panel<'_> {
         let head = div().flex().flex_none().h(px(46.0)).items_center().px(px(LG))
             .child(div().flex_1().text_size(px(14.0)).font_weight(crate::theme::medium()).child(tr!("New room")))
             .child(probe::named(close, || "room-close".into()));
+        let RoomField::Name(title) = &self.field else { return div().into_any_element() };
         let state = if focused { controls::FieldState::Focused } else { controls::FieldState::Rest };
-        let input = controls::field_well(&theme, state).h(px(controls::CONTROL)).mx(px(LG)).flex_none().child(self.field.clone());
+        let input = controls::field_well(&theme, state).h(px(controls::CONTROL)).mx(px(LG)).flex_none().child(title.clone());
         let members = div().flex().flex_none().items_center().mt(px(LG)).mb(px(XS)).px(px(LG))
             .text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
             .child(div().flex_1().child(tr!("Members"))).child(count);
@@ -790,7 +997,7 @@ impl Panel<'_> {
         let footer = div().flex().flex_none().items_center().gap(px(XS)).px(px(LG)).pt(px(MD)).pb(px(LG))
             .child(div().flex_1().min_w_0().text_size(px(THREAD_SMALL)).line_height(px(LG)).text_color(theme.text_dim).child(hint))
             .child(probe::named(cancel, || "room-cancel".into())).child(probe::named(create, || "room-save".into()));
-        let field = self.field.read(cx).focus.clone();
+        let field = title.read(cx).focus.clone();
         let sheet = widgets::card_of(theme, design::SHEET).w(px(400.0)).max_w_full().max_h_full()
             .text_size(px(THREAD_META)).text_color(theme.text)
             .child(head).child(probe::named(input, || "room-name".into())).child(members).child(list)
@@ -830,79 +1037,81 @@ impl Panel<'_> {
         let mut body = div().relative().flex().flex_col().size_full().text_size(px(THREAD_META)).text_color(theme.text)
             .child(self.messages(turns, cx)).child(veil).child(self.header(turns, cx));
         let mut foot = div().relative().flex().flex_col().gap(px(XS));
-        let mut submit = None;
+        let RoomField::Draft(editor) = &self.field else { return div().into_any_element() };
         let mut picker = None;
         let mut menu = None;
         let mut warning = self.error.map(str::to_owned);
         if self.more || self.managing || self.switching { menu = Some(self.menu(turns, model.can_stop_all, cx)); }
         if turns.room().archived {
-            body = body.track_focus(&self.field.read(cx).focus);
+            body = body.track_focus(&editor.focus_handle(cx));
             foot = foot.child(self.archived(cx));
         } else {
-            let draft = self.field.read(cx);
+            let most = field::most_rows(Some(self.height), if self.files.is_empty() { 0.0 } else { media_row::THUMB + field::GAP });
+            if self.layout.limit.replace(Some(most)).unwrap_or(field::MAX_ROWS) != most {
+                editor.update(cx, |input, cx| input.set_auto_grow(field::REST_ROWS, most, cx));
+            }
+            let draft = editor.read(cx);
+            let text = draft.value();
+            let shape = self.shape(draft, &text, cx);
             let names = turns.room().members.iter().map(|id| (id.clone(), self.name(id))).collect::<Vec<_>>();
-            let before = draft.text().get(..draft.caret(cx)).unwrap_or_default();
-            let too_long = draft.text().len() > 16384;
-            let new_topic = !too_long && TopicDivider::command_title(draft.text()).is_some();
+            let too_long = text.len() > 16384;
+            let new_topic = !too_long && TopicDivider::command_title(&text).is_some();
             let mode = &turns.room().reply_mode;
-            let suggestions = if too_long || new_topic { None } else { self.mentions(&names, before, cx) };
+            let suggestions = if too_long || new_topic { None } else { self.suggestions(&names, &text, draft.cursor(), shape, cx) };
             let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) }
-                else if new_topic { None } else { invalid_address(draft.text(), &names) };
-            let needs_address = !too_long && !new_topic && !draft.text().trim().is_empty()
-                && mentions::route(draft.text(), &names, mode).is_none();
+                else if thread_only(&text) { Some(tr!("Thread only").to_owned()) }
+                else if new_topic { None } else { invalid_address(&text, &names) };
+            let needs_address = !too_long && !new_topic && !text.trim().is_empty()
+                && mentions::route(&text, &names, mode).is_none();
             if invalid.is_none() && needs_address && suggestions.is_none() {
                 foot = foot.child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
                     .child(self.mode_label(mode)));
             }
-            let ready = !needs_address && invalid.is_none() && !draft.text().trim().is_empty();
+            let ready = !needs_address && invalid.is_none() && !text.trim().is_empty();
             if suggestions.is_none() { warning = warning.or(invalid); }
-            if ready && !model.can_stop_all { submit = Some(Action::Send); }
+            if self.queued > 0 {
+                let count = tr_f!("{n} queued", n = self.queued);
+                let queued = controls::chip("room-queue", count, theme).on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
+                    ws.room_action(Action::EditQueued, window, cx);
+                }));
+                foot = foot.child(div().flex().child(probe::named(queued, || "room-queue".into())));
+            }
             if new_topic {
                 foot = foot.child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
                     .child(tr!("Add --summary followed by the text to keep.")));
             }
-            for file in self.files {
-                let id = file.id.clone();
-                let key = format!("room-remove-{}", id.as_str());
-                let name = std::path::Path::new(&file.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let remove = controls::chip(SharedString::from(key.clone()), tr!("Remove"), theme)
-                    .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
-                        ws.room_action(Action::Remove(id.clone()), window, cx);
-                    }));
-                foot = foot.child(div().flex().items_center().gap(px(SM)).child(div().truncate().child(name))
-                    .child(probe::named(remove, move || key)));
-            }
-            foot = foot.child(self.composer(&model, ready, cx))
-                .on_drop(cx.listener(|ws, paths: &gpui_kit::ExternalPaths, window, cx| {
-                    ws.room_action(Action::Files(paths.paths().to_vec()), window, cx);
-                }));
+            foot = foot.child(self.composer(editor, shape, &model, ready, cx));
             if let Some((list, choices, at)) = suggestions {
                 foot = foot.child(list);
                 picker = Some((choices, at));
             }
         }
         if let Some(message) = warning {
-            body = body.child(in_column(div().px(px(MD)).text_color(theme.warn).child(message)));
+            body = body.child(div().px(px(margin(self.width))).child(in_column(div().text_color(theme.warn).child(message))));
         }
         let menu_open = menu.is_some();
         let renaming = self.rename.is_some();
         let attach = self.attach.clone();
-        body.child(div().flex_none().px(px(MD)).pb(px(field::FOOT_GAP)).child(in_column(foot))).children(menu)
+        body.child(div().flex_none().px(px(margin(self.width))).pb(px(super::S2)).child(in_column(foot))).children(menu)
             .capture_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.modifiers.modified() { return; }
                 let key = event.keystroke.key.as_str();
-                let action = if menu_open {
+                // Only plain picker keys are ours. The kit handles IME, Shift+Return
+                // and emits PressEnter with the platform's secondary modifier.
+                let action = if event.keystroke.modifiers.modified() {
+                    None
+                } else if menu_open {
                     if key == "enter" && renaming { Some(Action::SaveName) } else { (key == "escape").then_some(Action::DismissMenu) }
                 } else if attach.is_focused(window) && matches!(key, "enter" | "space") {
                     Some(Action::Attach)
                 } else if let Some((choices, at)) = &picker {
+                    if matches!(key, "enter" | "tab") && choices.get(*at).is_some_and(Option::is_none) {
+                        cx.stop_propagation();
+                        window.prevent_default();
+                        return;
+                    }
                     picker_key(key, *at, choices)
                 } else {
-                    match key {
-                        "escape" => Some(Action::Close),
-                        "enter" => submit.clone(),
-                        _ => None,
-                    }
+                    (key == "escape").then_some(Action::Close)
                 };
                 if let Some(action) = action {
                     cx.stop_propagation();
@@ -919,6 +1128,61 @@ mod tests {
     use crate::assistant_rooms::record::{Room, RoomId};
     use crate::assistants::id::ProjectId;
     use crate::theme::Appearance;
+
+    #[test]
+    fn room_column_keeps_the_thread_margins_and_width_cap() {
+        for width in [narrow::SMALL_FROM, narrow::MEDIUM_FROM, narrow::WIDE_FROM, column_cap() * 2.0] {
+            let sides = 2.0 * narrow::margin(narrow::class(width));
+            assert_eq!(column_width(width), (width - sides).min(column_cap()));
+        }
+        assert_eq!(column_width(0.0), 0.0);
+    }
+
+    #[test]
+    fn return_writes_a_line_only_when_the_secondary_key_sends() {
+        use crate::config::{Config, SendWith, SendWhileWorking};
+        let mut keys = Config::default();
+        keys.send_with = Some(SendWith::Return);
+        keys.send_while_working = Some(SendWhileWorking::Steer);
+        assert!(matches!(entered(false, false, &keys), Some(Action::Send)));
+        assert!(matches!(entered(true, false, &keys), Some(Action::Queue)));
+        assert!(matches!(entered(true, true, &keys), Some(Action::Queue)));
+        keys.send_with = Some(SendWith::CommandReturn);
+        assert!(entered(false, false, &keys).is_none());
+        assert!(entered(true, false, &keys).is_none());
+        assert!(matches!(entered(false, true, &keys), Some(Action::Send)));
+        assert!(matches!(entered(true, true, &keys), Some(Action::Queue)));
+    }
+
+    #[test]
+    fn a_file_offer_keeps_the_bot_address_and_cannot_create_a_broadcast() {
+        let names = ["Lee", "Mo"].map(|name| (AssistantId::fresh(|_| false).unwrap(), name.to_owned()));
+        let index = vec!["src/my file.rs".to_owned()];
+        let query = mentions::query("@Lee check @file").unwrap();
+        let offers = chat_offer::files_kept(&index, query, 8, None);
+        let Offer::File(path) = &offers[0] else { panic!("expected a file") };
+        let token = file_token(path).unwrap();
+        assert!(token.contains(offers[0].text().trim()));
+        let text = format!("@Lee check {token}");
+        assert_eq!(mentions::recipients(&text, &names), Some(vec![names[0].0.clone()]));
+        assert!(mentions::route(&token, &names, &ReplyMode::Mentions).is_none());
+        assert!(mentions::recipients(&format!("@missing {token}"), &names).is_none());
+        assert_eq!(mentions::recipients(&format!("@all {token}"), &names), mentions::recipients("@all", &names));
+        assert!(file_token("src/a @all").is_none());
+    }
+
+    #[test]
+    fn commands_complete_only_the_first_word_of_an_otherwise_empty_draft() {
+        assert_eq!(slash_query("/", 1).as_deref(), Some(""));
+        assert_eq!(slash_query("/ne", 3).as_deref(), Some("ne"));
+        for text in ["ask /new", "/new title", "/src/file", " /new", "text\n/new"] {
+            assert!(slash_query(text, text.len()).is_none());
+        }
+        assert!(slash_query("/ne title", 3).is_none());
+        assert!(thread_only("/model"));
+        assert!(!thread_only("/new topic --summary context"));
+        assert!(!thread_only("look in /model"));
+    }
 
     #[test]
     fn search_locates_the_exact_message_across_dividers_and_context_eviction() {
@@ -974,7 +1238,7 @@ mod tests {
 
     #[test]
     fn picker_wraps_and_inserts_without_sending() {
-        let names = ["Lee".to_owned(), "all".to_owned()];
+        let names = ["Lee", "all"].map(|name| Some(Action::Mention(name.to_owned())));
         assert!(matches!(picker_key("up", 0, &names), Some(Action::Select(1))));
         assert!(matches!(picker_key("down", 1, &names), Some(Action::Select(0))));
         for key in ["tab", "enter"] {

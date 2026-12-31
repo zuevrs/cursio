@@ -8,7 +8,9 @@ use crate::assistant_rooms::{
 };
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::chat::{How, Item};
-use crate::chat_ui::assistant_room::{Action, Dispatch, Panel, SearchView, reviewed_files};
+use crate::chat_ui::assistant_room::{self, Action, Dispatch, DraftLayout, Panel, RoomField, SearchView, reviewed_files};
+use gpui_kit::component::input::{InputEvent, TextareaState};
+use std::collections::VecDeque;
 use std::cell::RefCell;
 use std::sync::Arc;
 use crate::assistants::snapshot::Snapshot;
@@ -19,6 +21,14 @@ pub(super) struct Host {
     live: HashMap<RoomId, Live>,
     open: HashMap<PaneId, Open>,
     creating: HashMap<PaneId, Open>,
+    mentions: Option<ProjectFiles>,
+    dictating: Option<(Key, std::rc::Rc<Cell<bool>>)>,
+}
+
+struct ProjectFiles {
+    project: ProjectId,
+    files: Arc<Vec<String>>,
+    fresh: Option<Instant>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -31,7 +41,7 @@ struct Open {
     rename: Option<Entity<Field>>,
     project: ProjectId,
     id: Option<RoomId>,
-    field: Entity<Field>,
+    field: RoomField,
     shown: RefCell<Option<std::rc::Rc<Snapshot>>>,
     editing: Option<Vec<AssistantId>>,
     returning: Cell<bool>,
@@ -65,7 +75,11 @@ struct Live {
 
 struct Running {
     turns: RoomCoordinator,
-    draft: Entity<Field>,
+    draft: Entity<TextareaState>,
+    layout: DraftLayout,
+    followups: VecDeque<Followup>,
+    posting: bool,
+    queue_paused: bool,
     flights: HashMap<String, Flight>,
     files: Vec<Attachment>,
     adding_files: bool,
@@ -81,13 +95,31 @@ struct Running {
     reviewing: HashMap<String, gpui_kit::Task<Option<Target>>>,
 }
 
+struct Followup {
+    text: String,
+    names: Vec<(AssistantId, String)>,
+    mode: ReplyMode,
+    files: Vec<Attachment>,
+}
+
+impl Followup {
+    fn start(&self, turns: &mut RoomCoordinator, at: u64) -> bool {
+        let current = turns.room();
+        if self.mode != current.reply_mode || !current.members.iter().eq(self.names.iter().map(|(id, _)| id)) {
+            return false;
+        }
+        let Some(request) = RoomId::fresh() else { return false };
+        turns.post(&self.names, request.as_str(), &self.text, at, self.files.clone()).is_ok()
+    }
+}
+
 enum Write {
     New(PaneId, RoomThreadId),
     Select,
     Rename(String),
     Mode(ReplyMode),
     Read(PaneId),
-    Post { draft: String, names: Vec<(AssistantId, String)> },
+    Post { draft: String, names: Vec<(AssistantId, String)>, queued: bool },
     Resume,
     Checkpoint,
     Stop,
@@ -202,25 +234,50 @@ impl Live {
         self.threads.values().find_map(|r| r.owner.clone())
     }
 
-    fn ensure(&mut self, id: &RoomThreadId, theme: crate::theme::Theme, window: &mut Window, cx: &mut Context<Workspace>)
+    fn ensure(&mut self, id: &RoomThreadId, window: &mut Window, cx: &mut Context<Workspace>)
         -> Option<&mut Running>
     {
         if !self.threads.contains_key(id) {
             let turns = self.store.coordinator(id)?;
-            let draft = cx.new(|cx| Field::new(tr!("Message all bots, or @name for one"), theme, crate::chat_ui::THREAD_ROW, window, cx));
-            cx.subscribe(&draft, |ws, field, _: &crate::field::FieldEvent, cx| {
-                for open in ws.projects.rooms.open.values_mut().filter(|open| open.field == field) {
-                    open.selection = 0;
-                    open.dismissed = false;
-                    open.error = None;
+            let draft = cx.new(|cx| assistant_room::draft(window, cx));
+            cx.subscribe_in(&draft, window, |ws, field, event: &InputEvent, window, cx| {
+                let Some(pane) = ws.tabs.get(ws.active).map(|tab| tab.focused) else { return };
+                let host = &mut ws.projects.rooms;
+                if host.creating.contains_key(&pane) { return }
+                let Some(open) = host.open.get_mut(&pane) else { return };
+                if !matches!(&open.field, RoomField::Draft(editor) if editor == field) { return }
+                match event {
+                    InputEvent::Change => {
+                        open.selection = 0;
+                        open.dismissed = false;
+                        open.error = None;
+                        let project = open.project.clone();
+                        let input = field.read(cx);
+                        if input.value().get(..input.cursor()).and_then(query).is_some() {
+                            ws.room_project_files(project, cx);
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { shift: false, secondary } if !open.more && !open.managing && !open.switching => {
+                        let Some(key) = open.key() else { return };
+                        let Some(live) = host.thread(&key) else { return };
+                        if live.turns.room().archived || !field.focus_handle(cx).is_focused(window) { return }
+                        let working = live.turns.active().is_some() || live.turns.pending() != 0;
+                        if let Some(action) = assistant_room::entered(working, *secondary, &ws.config) {
+                            ws.room_action(action, window, cx);
+                        } else {
+                            field.update(cx, |input, cx| input.replace("\n", window, cx));
+                        }
+                    }
+                    _ => {}
                 }
-                cx.notify();
             }).detach();
             cx.observe(&draft, |_, _, cx| cx.notify()).detach();
             let scroll = ScrollHandle::new();
             scroll.scroll_to_bottom();
             self.threads.insert(id.clone(), Running {
                 turns, draft, scroll, search: None, flights: HashMap::new(),
+                layout: DraftLayout::default(), followups: VecDeque::new(), posting: false, queue_paused: false,
                 files: Vec::new(), adding_files: false, drive: 0, error: None, owner: None,
                 saving: false, stopping: false, people: None, reviewing: HashMap::new(),
             });
@@ -272,6 +329,27 @@ impl Workspace {
         let root = self.memory_key_of(self.current_directory(cx).as_deref())
             .unwrap_or_else(|| crate::config::data_dir().join("assistant_rooms"));
         Some(ProjectId::of("", &root))
+    }
+
+    /// Use the same bounded, ignore-aware project walk as Thread mentions. A personal
+    /// Room does not acquire the underlying pane's Project by opening over it.
+    fn room_project_files(&mut self, project: ProjectId, cx: &mut Context<Self>) {
+        if &project == Room::home_project() || self.projects.rooms.mentions.as_ref().is_some_and(|index|
+            index.project == project && index.fresh.is_none_or(|at| at.elapsed() < Duration::from_secs(15))) { return }
+        let Some(root) = self.memory_key_of(self.current_directory(cx).as_deref()) else { return };
+        if ProjectId::of("", &root) != project || crate::disk::too_wide_to_index(&root, &crate::os_paths::home_dir()) { return }
+        self.projects.rooms.mentions = Some(ProjectFiles { project: project.clone(), files: Arc::default(), fresh: None });
+        let walk = cx.background_executor().spawn(async move { crate::chat_offer::walk::index_for_mentions(&root) });
+        cx.spawn(async move |this, cx| {
+            let files = walk.await;
+            let _ = this.update(cx, |ws, cx| {
+                if let Some(index) = ws.projects.rooms.mentions.as_mut().filter(|index| index.project == project) {
+                    index.files = Arc::new(files);
+                    index.fresh = Some(Instant::now());
+                    cx.notify();
+                }
+            });
+        }).detach();
     }
 
     /// Only a saved room visible over the focused pane owns a sidebar selection.
@@ -383,21 +461,21 @@ impl Workspace {
             };
             let pending = room.threads().filter(|t| t.pending()).map(|t| t.id.clone()).collect::<Vec<_>>();
             for id in pending {
-                if let Some(r) = live.ensure(&id, self.theme, window, cx)
+                if let Some(r) = live.ensure(&id, window, cx)
                     && r.owner.is_none() && !r.saving && r.turns.next_speaker().is_some()
                 { resume.push(Key(key.clone(), id)); }
             }
-            let Some(live) = live.ensure(&thread, self.theme, window, cx) else { return };
+            let Some(live) = live.ensure(&thread, window, cx) else { return };
             live.search = search;
             live.scroll = ScrollHandle::new();
             if live.search.is_none() { live.scroll.scroll_to_bottom(); }
-            live.draft.clone()
+            RoomField::Draft(live.draft.clone())
         } else {
             let title = cx.new(|cx| Field::new(tr!("Room name"), self.theme, 13.0, window, cx));
             cx.observe(&title, |_, _, cx| cx.notify()).detach();
-            title
+            RoomField::Name(title)
         };
-        field.read(cx).focus.clone().focus(window, cx);
+        field.focus(cx).focus(window, cx);
         let open = Open { thread, window: window.window_handle(), switching: false, rename: None,
             project, shown: RefCell::default(), managing: false, more: false, selection: 0, dismissed: false, returning: Cell::new(false),
             read_error: None, editing: id.is_none().then(Vec::new), id, field, deleting: false, error: None };
@@ -469,10 +547,15 @@ impl Workspace {
         }
         let scroll = ScrollHandle::new();
         let pulses = if live.is_some() { self.assistant_pulses(&people, cx) } else { HashMap::new() };
+        let layout = DraftLayout::default();
         let panel = Panel {
+            config: &self.config, layout: live.map_or(&layout, |r| &r.layout),
+            index: host.mentions.as_ref().filter(|index| index.project == open.project).map(|index| &index.files),
+            queued: live.map_or(0, |r| r.followups.len()),
+            listening: host.dictating.as_ref().is_some_and(|(key, _)| open.key().as_ref() == Some(key)),
             dialog: dialog.map(|window| {
                 let trap = self.assistants.stop_of("room-dialog", cx);
-                (trap, open.field.read(cx).focus.is_focused(window))
+                (trap, open.field.focus(cx).is_focused(window))
             }),
             attach: self.assistants.stop_of("room-attach", cx),
             switching: open.switching, rename: open.rename.clone(),
@@ -504,7 +587,7 @@ impl Workspace {
         let saving = matches!(action, Action::Save);
         let result = match action {
             Action::DismissMenu => {
-                if open.rename.is_some() { open.field.read(cx).focus.clone().focus(window, cx); }
+                if open.rename.is_some() { open.field.focus(cx).focus(window, cx); }
                 open.dismiss();
                 Ok(())
             }
@@ -517,7 +600,7 @@ impl Workspace {
             Action::Dismiss => { open.dismissed = true; Ok(()) }
             Action::Retry(operation) => open.key().map_or(Ok(()), |id| self.resume_room(&id, operation.as_deref(), window, cx)),
             Action::Attach => {
-                open.field.read(cx).focus.clone().focus(window, cx);
+                open.field.focus(cx).focus(window, cx);
                 self.pick_room_files(pane, &open, window, cx);
                 Ok(())
             }
@@ -532,7 +615,7 @@ impl Workspace {
             Action::StopAll => open.key().map_or(Ok(()), |id| self.stop_room(&id, window, cx)),
             Action::Close => {
                 if let Some(previous) = self.projects.rooms.open.get(&pane) {
-                    previous.field.read(cx).focus.clone().focus(window, cx);
+                    previous.field.focus(cx).focus(window, cx);
                 } else {
                     self.focus_current(window, cx);
                 }
@@ -550,26 +633,39 @@ impl Workspace {
                 }
                 Ok(())
             }
-            Action::Mention(name) => {
-                open.field.update(cx, |field, cx| {
-                    field.focus.focus(window, cx);
-                    let caret = field.caret(cx);
-                    let Some(before) = field.text().get(..caret) else { return };
-                    if let Some(token) = query(before) {
-                        let start = caret - token.len();
-                        let after = &field.text()[caret..];
-                        let rest = after.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
-                        let space = if rest.starts_with(char::is_whitespace) { "" } else { " " };
-                        let text = format!("{}{name}{space}{rest}", &before[..start]);
-                        field.restore(&text, start + name.len() + space.len(), window, cx);
-                    } else {
-                        let prefix = if before.is_empty() || before.ends_with(char::is_whitespace) { "" } else { " " };
-                        field.type_text(&format!("{prefix}@{name} "), window, cx);
-                    }
-                });
+            Action::Mention(_) | Action::MentionFile(_) | Action::Command => {
+                if let RoomField::Draft(editor) = &open.field {
+                    editor.focus_handle(cx).focus(window, cx);
+                    editor.update(cx, |input, cx| {
+                        let caret = input.cursor();
+                        let text = input.value();
+                        let Some(before) = text.get(..caret) else { return };
+                        if matches!(action, Action::Command) {
+                            if assistant_room::slash_query(&text, caret).is_some() {
+                                input.set_selected_range(0..caret, cx);
+                                input.replace("/new ", window, cx);
+                            }
+                            return;
+                        }
+                        let Some(query) = query(before) else { return };
+                        let start = caret - query.len() - 1;
+                        let rest = text[caret..].trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+                        let token = match action {
+                            Action::Mention(name) => format!("@{name} "),
+                            Action::MentionFile(token) => token,
+                            _ => return,
+                        };
+                        input.set_selected_range(start..text.len() - rest.len(), cx);
+                        let token = if rest.starts_with(char::is_whitespace) { token.trim_end().to_owned() } else { token };
+                        input.replace(token, window, cx);
+                    });
+                }
                 Ok(())
             }
-            Action::Send => self.room_send(&open, window, cx),
+            Action::PasteError(why) => Err(why),
+            Action::Voice => self.room_voice(&open, window, cx),
+            Action::EditQueued => self.edit_queued(&open, window, cx),
+            Action::Send | Action::Queue => self.room_send(&open, window, cx),
             other => self.change_room(&mut open, other, window, cx),
         };
         if let Err(message) = result { open.error = Some(message); }
@@ -590,9 +686,9 @@ impl Workspace {
         let live = self.projects.rooms.live.get_mut(&key.0).ok_or_else(invalid)?;
         let write = match action {
             Action::Switch(id) => {
-                let r = live.ensure(&id, self.theme, window, cx).ok_or_else(invalid)?;
+                let r = live.ensure(&id, window, cx).ok_or_else(invalid)?;
                 open.thread = id.clone();
-                open.field = r.draft.clone();
+                open.field = RoomField::Draft(r.draft.clone());
                 open.selection = 0;
                 open.dismissed = false;
                 key.1 = id;
@@ -623,7 +719,7 @@ impl Workspace {
             _ => return Err(invalid()),
         };
         open.dismiss();
-        open.field.read(cx).focus.clone().focus(window, cx);
+        open.field.focus(cx).focus(window, cx);
         self.write_room(key, write, window, cx);
         Ok(())
     }
@@ -659,7 +755,8 @@ impl Workspace {
             let members = open.editing.clone().unwrap_or_default();
             if self.machine.is_some() { return Err(problem(StoreError::Conflict)); }
             let people = self.assistants.store.read();
-            let title = open.field.read(cx).text().trim();
+            let RoomField::Name(name) = &open.field else { return Err(problem(StoreError::Conflict)) };
+            let title = name.read(cx).text().trim();
             let id = RoomId::fresh().ok_or_else(|| problem(StoreError::Invalid))?;
             let room = Room::from_selection(id.clone(), title, open.project.clone(), members, &people)
                 .ok_or_else(|| tr!("Check the room members").to_owned())?;
@@ -695,7 +792,7 @@ impl Workspace {
             open.managing = false;
             open.more = false;
             open.deleting = false;
-            if !live.store.room().archived { open.field.read(cx).focus.clone().focus(window, cx); }
+            if !live.store.room().archived { open.field.focus(cx).focus(window, cx); }
         }
         host.index.borrow_mut().remove(&open.project);
         Ok(())
@@ -720,7 +817,7 @@ impl gpui_kit::RenderOnce for NewRoom {
                 else { ws.render_pane(focused, rect, true, None, window, cx).into_any_element() }
             });
             let Some(open) = ws.projects.rooms.creating.get(&focused) else { return behind };
-            if open.returning.replace(false) { open.field.read(cx).focus.clone().focus(window, cx); }
+            if open.returning.replace(false) { open.field.focus(cx).focus(window, cx); }
             let size = crate::scale::viewport(window);
             let area = Rect::new(0.0, 0.0, f32::from(size.width), f32::from(size.height));
             let sheet = ws.room_panel(open, focused, area, Some(window), cx);
@@ -781,6 +878,74 @@ fn answer(items: &[Item], prompt: &str, partial: &mut String) -> Result<Option<R
 }
 
 impl Workspace {
+    /// Shell dictation targets the underlying pane (possibly a terminal). Use
+    /// the same Voice engine with the Room editor as its only destination.
+    fn room_voice(&mut self, open: &Open, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(key) = open.key() else { return Ok(()) };
+        let RoomField::Draft(editor) = &open.field else { return Ok(()) };
+        editor.focus_handle(cx).focus(window, cx);
+        if let Some((owner, stop)) = &self.projects.rooms.dictating {
+            if owner != &key { return Err(tr!("The microphone is in use right now").into()); }
+            stop.set(true);
+            return Ok(());
+        }
+        if !self.config.voice.enabled { return Err(tr!("Voice is off in Settings").into()); }
+        if crate::speech::listening() != 0 { return Err(tr!("The microphone is in use right now").into()); }
+        let draft = editor.read(cx);
+        let mut place = crate::dictation::Place::begin(&draft.value(), draft.selected_range());
+        let (mut voice, _permissions) = crate::voice::Voice::new(self.config.voice.clone(),
+            crate::voice::Senses::system(), cfg!(feature = "offscreen"));
+        let tap = Instant::now();
+        voice.pressed(tap);
+        voice.released(tap);
+        let Some((talk, mut input)) = voice.take_input() else {
+            return Err(voice.bar().map_or_else(|| tr!("Voice input unavailable").to_owned(), |bar| bar.words));
+        };
+        let stop = std::rc::Rc::new(Cell::new(false));
+        self.projects.rooms.dictating = Some((key.clone(), stop.clone()));
+        let editor = editor.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(50)).await;
+                let active = this.update_in(cx, |ws, window, cx| {
+                    let current = ws.tabs.get(ws.active).and_then(|tab| ws.projects.rooms.open.get(&tab.focused));
+                    let here = window.is_window_active() && ws.config.voice.enabled && ws.machine.is_none()
+                        && current.and_then(Open::key).as_ref() == Some(&key)
+                        && ws.projects.rooms.thread(&key).is_some_and(|r| r.draft == editor && !r.turns.room().archived);
+                    let now = Instant::now();
+                    if !here {
+                        voice.cancel(now);
+                    } else if stop.replace(false) && voice.listening() {
+                        voice.pressed(now);
+                        voice.released(now);
+                    }
+                    let mut words = None;
+                    while voice.accepts_input(talk) && let Ok(event) = input.try_recv() {
+                        words = voice.heard(event, now);
+                    }
+                    let words = words.or_else(|| voice.tick(now));
+                    if voice.accepts_input(talk) { return true }
+                    ws.projects.rooms.dictating = None;
+                    if here && let Some(words) = words {
+                        editor.update(cx, |draft, cx| {
+                            let text = draft.value();
+                            place.follow(&text);
+                            let range = place.range().filter(|_| place.holds_the_selection()).unwrap_or(text.len()..text.len());
+                            draft.set_selected_range(range, cx);
+                            draft.replace(format!("{words} "), window, cx);
+                        });
+                    } else if here && let Some(live) = ws.projects.rooms.thread_mut(&key) {
+                        live.error = Some(voice.bar().map_or_else(|| tr!("Heard nothing").to_owned(), |bar| bar.words));
+                    }
+                    cx.notify();
+                    false
+                });
+                if !matches!(active, Ok(true)) { break }
+            }
+        }).detach();
+        Ok(())
+    }
+
     fn pick_room_files(&self, pane: PaneId, open: &Open, window: &Window, cx: &mut Context<Self>) {
         let Some(key) = open.key() else { return };
         let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
@@ -803,7 +968,7 @@ impl Workspace {
     fn room_files(&mut self, open: &Open, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(id) = open.key() else { return Ok(()) };
         let Some(live) = self.projects.rooms.thread_mut(&id) else { return Ok(()) };
-        if live.adding_files || live.saving { return Err(tr!("Review the updated draft and attachments before sending.").into()); }
+        if live.adding_files || live.posting { return Err(tr!("Review the updated draft and attachments before sending.").into()); }
         live.adding_files = true;
         let before = live.files.clone();
         let mut files = before.clone();
@@ -841,11 +1006,12 @@ impl Workspace {
         let people = shown.as_ref().ok_or_else(invalid)?;
         let names = live.turns.room().members.iter().filter_map(|id| Some((id.clone(), people.get(id)?.name.clone()))).collect::<Vec<_>>();
         let name = &people.get(&to).ok_or_else(invalid)?.name;
-        let words = format!("@{name} {}", open.field.read(cx).text());
+        let words = format!("@{name} {}", live.draft.read(cx).value());
         if recipients(&words, &names) != Some(vec![to]) { return Err(invalid()); }
-        open.field.update(cx, |field, cx| {
-            field.focus.focus(window, cx);
-            field.restore(&words, words.len(), window, cx);
+        live.draft.focus_handle(cx).focus(window, cx);
+        live.draft.update(cx, |input, cx| {
+            input.set_value(words.clone(), window, cx);
+            input.set_selected_range(words.len()..words.len(), cx);
         });
         Ok(())
     }
@@ -873,8 +1039,10 @@ impl Workspace {
 
     fn room_send(&mut self, open: &Open, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(id) = open.key() else { return Ok(()) };
-        let text = open.field.read(cx).text().trim().to_owned();
+        let RoomField::Draft(editor) = &open.field else { return Ok(()) };
+        let text = editor.read(cx).value().trim().to_owned();
         if text.is_empty() { return Ok(()); }
+        if assistant_room::thread_only(&text) { return Err(tr!("Thread only").into()); }
         if text.len() > 16384 { return Err(tr!("Shorten the room message").into()); }
         let shown = open.shown.borrow();
         let people = shown.as_ref().ok_or_else(|| problem(StoreError::Conflict))?;
@@ -882,17 +1050,20 @@ impl Workspace {
             return Err(tr!("Check the assistant mention").into());
         }
         let live = self.projects.rooms.thread_mut(&id).ok_or_else(|| problem(StoreError::Conflict))?;
-        if live.saving { return Err(problem(StoreError::Conflict)); }
+        let busy = live.turns.active().is_some() || live.turns.pending() != 0;
+        if live.posting || live.stopping || (!busy && (live.saving || live.owner.is_some())) {
+            return Err(problem(StoreError::Conflict));
+        }
         if live.adding_files { return Err(tr!("Review the updated draft and attachments before sending.").into()); }
         let room = live.turns.room();
-        if room.archived || live.owner.is_some() || room.project_id != open.project || self.machine.is_some() {
+        if room.archived || room.project_id != open.project || self.machine.is_some() {
             return Err(problem(StoreError::Conflict));
         }
         if let Some(divider) = TopicDivider::chosen(&text, now()) {
             // An uncertain or queued delivery still belongs to the old topic.
-            if !live.files.is_empty() || live.turns.active().is_some() || live.turns.pending() != 0 { return Err(problem(StoreError::Conflict)); }
+            if !live.files.is_empty() || busy || !live.followups.is_empty() { return Err(problem(StoreError::Conflict)); }
             live.turns.new_topic(divider).map_err(|_| problem(StoreError::Conflict))?;
-            self.write_room(id, Write::Post { draft: text, names: Vec::new() }, window, cx);
+            self.write_room(id, Write::Post { draft: text, names: Vec::new(), queued: false }, window, cx);
             return Ok(());
         }
         if let Some(hint) = Self::room_path_hint(room, people, &text) { return Err(hint) }
@@ -900,11 +1071,53 @@ impl Workspace {
             let one = people.get(id)?;
             Some((id.clone(), one.name.clone()))
         }).collect::<Option<Vec<_>>>().ok_or_else(|| tr!("Check the room members").to_owned())?;
+        if busy {
+            if crate::assistant_rooms::mentions::route(&text, &names, &room.reply_mode).is_none() {
+                return Err(tr!("Check the assistant mention").to_owned());
+            }
+            live.followups.push_back(Followup {
+                text, names, mode: room.reply_mode.clone(), files: std::mem::take(&mut live.files),
+            });
+            live.draft.update(cx, |input, cx| input.set_value("", window, cx));
+            return Ok(());
+        }
         let request = RoomId::fresh().ok_or_else(|| problem(StoreError::Invalid))?;
         live.turns.post(&names, request.as_str(), &text, now(), live.files.clone())
             .map_err(|_| tr!("Check the assistant mention").to_owned())?;
-        self.write_room(id, Write::Post { draft: text, names }, window, cx);
+        self.write_room(id, Write::Post { draft: text, names, queued: false }, window, cx);
         Ok(())
+    }
+
+    // Stop and failed writes leave queued drafts recoverable. Never replace
+    // words or files the person has started composing in the meantime.
+    fn edit_queued(&mut self, open: &Open, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(live) = open.key().and_then(|key| self.projects.rooms.thread_mut(&key)) else { return Ok(()) };
+        if live.posting || live.adding_files || !live.files.is_empty() || !live.draft.read(cx).value().is_empty() {
+            return Err(tr!("Only in an empty field").into());
+        }
+        if let Some(next) = live.followups.pop_front() {
+            live.queue_paused = !live.followups.is_empty();
+            live.files = next.files;
+            live.draft.focus_handle(cx).focus(window, cx);
+            live.draft.update(cx, |input, cx| input.replace(next.text, window, cx));
+        }
+        Ok(())
+    }
+
+    /// The preceding turn has committed. Keep the queue head until the next
+    /// post commits too, and never broaden a queued address after a roster edit.
+    fn post_followup(&mut self, id: Key, window: &Window, cx: &mut Context<Self>) {
+        let Some(room) = self.projects.rooms.live.get_mut(&id.0) else { return };
+        let Some(live) = room.threads.get_mut(&id.1) else { return };
+        let Some(next) = live.followups.front() else { return };
+        if live.queue_paused || live.turns.pending() != 0 || live.turns.active().is_some() { return }
+        if self.machine.is_some() || room.changing_mode || !next.start(&mut live.turns, now()) {
+            live.queue_paused = true;
+            live.error = Some(tr!("Check the room members").into());
+            return;
+        }
+        let write = Write::Post { draft: next.text.clone(), names: next.names.clone(), queued: true };
+        self.write_room(id, write, window, cx);
     }
 
     /// One Room file, one asynchronous writer. Take the snapshot only when
@@ -913,6 +1126,7 @@ impl Workspace {
         let Some(room) = self.projects.rooms.live.get_mut(&key.0) else { return };
         let Some(live) = room.threads.get_mut(&key.1) else { return };
         if write.delivery() || matches!(write, Write::Read(_)) { live.saving = true; }
+        if matches!(write, Write::Post { .. }) { live.posting = true; }
         room.queue.push_back((key.1, write));
         self.next_room_write(key.0, window, cx);
     }
@@ -965,6 +1179,7 @@ impl Workspace {
                 });
                 let Some(live) = room.threads.get_mut(&key.1) else { return };
                 if write.delivery() || matches!(write, Write::Read(_)) { live.saving = false; }
+                if matches!(write, Write::Post { .. }) { live.posting = false; }
                 match result {
                     Err(error) => {
                         let message = problem(error);
@@ -973,6 +1188,7 @@ impl Workspace {
                         { open.read_error = Some(message); }
                         else { live.error = Some(message); }
                         if write.delivery() {
+                            live.queue_paused = !live.followups.is_empty();
                             live.turns = room.store.coordinator(&key.1).expect("stored Room Thread");
                             live.owner = None;
                             live.stopping = false;
@@ -984,22 +1200,25 @@ impl Workspace {
                         live.error = None;
                         if let Write::New(pane, new) = write {
                             if let Some(open) = host.open.get_mut(&pane).filter(|o| o.key().as_ref() == Some(&key))
-                                && let Some(r) = room.ensure(&new, ws.theme, window, cx)
+                                && let Some(r) = room.ensure(&new, window, cx)
                             {
                                 open.thread = new;
-                                open.field = r.draft.clone();
+                                open.field = RoomField::Draft(r.draft.clone());
                                 open.selection = 0;
                                 open.dismissed = false;
                                 if ws.tabs.get(ws.active).is_some_and(|t| t.focused == pane) {
-                                    open.field.read(cx).focus.clone().focus(window, cx);
+                                    open.field.focus(cx).focus(window, cx);
                                 }
                             }
                         } else if write.delivery() {
                             live.owner = Some(owner);
                             live.people = people;
-                            if let Write::Post { draft, .. } = &write {
-                                if live.draft.read(cx).text().trim() == draft && live.files == live.turns.attachments() {
-                                    live.draft.update(cx, |field, cx| field.clear(window, cx));
+                            if let Write::Post { draft, queued, .. } = &write {
+                                if *queued {
+                                    live.followups.pop_front();
+                                    if live.followups.is_empty() { live.queue_paused = false; }
+                                } else if live.draft.read(cx).value().trim() == draft && live.files == live.turns.attachments() {
+                                    live.draft.update(cx, |field, cx| field.set_value("", window, cx));
                                     live.files.clear();
                                 }
                                 live.show_latest();
@@ -1010,6 +1229,9 @@ impl Workspace {
                             } else if live.turns.active().is_none() {
                                 live.owner = None;
                                 live.stopping = false;
+                                if matches!(write, Write::Checkpoint) {
+                                    ws.post_followup(key, window, cx);
+                                }
                             } else if !matches!(write, Write::Checkpoint) {
                                 ws.drive_room(key, window, cx);
                             }
@@ -1045,6 +1267,7 @@ impl Workspace {
         live.drive += 1;
         live.turns.interrupt();
         live.stopping = true;
+        live.queue_paused = !live.followups.is_empty();
         live.reviewing.clear();
         let flights = std::mem::take(&mut live.flights);
         if !live.saving { self.write_room(id.clone(), Write::Stop, window, cx); }
@@ -1236,7 +1459,7 @@ impl Workspace {
             if let Some(previous) = before.filter(|p| self.panes.contains_key(p)) {
                 self.go_to_pane(previous, window, cx);
                 if let Some(open) = self.projects.rooms.open.get(&previous) {
-                    open.field.read(cx).focus.clone().focus(window, cx);
+                    open.field.focus(cx).focus(window, cx);
                 }
             }
             started.ok_or(())?
@@ -1319,6 +1542,29 @@ fn room_note(store: &crate::assistants::store::Store, one: &crate::assistants::r
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_followup_needs_the_last_recipient_and_the_original_audience() {
+        let members = vec![AssistantId::fresh(|_| false).unwrap(), AssistantId::fresh(|_| false).unwrap()];
+        let room = Room::new(RoomId::fresh().unwrap(), "Review", ProjectId::of("", std::path::Path::new("repo")), members.clone());
+        let mut next = Followup {
+            text: "@Lee review".into(), files: Vec::new(), mode: room.reply_mode.clone(),
+            names: vec![(members[0].clone(), "Lee".into()), (members[1].clone(), "Mo".into())],
+        };
+        let mut turns = RoomCoordinator::new(room);
+        let first = turns.address(&members, "request", "question", 1).unwrap();
+        assert!(!next.start(&mut turns, 2));
+        turns.finish(&first, "done", 3).unwrap();
+        assert!(!next.start(&mut turns, 4));
+        let last = turns.next_turn(5).unwrap();
+        turns.finish(&last, "done", 6).unwrap();
+        next.names.swap(0, 1);
+        assert!(!next.start(&mut turns, 7));
+        next.names.swap(0, 1);
+        assert!(next.start(&mut turns, 8));
+        assert_eq!(turns.active().unwrap().speaker, members[0]);
+        assert_eq!(turns.leases().count(), 1);
+    }
 
     #[test]
     fn a_room_speaker_note_carries_the_persona_from_soul_md() {
