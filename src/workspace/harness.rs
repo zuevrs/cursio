@@ -102,7 +102,9 @@ impl Workspace {
         }
         // A decision belongs to the assistant's card. Even between fields, never send its words to the pane behind it.
         if let Some(card) = self.assistants.notes.card.as_ref() {
-            let fields = [&card.draft, &card.when, &card.what].into_iter().chain(card.edit.as_ref().map(|edit| &edit.field));
+            let fields = [&card.draft, &card.when, &card.what].into_iter()
+                .chain(card.edit.as_ref().map(|edit| &edit.field))
+                .chain(card.inbox_reply_field());
             if let Some(field) = fields.into_iter().find(|field| field.read(cx).focus.is_focused(window)).cloned() {
                 field.update(cx, |field, cx| field.type_text(text, window, cx));
             }

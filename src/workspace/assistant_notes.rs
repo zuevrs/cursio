@@ -2685,6 +2685,24 @@ impl Workspace {
             }));
         let mut rows = vec![anatomy::row(&theme, tr!("Look around"), Some(tr!("Reads its folder and suggests what to do next").into()),
             probe::named(cadence, || "bot-look-cadence".into())).into_any_element()];
+        let llm_on = data.llm_assist;
+        let llm_pick = controls::segmented(theme)
+            .child(probe::named(
+                controls::segment("bot-look-llm-off", tr!("Off"), !llm_on, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.edit_activity(cx, |s, _, _| { s.llm_assist = false; Ok(()) });
+                    })),
+                || "bot-look-llm-off".into(),
+            ))
+            .child(probe::named(
+                controls::segment("bot-look-llm-on", tr!("On"), llm_on, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.edit_activity(cx, |s, _, _| { s.llm_assist = true; Ok(()) });
+                    })),
+                || "bot-look-llm-on".into(),
+            ));
+        rows.push(anatomy::row(&theme, tr!("Use small model"), Some(tr!("Optional grounded suggestions and memory drafts").into()),
+            probe::named(llm_pick, || "bot-look-llm-assist".into())).into_any_element());
         let now = self.notes_now();
         let mut times = Vec::new();
         if let Some(at) = board.last {

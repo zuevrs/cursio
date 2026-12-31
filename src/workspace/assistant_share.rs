@@ -635,7 +635,7 @@ pub(super) fn channel_name(kind: ChannelKind) -> &'static str {
 }
 
 pub(super) fn can_poll(channel: &ChannelConfig) -> bool {
-    channel.enabled && channel.kind == ChannelKind::Telegram
+    channel.enabled && channel.kind != ChannelKind::Webhook
 }
 
 /// A failed account must not prevent another account's messages from arriving.
@@ -644,7 +644,7 @@ pub(super) fn poll_channels(store: &Store, id: &AssistantId, rows: &[ChannelConf
     let mut total = 0;
     let mut error = None;
     for channel in rows.iter().filter(|row| can_poll(row)) {
-        match channels::poll(store, id, channel) {
+        match channels::poll_channel(store, id, channel) {
             Ok(count) => total += count,
             Err(why) => error = Some(format!("{} · {why}", channel.label)),
         }
@@ -655,7 +655,7 @@ pub(super) fn poll_channels(store: &Store, id: &AssistantId, rows: &[ChannelConf
 #[cfg(not(test))]
 pub(super) fn reply_to_channel(store: &Store, id: &AssistantId, channel: &ChannelConfig,
     message: &str, body: &str, approved: bool) -> Result<(), Fault> {
-    channels::send_reply(store, id, channel, message, body, approved)
+    channels::send_channel_reply(store, id, channel, message, body, approved)
 }
 
 // Production transports are absent from desktop tests.
