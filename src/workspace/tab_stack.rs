@@ -85,6 +85,7 @@ impl Workspace {
         ix: usize,
         tab_id: u64,
         badges: &[Badge],
+        people: Option<&crate::assistants::snapshot::Snapshot>,
         status: Option<mark::Status>,
         lift: f32,
         number: Option<u8>,
@@ -157,13 +158,34 @@ impl Workspace {
         };
         // The cards stand in the order they are given (`promote`) on the frame after it changed: they do not swing past each other (`build201_tabs_calm` t3, A669, who did not
         // like what moved when the keyboard went to another pane of the tab). A tab behind that beats (`tab_bounce`) is the one move left, and it is made for another tab.
+        // A bot changes only the picture. Keep the stack slots, their hit targets and all the pane actions.
+        let portrait = |badge: &Badge, place: widgets::Place| {
+            use assistant_identity::BloubState;
+            let owner = self.sidebar_bot_owner(badge.pane, people?, cx)?;
+            let state = match badge.look {
+                rail::Look::Waiting => BloubState::Listen,
+                rail::Look::Working => BloubState::Work,
+                _ if asleep.is_some() => BloubState::Sleep,
+                _ => BloubState::Idle,
+            };
+            let size = 16.0_f32.min(place.h);
+            Some(div().relative().flex_none().w(px(place.w)).h(px(place.h)).flex().items_center().justify_center()
+                .child(assistant_identity::live_avatar(&owner, state, size, tiles)))
+        };
         let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
             Some(badge) if slot.depth == 0 => {
                 // The strip says a program's number with the ring on the card of the pane that says it (`ring_at`, b3328), so the sign at the corner of the front card stays the sign of the work
                 // and is not given the pie (`None`): the pie is the mark of that number in the list and in the head of a tab's card (b3330), where no ring stands on the card.
-                let tile = pane_ring::tile(
-                    slot.place, badge.tint, badge.face.clone(), crate::notify::marks::keep_on_tab(status), tiles, colours[0], in_front, ("tab-mark", tab_id),
-                )
+                let mark = crate::notify::marks::keep_on_tab(status);
+                let tile = if let Some(face) = portrait(badge, slot.place) {
+                    face.when_some(mark, |face, state| {
+                        let out = crate::work_motion::Size::Row.out();
+                        face.child(div().absolute().top(px(-out)).right(px(-out))
+                            .child(mark::alone_in(state, in_front, theme, ("tab-mark", tab_id))))
+                    })
+                } else {
+                    pane_ring::tile(slot.place, badge.tint, badge.face.clone(), mark, tiles, colours[0], in_front, ("tab-mark", tab_id))
+                }
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)))
                     .when_some(ring_at(0), |tile, ring| tile.child(ring));
                 // The corner is where the dot of what nobody has seen stands: that news keeps it, and the quiet tile is what says the rest.
@@ -173,7 +195,8 @@ impl Workspace {
                 front_door(slot.place, badge, swap_in(tab_id, badge.pane, self.sidebar.bounces.front_swaps(tab_id, badge.pane), tile), moon, call)
             }
             // A card behind is only the picture of its pane: the strip at its right is what is pressed (below).
-            Some(badge) => widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], tiles)
+            Some(badge) => portrait(badge, slot.place).unwrap_or_else(||
+                widgets::brand_card_in(slot.place, badge.tint, badge.face.clone(), None, colours[slot.depth], tiles))
                 .when_some(ring_at(slot.depth), |card, ring| card.child(ring))
                 .into_any_element(),
             None => div().into_any_element(),

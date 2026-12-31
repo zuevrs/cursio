@@ -110,11 +110,11 @@ impl Workspace {
                 if active.notes().is_some() { this.leave_assistant_notes(window, cx); }
                 else { this.leave_assistant_sheet(window, cx); }
             }));
-        let head = div().flex().items_center().gap(px(design::SM))
+        let head = div().flex_none().flex().items_center().gap(px(design::SM))
             .child(Self::bot_picture(&one.id, &one.name, 28.0, theme))
             .child(anatomy::head(&theme, one.name.clone(), [anatomy::sub(theme.text_dim).truncate().child(details)]).min_w_0().flex_1())
             .child(probe::named(button, move || close.to_owned()));
-        let mut tabs = controls::segmented(theme).w_full();
+        let mut tabs = controls::segmented(theme).w_full().flex_none();
         for (page, label, name) in [
             (Tab::General, tr!("General"), "assistant-sheet-general"),
             (Tab::Memory, tr!("Memory"), "assistant-notes-decisions"),

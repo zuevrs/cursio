@@ -483,6 +483,28 @@ impl Workspace {
         }
     }
 
+    /// The bar opens Files as a sheet where the window can host one.
+    /// Keep a bot's private files on their own access-controlled path.
+    pub(super) fn files_from_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let opening = !self.files.open;
+        self.toggle_files(window, cx);
+        if opening && self.files.open && self.files.card.assistant.is_none() && self.dock_drawn(window)
+            && !self.one_row(f32::from(crate::scale::viewport(window).width)) {
+            self.follow_files(cx);
+            self.toggle_files_fill(window, cx);
+        }
+    }
+
+    pub(super) fn refresh_files_panel(&mut self, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            self.files_again(cx);
+        } else {
+            self.refresh_local_in_background(cx);
+            self.ask_changes_now(cx);
+            self.card_follow(cx);
+        }
+    }
+
     /// Shows the work panel at the right of the panes, or puts it away. A panel that is shut opens on the Files tab (Cursor's `Cmd+B` is its file tree; the Changes are what `Review`,
     /// `Cmd+E` and `Alt+Cmd+C` open it on); one that is open is put away from whichever tab it shows.
     pub fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -497,6 +519,7 @@ impl Workspace {
         self.board_gives_way(window, cx);
         self.board_gives_way(window, cx);
         self.files.open = false;
+        let floating = std::mem::take(&mut self.files.fills);
         // Nothing is listened to where nothing is looked at.
         self.files.live = Live::default();
         self.files_menu = None;
@@ -505,7 +528,7 @@ impl Workspace {
         self.files.card.put_away();
         self.files.revealing = None;
         // The keyboard does not stay in a place that is not there.
-        if self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
+        if floating || self.files.search.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) {
             self.focus_current(window, cx);
         }
         if self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx) {
@@ -1333,8 +1356,12 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let panel = self.files.drawn.get();
-        let Some(left) = self.files_left(window_width) else { return };
+        let (left, panel) = if let Some((true, sheet)) = self.files.fill_stood {
+            (sheet.x, sheet.w)
+        } else {
+            let Some(left) = self.files_left(window_width) else { return };
+            (left, self.files.drawn.get())
+        };
         let pointer = crate::scale::design(f32::from(event.position.x));
         self.files.tree_width = Some(tree_width(Some(pointer - left), panel));
         cx.notify();

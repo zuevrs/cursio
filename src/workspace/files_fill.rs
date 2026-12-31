@@ -23,6 +23,14 @@ pub(super) fn fill_room(room: &Room) -> Option<Rect> {
     Some(Rect::new(left, top, right - left, bottom - top))
 }
 
+/// Centre the sheet in the available work area on either side of the tab list.
+/// Keep the dock geometry intact so opening a preview never resizes a terminal.
+fn sheet_rect(area: Rect) -> Rect {
+    let w = (area.w * 0.84).min(960.0);
+    let h = (area.h * 0.80).min(700.0);
+    Rect::new(area.x + (area.w - w) / 2.0, area.y + (area.h - h) / 2.0, w, h)
+}
+
 /// What the panel's way to fill the window says, and what it says once it fills it: the line of the `...` and the tip of the button of the head both read it, so the two are one thing.
 pub(super) fn fill_words(filling: bool) -> &'static str {
     if filling { tr!("Put the panel back") } else { tr!("Fill the window") }
@@ -91,7 +99,7 @@ impl Workspace {
         if !self.files.open || one_row || room.files.is_none() {
             self.files.fills = false;
         }
-        self.files.fills.then(|| fill_room(room)).flatten()
+        self.files.fills.then(|| fill_room(room)).flatten().map(sheet_rect)
     }
 
     /// Looked at in each frame, after `files_fill_rect`, with the card where the panel stands and the room it fills when it does: the panel glides between the two where motion is wanted
@@ -132,7 +140,16 @@ impl Workspace {
             }
             None => rect,
         };
-        let backing = div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).occlude();
+        let backing = if self.files.fills {
+            div().absolute().top_0().left_0().size_full().occlude().bg(assistant_sheet::sheet_scrim())
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    this.toggle_files_fill(window, cx);
+                }))
+        } else {
+            div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).occlude()
+        };
         let layer = div().absolute().top_0().left_0().size_full().child(self.render_files(at, window, cx));
         vec![backing.into_any_element(), layer.into_any_element()]
     }
@@ -194,7 +211,10 @@ impl Workspace {
         }
         self.files.fills = true;
         // The keyboard goes to the view that the panel shows (the files' tree or the changes' list), and not to the other one.
-        self.keep_the_keyboard_in_the_fill(window, cx);
+        if !self.keep_the_keyboard_in_the_fill(window, cx) && self.files.card.view == card::View::Files {
+            // An empty window has no tree to receive Escape.
+            window.focus(&self.card_stop_handle("files-fill", cx), cx);
+        }
         self.touch(cx);
         cx.notify();
     }

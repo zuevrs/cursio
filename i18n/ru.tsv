@@ -5716,6 +5716,7 @@ Hide this button	Скрыть эту кнопку
 # src/workspace/drop_preview.rs
 Swap	Поменять местами
 Float	Вынести
+Open in panel	Открыть в панели
 # src/workspace/editor_door.rs
 {title} on {machine}	{title} на {machine}
 There is no project folder to open	Нет папки проекта, которую можно открыть

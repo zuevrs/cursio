@@ -196,7 +196,9 @@ impl Workspace {
         // A panel is a card as a pane is (`one_surface.rs`): a line on all four sides and a round corner at all four corners, in either style and on a ground. In the Glass the line is the
         // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
         let outlined = self.card_has_outline();
-        div()
+        let floating = self.files.fills && id == "files";
+        let frame = if floating { assistant_sheet::floating_sheet(&theme).pt(px(12.0)) } else { div() };
+        frame
             .id(id)
             // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
             .key_context("FilesPanel")
@@ -206,15 +208,14 @@ impl Workspace {
             .w(px(rect.w))
             .h(px(rect.h))
             .overflow_hidden()
-            .shaped(Form::Control)
             .flex()
             .flex_col()
             // A panel is filled as a pane is and casts what a pane's card casts (`controls::card_lift`: Classic's soft shadow, none for the Glass of a Mac).
-            .bg(crate::design::fill(&theme, Tone::Panel))
-            .shadow(controls::card_lift(&theme))
+            .when(!floating, |card| card.shaped(Form::Control).bg(crate::design::fill(&theme, Tone::Panel))
+                .shadow(controls::card_lift(&theme)))
             // The line round a panel is the design's one rim (`design::edge`: 7 per cent of the text mixed into the panel's own fill, one point inside the box) as the line round a pane is, where
             // a card has one at all (`card_has_outline`). The Glass of a Mac had it and Classic had none (design65, his A949j: one rim, one look for the panes and both panels).
-            .when(outlined, |card| card.edge(&theme, Tone::Panel))
+            .when(outlined && !floating, |card| card.edge(&theme, Tone::Panel))
     }
 
     /// The icon in the head that opens the search of the files: the field is the row under the head (`search_well`), and every key that opened the search before opens it now
@@ -287,22 +288,21 @@ impl Workspace {
         self.card_stop("files-collapse", button, Form::Chip.corner(), window, cx, |this, _, cx| this.collapse_files_tree(cx)).into_any_element()
     }
 
-    /// The tool that fills the window with the panel and puts it back (`toggle_files_fill`): the line `Fill the window` of the `...` with a button of its own, as a pane has its Zoom, so that the way is
-    /// in sight and not found by reading a menu. Its picture and its words are the line's (`files_fill::fill_words`, `fill_glyph`) and turn over with the state of the panel; its tip adds the key, and
-    /// while the panel fills the window the other way back (Escape, `escape_from_the_panel`). It is drawn before the `...` and is the first of the tools to give way, except while the panel fills the
-    /// window, when it is the one that is kept first (`card::tools_wanted`). It waits (`quiet::WAITING`): it stands first of the tools, where the room it keeps at rest is not seen, and
-    /// is `shown` (0 to 1) as the head is brought by the pointer or the keyboard; the stop of the Tab key and the room are there at rest, so that nothing moves when it comes.
-    fn fill_tool(&self, shown: f32, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// Keep a labelled toggle where room permits and the keyboard stop in both forms.
+    fn fill_tool(&self, shown: f32, label: Option<&'static str>, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let filling = self.files.fills;
         // Escape puts the panel back only where the keyboard is in it: a plugin's page keeps its own keys.
         let escape = self.escape_puts_the_fill_back().then(|| tr!("Escape does it too"));
-        let button = probe::named(
-            controls::icon_button("files-fill", super::files_fill::fill_glyph(filling), theme)
-                .tooltip(widgets::tip(super::files_fill::fill_words(filling), escape, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files_fill(window, cx))),
-            || "files-fill".to_string(),
-        );
+        let tip = widgets::tip(label.unwrap_or_else(|| super::files_fill::fill_words(filling)), escape, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme);
+        let toggle = cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files_fill(window, cx));
+        let button = if let Some(label) = label {
+            let icon = if !filling { assets::MAXIMIZE } else if self.files.at.get().left() { assets::PANEL_LEFT } else { assets::PANEL_RIGHT };
+            controls::chip("files-fill", label, theme).icon(icon).tooltip(tip).on_click(toggle).into_any_element()
+        } else {
+            controls::icon_button("files-fill", super::files_fill::fill_glyph(filling), theme).tooltip(tip).on_click(toggle).into_any_element()
+        };
+        let button = probe::named(div().flex_none().child(button), || "files-fill".to_string());
         let stop = self.card_stop("files-fill", button, Form::Chip.corner(), window, cx, |this, window, cx| this.toggle_files_fill(window, cx));
         div().flex_none().opacity(shown).child(stop).into_any_element()
     }
@@ -373,7 +373,9 @@ impl Workspace {
         let view = self.files.card.view;
         // Where the Thread in front works in more than one repository a row of words over the body names them and turns the panel to one (`project_repos`); the body has that much less room.
         let repo_row = self.repo_bar(view, window, cx);
-        let body_rect = if repo_row.is_some() { Rect { h: (rect.h - project_repos::BAR_HEIGHT).max(0.0), ..rect } } else { rect };
+        let above = if repo_row.is_some() { project_repos::BAR_HEIGHT } else { 0.0 };
+        let inset = if self.files.fills { 12.0 } else { 0.0 };
+        let body_rect = Rect { h: (rect.h - above - inset).max(0.0), ..rect };
         let query = self.files_query(cx);
         let searching = !query.is_empty();
         // The count of what has changed is the switch's (`Changes 3`). `changed_only` (the tree lists only those files) is set by nothing
@@ -412,6 +414,20 @@ impl Workspace {
         let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group + corner_taken, extra, files_away);
         let page = card::ToolPage { tree: tree.is_some(), folders: in_tree, can_fill, filling };
         let (tools, fit) = card::head_plan(rect.w - under_group - corner_taken, extra, close_drawn, digits, self.files.card.ship.pr().is_some(), page);
+        let label = if filling { tr!("Open in panel") } else { tr!("Float") };
+        let (refresh, words) = card::sheet_tools(rect.w - under_group - corner_taken, extra, tools, fit, digits,
+            super::bar::text_width(window, label, 12.5, true));
+        let folder = tree.map(|tree| {
+            let mut path = self.folder_label(tree.root());
+            if view == card::View::Files && let Some(file) = self.preview_path()
+                && let Ok(relative) = file.strip_prefix(tree.root()) {
+                for part in relative.iter() {
+                    path.push_str("  ›  ");
+                    path.push_str(&part.to_string_lossy());
+                }
+            }
+            path
+        });
         // The search sign is there only where there is a folder to look in.
         let find_drawn = tools.find;
         // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
@@ -450,22 +466,31 @@ impl Workspace {
             .child(self.card_switch(fit.count, shown, window, cx))
             // The stretch that no control stands on: a double press on it does what the Fill button does (`head_press`).
             .child(probe::named(
-                div().id("files-head-bare").flex_1().min_w_0().h_full().when(can_fill, |bare| Self::fills_on_double_press(bare, cx)),
+                div().id("files-head-bare").flex_1().min_w_0().h_full().flex().items_center().overflow_hidden()
+                    .when_some(folder, |bare, path| bare.child(div().mx(px(design::SM)).min_w_0().truncate()
+                        .text_size(px(12.0)).text_color(theme.text_dim).child(path)))
+                    .when(can_fill, |bare| Self::fills_on_double_press(bare, cx)),
                 || "files-head-bare".to_string(),
             ))
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
             // The tools, quiet icons that stand together at the right of the head: find a file, shut the folders, fill the window, and the `...` with what is done to the panel (`panel_menu.rs`).
-            .when(tools.count() > 0, |header| {
+            .when(tools.count() > 0 || refresh, |header| {
                 header.child(
                     div()
                         .flex_none()
                         .flex()
                         .items_center()
-                        .when(tools.fill, |row| row.child(self.fill_tool(fill_in, window, cx)))
                         .when(tools.find, |row| row.child(self.find_tool(search_open, window, cx)))
                         .when(tools.collapse, |row| row.child(self.collapse_tool(window, cx)))
-                        .when(tools.more, |row| row.child(self.more_tool(rect, window, cx))),
+                        .when(tools.more, |row| row.child(self.more_tool(rect, window, cx)))
+                        .when(refresh && view != card::View::Plugin, |row| {
+                            let refresh = controls::icon_button("files-refresh", assets::RELOAD, theme).tip(tr!("Refresh"), None)
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh_files_panel(cx)));
+                            row.child(self.card_stop("files-refresh", probe::named(refresh, || "files-refresh".to_owned()),
+                                Form::Chip.corner(), window, cx, |this, _, cx| this.refresh_files_panel(cx)))
+                        })
+                        .when(tools.fill, |row| row.child(self.fill_tool(if words { 1.0 } else { fill_in }, words.then_some(label), window, cx))),
                 )
             })
             // Not where the bar's Files button is over the head: it puts the panel away from right there, and a cross beside it would be a second way to do one thing (his A899e). Nor where the room is taken
@@ -829,7 +854,7 @@ impl Workspace {
         // It grows from the edge of the window it stands at: the right one, or the left one where the list is at the right (`tabs_side::FilesAt`).
         let grows_from_left = self.files.at.get().left();
         widgets::eased(
-            widgets::moves() && !self.files.resizing,
+            widgets::moves() && !self.files.resizing && !filling,
             card,
             "dock-width-files",
             design::motion::SIDEBAR.time,

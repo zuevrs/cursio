@@ -49,8 +49,20 @@ use gpui_kit::component::{Sizable as _, input::{InputEvent, Textarea, TextareaSt
 use std::collections::BTreeMap;
 
 /// How wide the sheet is: kept inside the window by the room of its margins.
-const CARD_WIDTH: f32 = 540.0;
-const CARD_HEIGHT: f32 = 480.0;
+const CARD_WIDTH: f32 = 580.0;
+const CARD_HEIGHT: f32 = 540.0;
+
+/// Files and bot settings float above the same backdrop, including on glass.
+pub(super) fn sheet_scrim() -> Hsla {
+    gpui_kit::hsla(0.0, 0.0, 0.0, 0.38)
+}
+
+pub(super) fn floating_sheet(theme: &Theme) -> gpui_kit::Div {
+    let grip = div().absolute().top(px(6.0)).left_0().right_0().flex().justify_center()
+        .child(div().w(px(36.0)).h(px(4.0)).shaped(design::Form::Round).bg(theme.overlay_border.opacity(0.65)));
+    anatomy::sheet_frame(theme).shaped(design::Form::Popup).bg(Hsla { a: 1.0, ..theme.overlay })
+        .overflow_hidden().occlude().child(grip)
+}
 
 /// How far the left edge of a sheet that stands over a plus at the foot lies before the press: the plus is at the right of the list, and the card reaches over its pane.
 const ANCHOR_BACK: f32 = 100.0;
@@ -1636,8 +1648,7 @@ impl Workspace {
     pub(super) fn bot_settings_frame(&self, (width, height): (f32, f32)) -> gpui_kit::Div {
         let wide = (width - 2.0 * INSET).clamp(0.0, CARD_WIDTH);
         let room = (height - self.bar_height() - design::LG - INSET).clamp(180.0, CARD_HEIGHT);
-        anatomy::sheet_frame(&self.theme).absolute().min_h_0()
-            .bg(Hsla { a: 1.0, ..self.theme.overlay })
+        floating_sheet(&self.theme).absolute().min_h_0()
             .w(px(wide)).h(px(room))
             .top(px(((height - room) / 2.0).max(INSET))).left(px(((width - wide) / 2.0).max(0.0)))
             .p(px(anatomy::SHEET_PAD)).gap(px(controls::MD)).occlude()
@@ -2153,7 +2164,7 @@ impl Workspace {
                 .left_0()
                 .size_full()
                 .occlude()
-                .when(editing, |layer| layer.bg(theme.scrim))
+                .when(editing, |layer| layer.bg(sheet_scrim()))
                 .track_focus(&sheet.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.assistant_sheet_key(event, window, cx)))
                 // A click away is Cancel: what was typed is not kept. A list that is open is put away first, and the sheet is left by the next click: a press that means the list must not lose a name that

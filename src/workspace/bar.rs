@@ -1,10 +1,257 @@
 use super::overview::Alerts;
+use crate::assistants::{id::AssistantId, lines::{Line as BotLine, Pulse}};
 use super::*;
 use crate::chrome_buttons::{self, Hidden, Slot};
 use crate::keymap::live::tip_keys;
 use crate::widgets::TipBeside as _;
 use crate::design::{self, Lit, Surface, Tone};
 use crate::design::Form;
+
+const BOTS_MENU: &str = "bar-bots-menu";
+
+/// The popup keeps its row order while the bar updates activity on each frame.
+type BotActivity = HashMap<AssistantId, (Pulse, usize)>;
+
+fn strip_pulse(pulses: impl IntoIterator<Item = Pulse>) -> Pulse {
+    let mut result = Pulse::Quiet;
+    for pulse in pulses {
+        match pulse {
+            Pulse::Waiting => return Pulse::Waiting,
+            Pulse::Working => result = Pulse::Working,
+            _ => {}
+        }
+    }
+    result
+}
+
+fn bot_face(id: &AssistantId, pulse: Pulse, size: f32, theme: Theme) -> gpui_kit::Div {
+    use assistant_identity::BloubState;
+    let state = match pulse {
+        Pulse::Working => BloubState::Work,
+        Pulse::Waiting => BloubState::Listen,
+        _ => BloubState::Idle,
+    };
+    assistant_identity::live_avatar(id, state, size, theme)
+}
+
+fn bot_dot(pulse: Pulse, theme: Theme) -> Option<gpui_kit::Div> {
+    let ink = match pulse {
+        Pulse::Waiting => theme.waiting,
+        Pulse::Working => theme.working(),
+        Pulse::Done => theme.done,
+        Pulse::Failed => theme.failed_mark(),
+        Pulse::Quiet => return None,
+    };
+    Some(widgets::dot(ink, 6.0))
+}
+
+fn unseen_bulb(count: usize, theme: Theme) -> gpui_kit::Div {
+    div().flex_none().text_size(px(11.0)).text_color(theme.text_dim)
+        .font_features(controls::card_kit::tabular()).child(format!("\u{1f4a1} {count}"))
+}
+
+#[derive(Clone, Copy)]
+enum BotPick { Home, NewThread, Settings, Suggestions }
+
+impl Workspace {
+    fn bar_bots(&self, lines: &[BotLine], active: Option<&AssistantId>, width: f32, window: &mut Window, cx: &mut Context<Self>)
+        -> (gpui_kit::AnyElement, f32)
+    {
+        let theme = self.theme;
+        let current = lines.iter().find(|line| Some(&line.id) == active);
+        let pulse = strip_pulse(lines.iter().map(|line| line.pulse));
+        let open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == BOTS_MENU);
+        let activity = window.use_keyed_state("bar-bot-activity", cx, |_, _| BotActivity::new());
+        let unseen = if open {
+            activity.update(cx, |rows, _| {
+                rows.clear();
+                rows.extend(lines.iter().map(|line| (line.id.clone(), (line.pulse, self.unseen_up_next_count(&line.id)))));
+                rows.values().map(|(_, count)| count).sum::<usize>()
+            })
+        } else {
+            lines.iter().map(|line| self.unseen_up_next_count(&line.id)).sum()
+        };
+        let title = current.filter(|_| width >= 980.0).map_or(tr!("Bots"), |line| line.name.as_str());
+        let words = width >= 620.0;
+        let height = self.capsule_height();
+        let capsules = self.strip_in_capsules();
+        let inner = if capsules { strip_capsules::whole_chip(height) } else { height };
+        let mut room = 2.0 * controls::CAPSULE_ROOM + 16.0;
+        if words {
+            room += text_width(window, title, 12.5, true).min(100.0) + design::XS;
+        }
+        if width >= 480.0 { room += controls::ICON_SMALL + design::XS; }
+        if pulse != Pulse::Quiet { room += 6.0 + design::XS; }
+        if unseen > 0 { room += text_width(window, &format!("\u{1f4a1} {unseen}"), 11.0, false) + design::XS; }
+        let left = Rc::new(Cell::new(gpui_kit::px(0.0)));
+        let anchor = left.clone();
+        let face = match current {
+            Some(line) => bot_face(&line.id, line.pulse, 16.0, theme),
+            None => div().size(px(16.0)).flex().items_center().justify_center().child(glyph(assets::BOT, 14.0, theme.chrome_rest)),
+        };
+        let chip = div().id("bar-bots").relative().flex_none().flex().items_center().gap(px(design::XS))
+            .h(px(inner)).w(px(room)).px(px(controls::CAPSULE_ROOM)).shaped(Form::Press)
+            .role(gpui_kit::Role::Button).aria_label(tr!("Bots")).cursor_pointer()
+            .when(open, |chip| chip.bg(design::picked_tab(&theme))).lit_shaped(&theme, Lit::Row)
+            .child(canvas(move |bounds, _, _| anchor.set(bounds.origin.x), |_, _, _, _| {}).absolute().inset_0())
+            .child(face.flex_none())
+            .when(words, |chip| chip.child(div().flex_1().min_w_0().truncate().text_size(px(12.5))
+                .font_weight(crate::theme::medium()).text_color(theme.text_dim).child(title.to_owned())))
+            .children(bot_dot(pulse, theme))
+            .when(unseen > 0, |chip| chip.child(unseen_bulb(unseen, theme)))
+            .when(width >= 480.0, |chip| chip.child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint)))
+            .tooltip(widgets::tip_of(tr!("Bots").to_owned(), None, theme))
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                if this.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == BOTS_MENU) {
+                    this.close_tab_menu(window, cx);
+                } else {
+                    this.show_bar_bots(left.get(), activity.clone(), window, cx);
+                }
+            }));
+        let chip = probe::named(chip, || "bar-bots".into());
+        let chip = if capsules {
+            strip_capsules::capsule(&theme, height, inner, self.row_edge()).flex_none().child(chip).into_any_element()
+        } else { chip.into_any_element() };
+        (chip, room + height - inner + design::rhythm::BETWEEN_THINGS)
+    }
+
+    fn show_bar_bots(&mut self, left: gpui_kit::Pixels, activity: Entity<BotActivity>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.assistants_can_be_made() { return }
+        let theme = self.theme;
+        let owner = cx.weak_entity();
+        let at = point(left, self.bar_menu_y(window));
+        let bots = self.assistant_lines(cx);
+        let rooms = self.room_summaries(cx);
+        let rooms: Vec<_> = rooms.into_iter().zip(self.room_unread(cx)).map(|((id, title, ..), count)| {
+            let faces = self.room_faces(&id, cx);
+            (id, title, count, faces)
+        }).collect();
+        let menu = controls::build_menu(window, cx, None, |menu, _, _| {
+            let mut menu = menu.min_w(px(260.0)).max_w(px(260.0));
+            let have_bots = !bots.is_empty();
+            for bot in bots {
+                let (ws, id) = (owner.clone(), bot.id.clone());
+                let action = move |pick, window: &mut Window, cx: &mut gpui_kit::App| {
+                    ws.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        this.pick_bar_bot(&id, pick, window, cx);
+                    }).ok();
+                };
+                let home = action.clone();
+                let activity = activity.clone();
+                menu = menu.item(controls::menu_item(move |_, cx| {
+                    let (pulse, unseen) = activity.read(cx).get(&bot.id).copied().unwrap_or((bot.pulse, 0));
+                    let key = format!("bar-bot-{}", bot.id.as_str());
+                    let quick = |pick, suffix: &str, icon, tip| {
+                        let name = format!("{key}-{suffix}");
+                        let action = action.clone();
+                        let button = controls::small_button(SharedString::from(name.clone()), icon, theme).on(Tone::Floating)
+                            .tooltip(widgets::tip(tip, None, None, theme))
+                            .on_click(move |_, window, cx| {
+                                cx.stop_propagation();
+                                action(pick, window, cx);
+                            });
+                        probe::named(button, || name)
+                    };
+                    let title = if bot.twin {
+                        format!("{} · {}", bot.name, assistants::whose_words(bot.reach, &bot.place))
+                    } else { bot.name.clone() };
+                    let row = div().w_full().h(px(30.0)).shaped(Form::Card).flex().items_center().gap(px(design::XS))
+                        .child(bot_face(&bot.id, pulse, 20.0, theme))
+                        .child(div().min_w_0().flex_1().truncate().text_size(px(12.5)).text_color(theme.text).child(title))
+                        .children(bot_dot(pulse, theme))
+                        .when(unseen > 0, |row| {
+                            let name = format!("{key}-suggestions");
+                            let action = action.clone();
+                            let bulb = unseen_bulb(unseen, theme).id(SharedString::from(name.clone())).cursor_pointer()
+                                .tooltip(widgets::tip(tr!("Up next"), None, None, theme))
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    action(BotPick::Suggestions, window, cx);
+                                });
+                            row.child(probe::named(bulb, || name))
+                        })
+                        .child(quick(BotPick::NewThread, "new", assets::PLUS, tr!("New Thread")))
+                        .child(quick(BotPick::Settings, "settings", assets::MORE, tr!("Settings")));
+                    probe::named(row, || key)
+                }).on_click(move |_, window, cx| home(BotPick::Home, window, cx)));
+            }
+            if have_bots && !rooms.is_empty() { menu = menu.separator(); }
+            let has_rows = have_bots || !rooms.is_empty();
+            for (id, title, count, faces) in rooms {
+                let key = format!("bar-room-{}", id.as_str());
+                let ws = owner.clone();
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    let mut stack = div().relative().flex_none().w(px(24.0)).h(px(20.0));
+                    for (n, member) in faces.iter().take(2).enumerate() {
+                        stack = stack.child(div().absolute().left(px(8.0 * n as f32)).top(px(4.0 * n as f32))
+                            .child(assistant_identity::still_avatar(member, 16.0, theme)));
+                    }
+                    if faces.is_empty() { stack = stack.child(glyph(assets::BOT, 16.0, theme.text_dim)); }
+                    let row = div().w_full().h(px(30.0)).shaped(Form::Card).flex().items_center().gap(px(design::XS))
+                        .child(stack).child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(title.clone()))
+                        .when(count > 0, |row| row.child(div().flex_none().px(px(design::XS)).shaped(Form::Press)
+                            .bg(theme.accent).text_color(theme.on_fill).text_size(px(11.0)).child(count.to_string())));
+                    probe::named(row, || key.clone())
+                }).on_click(move |_, window, cx| {
+                    ws.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        this.open_room(Some(id.clone()), window, cx);
+                    }).ok();
+                }));
+            }
+            if has_rows { menu = menu.separator(); }
+            for (room, key, label) in [(false, "bar-new-bot", tr!("New bot")), (true, "bar-new-room", tr!("New room"))] {
+                let ws = owner.clone();
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(assets::PLUS), ..Default::default() };
+                    probe::named(controls::menu_line(label, look, true, theme), || key.to_owned())
+                }).on_click(move |_, window, cx| {
+                    ws.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        if room { this.open_room(None, window, cx); } else { this.open_assistant_sheet(None, window, cx); }
+                    }).ok();
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu(BOTS_MENU, None, at, menu, window, cx);
+    }
+
+    fn pick_bar_bot(&mut self, id: &AssistantId, pick: BotPick, window: &mut Window, cx: &mut Context<Self>) {
+        use assistants::Act;
+        match pick {
+            BotPick::Settings => self.open_assistant_sheet(Some(id.clone()), window, cx),
+            BotPick::Suggestions => self.open_up_next(id, window, cx),
+            BotPick::Home => {
+                if self.focused_room(cx).is_some() {
+                    self.room_action(crate::chat_ui::assistant_room::Action::Close, window, cx);
+                }
+                match self.assistant_act(id.as_str(), cx) {
+                    Act::Back => { self.space_brought_back(cx); }
+                    act => { self.assistant_do(act, window, cx); }
+                }
+            }
+            BotPick::NewThread => {
+                let people = self.assistants.store.read();
+                if matches!(self.assistant_pulses(&people, cx).get(id), Some(Pulse::Waiting | Pulse::Working)) {
+                    return self.notice_error(tr!("Wait until the bot is idle and try again."), cx);
+                }
+                match self.assistant_act(id.as_str(), cx) {
+                    Act::Back => self.begin_conversation(self.tabs[self.active].focused, id, window, cx),
+                    Act::Front(pane) => self.assistant_add_chat(pane, id, window, cx),
+                    Act::Resume { binding, .. } => {
+                        if let Some(parent) = people.get(id).and_then(|bot| bot.bindings.iter().find(|b| b.id == binding)) {
+                            self.assistant_add_chat_from(&people, id, &parent.project, binding, window, cx);
+                        }
+                    }
+                    act => { self.assistant_do(act, window, cx); }
+                }
+            }
+        }
+    }
+}
 
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
 type Names = Vec<(String, Option<String>)>;
@@ -240,7 +487,7 @@ const COMPUTER_GAP: f32 = 2.0;
 
 /// How wide the box of `text` on one line at `size` points in the window's own text is (`medium` for the weight of a loud word), in design points: GPUI lays a text out as wide as its line, up
 /// to the next whole point of the window, and a chip that holds it is as wide as that.
-fn text_width(window: &Window, text: &str, size: f32, medium: bool) -> f32 {
+pub(super) fn text_width(window: &Window, text: &str, size: f32, medium: bool) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
@@ -614,6 +861,19 @@ impl Workspace {
         let agents = self.agents(cx);
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
+        let bots = (draw_strip && self.assistants_can_be_made()).then(|| self.assistant_lines(cx));
+        let people = bots.as_ref().filter(|lines| !lines.is_empty()).map(|_| self.assistants_seen().snapshot);
+        let active_bot = people.as_ref().and_then(|snapshot| {
+            let tab = self.tabs.get(self.active)?;
+            self.sidebar_bot_owner(tab.focused, snapshot, cx).filter(|_| self.focused_room(cx).is_none())
+        });
+        let (bots_chip, bots_room) = match bots.as_deref() {
+            Some(lines) => {
+                let (chip, room) = self.bar_bots(lines, active_bot.as_ref(), window_width, window, cx);
+                (Some(chip), room)
+            }
+            None => (None, 0.0),
+        };
         // A strip that floats (`tabs_hide`) lays the row of the tabs, the chip of the project and the buttons each in a capsule: the project's and the buttons' as thick as the row's capsules, the tabs' as
         // thick as its chips (`strip_capsules.rs`, b3314).
         let capsules = draw_strip && self.strip_in_capsules();
@@ -803,7 +1063,7 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .gap(px(controls::XS))
-                        .child(self.strip_stack(ix, tab.id, &badges, status, lift, number, press, menu_open, ground, sleep.filter(|_| compact), compact, cx))
+                        .child(self.strip_stack(ix, tab.id, &badges, people.as_deref(), status, lift, number, press, menu_open, ground, sleep.filter(|_| compact), compact, cx))
                         .when_some(more, |this, more| this.child(more_label(more)))
                 });
                 // The line in the gap before the chip, where `divider_at` says there is one.
@@ -1362,7 +1622,7 @@ impl Workspace {
             + if strip_control.is_some() { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if nav.is_some() { super::nav_buttons::room() + design::rhythm::BETWEEN_THINGS } else { 0.0 }
-            + if draw_strip { self.scope_room(window_width) } else { 0.0 }
+            + if draw_strip { self.scope_room(window_width) + bots_room } else { 0.0 }
             + if draw_strip {
                 // A lone tab keeps the room its name asks of the strip, so the buttons at the right give way before the name is cut (b4345); folded to the chip of the tabs it asks no more than that chip.
                 lone_tab.filter(|_| !no_room).map_or(tabs::ALL_TABS_ROOM, |(_, _, least)| least.max(tabs::ALL_TABS_ROOM))
@@ -1691,6 +1951,7 @@ impl Workspace {
             // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
             // the strip shows.
             .children(scope_chip)
+            .children(bots_chip)
             // The strip's pieces stand here, in the bar's row, unless the strip is hidden and has not come.
             .map(|this| {
                 if !build_strip {
@@ -1886,7 +2147,7 @@ impl Workspace {
                 .selected(open && !over_the_head)
                 .when_some(self.reveal_over_the_head().filter(|_| !at_left && !self.tab_shows_thread()), |btn, group| btn.shown_with(group))
                 .tooltip(widgets::tip_rows_of(tips, None, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.files_from_bar(window, cx)))
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
             || "files".to_string(),
         );
@@ -2611,3 +2872,7 @@ mod perf_tests;
 #[cfg(test)]
 #[path = "bar_narrow_tests.rs"]
 mod narrow_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "bar_bots_tests.rs"]
+mod bar_bots_tests;

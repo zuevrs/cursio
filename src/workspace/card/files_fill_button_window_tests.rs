@@ -73,3 +73,17 @@ fn a_press_on_the_button_starts_the_glide_where_motion_is_wanted_and_the_glide_i
     let room = view.read_with(cx, |ws, _| super::super::files_fill::fill_room(&ws.card_room(SIZE)).expect("the panel is drawn"));
     assert_eq!(view.read_with(cx, |ws, _| ws.fill_glide_box(room)), None, "once the time has gone by the panel is in the room");
 }
+
+#[gpui_kit::test]
+fn refresh_keeps_the_sheet_and_clicking_away_returns_to_the_dock(cx: &mut TestAppContext) {
+    let project = Project::make("sheet-refresh");
+    let (_guard, handle, view) = files_window(cx, InterfaceStyle::Classic, false, 520.0, &project);
+    click(cx, handle, "", "files-fill");
+    settle(cx, handle);
+    click(cx, handle, "", "files-refresh");
+    assert!(fills(cx, &view));
+    crate::workspace::popover_kit::click_at(cx, handle, 4.0, SIZE.1 / 2.0);
+    settle(cx, handle);
+    assert!(!fills(cx, &view));
+    assert!(view.read_with(cx, |ws, _| ws.files.open));
+}

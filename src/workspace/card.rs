@@ -1158,6 +1158,16 @@ pub(super) fn head_plan(width: f32, extra: f32, close: bool, digits: usize, chip
     (tools, fit)
 }
 
+/// The optional label and refresh action must not push an existing tool out of the header.
+pub(super) fn sheet_tools(width: f32, extra: f32, tools: HeadTools, fit: HeadFit, digits: usize, label: f32) -> (bool, bool) {
+    let count = if fit.count { HEAD_COUNT_GAP + HEAD_DIGIT * digits as f32 } else { 0.0 };
+    let chip = if fit.chip { HEAD_EDGE + HEAD_CHIP_LEAST } else { 0.0 };
+    let spare = width - extra - HEAD_BARE - head_tools_room(tools.count()) - count - chip;
+    let refresh = spare >= HEAD_TOOL;
+    let words = tools.fill && spare >= label + 2.0 * controls::SM + controls::ICON_SMALL + controls::XS;
+    (refresh, words)
+}
+
 /// What `tools` of them take of the head: a box each, with no gap between the switch and the first (the last word of the switch has its own room
 /// round it, and so has the glyph of a tool in its box). None take nothing.
 pub(super) fn head_tools_room(tools: usize) -> f32 {
