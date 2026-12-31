@@ -192,17 +192,27 @@ mod tests {
         let cursor = CaptureCursor::new(&root.join("cursor"), &binding, "turns");
         let mut state = CaptureState::default();
         state.set_enabled(true);
-        let runner = Fake(Default::default());
+        struct Selected(Fake);
+        impl MemoryAssist for Selected {
+            fn extract(&self, turns: &[(u32, String)], titles: &[String]) -> Result<Vec<MemoryDraft>, String> {
+                assert_eq!(turns, &[(1, "Builds run on Fridays. I prefer small patches.".to_owned())]);
+                self.0.extract(turns, titles)
+            }
+        }
+        let runner = Selected(Fake(Default::default()));
+        // The cursor must select the turn before the model can quote a second fact from it.
         let batch = |permit| Batch { owner: owner.clone(), project: place.project.clone(), binding: binding.clone(),
-            thread: "turns".into(), permit, turns: vec![(1, "Builds run on Fridays.".into(), false, 1),
-                (2, "Thanks".into(), false, 2), (3, "Next step".into(), false, 3)] };
-        for (now, changed) in [(10, false), (130000, true), (140000, false)] {
+            thread: "turns".into(), permit, turns: vec![(1, "Builds run on Fridays. I prefer small patches.".into(), false, 1),
+                (2, "Tests use UTC.".into(), true, 2), (3, "Next step".into(), false, 3)] };
+        for (now, changed) in [(130000, true), (140000, false)] {
             assert_eq!(batch(state.permit(now).unwrap()).review_with_assist(&store, &memory, now, &cursor,
                 Some(&runner), || true), changed);
         }
-        assert_eq!(runner.0.get(), 1);
+        assert_eq!((runner.0).0.get(), 1);
         let book = memory.read();
-        let [note] = book.all() else { panic!("one grounded note") };
+        assert_eq!(book.all().len(), 2);
+        assert!(book.all().iter().any(|note| note.text == "I prefer small patches."));
+        let note = book.all().iter().find(|note| note.text == "Builds run on Fridays.").unwrap();
         assert_eq!(note.state, crate::assistant_memory::record::State::Proposed);
         assert_eq!(note.source.as_ref().unwrap().message, Some(1));
     }
@@ -322,9 +332,14 @@ impl Batch {
                 let book = memory.inspect();
                 let mut known = book.of(&self.owner, &self.project).map(|d| d.text.clone()).collect::<Vec<_>>();
                 known.extend(notes.iter().map(|n| n.text().to_owned()));
-                let fresh = turns.iter().zip(&times).filter(|&(_, &at)| at <= now && now - at < 86_400_000)
-                    .map(|(turn, _)| *turn).collect::<Vec<_>>();
-                drafts = extract_with_assist(self.permit.enabled() && opted_in(), runner, &fresh, &known);
+                // The cursor owns the high-water mark, batch boundary and consent filters.
+                // Its callback exposes only turns that produced a candidate in this pass.
+                let selected = notes.iter().filter_map(|note| {
+                    let index = turns.binary_search_by_key(&note.message(), |turn| turn.message).ok()?;
+                    let turn = turns[index];
+                    (!turn.declined && turn.text.contains(note.quote())).then_some(turn)
+                }).collect::<Vec<_>>();
+                drafts = extract_with_assist(self.permit.enabled() && opted_in(), runner, &selected, &known);
             }
             changed = memory.change(|book, at| {
                 let stale = || crate::assistant_memory::Fault::Scope("capture source changed");

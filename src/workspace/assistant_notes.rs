@@ -102,11 +102,13 @@ use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 
 use super::assistant_sheet::Tab as BotTab;
-use crate::assistant_space::{activity::{Action as TaskAction, Activity, Attempt, Board, Cadence, Group, Health, Stale}, look_around as look};
+use crate::assistant_space::{activity::{Action as TaskAction, Activity, Attempt, Board, Cadence, Group, Health, Stale, TaskControl}, look_around as look};
 
 #[derive(Default)]
 struct ActivityPanel {
     data: Activity,
+    task_controls: std::collections::BTreeMap<String, TaskControl>,
+    task_revision: u64,
     scope: Option<String>,
     tasks: bool,
     all: bool,
@@ -1688,6 +1690,16 @@ impl Workspace {
                 };
                 acts.push(self.notes_chip(format!("assistant-notes-undo-{at}"), label, cx, move |this, _, cx| this.notes_undo(back.clone(), seen, cx)));
             }
+            if in_reach && one.is_accepted() {
+                let key = id.clone();
+                let pinned = super::assistant_review::pinned(one);
+                let label = if pinned { tr!("Unpin") } else { tr!("Pin") };
+                acts.push(self.notes_chip(format!("assistant-notes-pin-{at}"), label, cx, move |this, _, cx| {
+                    let _ = this.notes_change(|book, now, snapshot, who, project| {
+                        book.set_pinned(&anchor_of(snapshot, who, project)?, &key, seen, !pinned, now)
+                    }, cx);
+                }));
+            }
             if in_reach && one.is_accepted() && (one.reach == Reach::Project || one.required) {
                 let (rule, require) = (id.clone(), !one.required);
                 let words = if require { tr!("Make required") } else { tr!("Make optional") };
@@ -2253,6 +2265,12 @@ impl Workspace {
     /// The card, or nothing while none is open.
     pub(super) fn render_assistant_notes(&self, size: (f32, f32), window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         self.ensure_look_timer(cx);
+        if !self.assistants.notes.unsent.captures.is_empty() {
+            let owner = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = owner.update(cx, |this, cx| this.prune_memory_captures(cx));
+            });
+        }
         // Keep the exact project, filters and unsaved fields alive without mounting two input layers.
         if self.assistants.persona.is_some() {
             return None;
@@ -2371,6 +2389,19 @@ impl Workspace {
         }).collect()
     }
 
+    /// Consent lasts only while a matching local Thread is open. Dropping its state cancels in-flight permits.
+    fn prune_memory_captures(&mut self, cx: &gpui_kit::App) {
+        if self.assistants.notes.unsent.captures.is_empty() { return }
+        let people = self.assistants_seen().snapshot;
+        let open: std::collections::HashSet<_> = self.panes.iter().filter_map(|(&pane, held)| {
+            let log = held.terminal.read(cx).chat()?;
+            if log.over || log.previewing() { return None }
+            let tie = self.tie_of_pane(pane, &people, cx)?;
+            tie.binding.filter(|_| tie.host.is_empty())
+        }).collect();
+        self.assistants.notes.unsent.captures.retain(|binding, _| open.contains(binding));
+    }
+
     /// The notes layer is mounted even while Settings is shut. Arm once per
     /// local window. Scans never depend on an Automation or a running agent.
     fn ensure_look_timer(&self, cx: &mut Context<Self>) {
@@ -2387,6 +2418,7 @@ impl Workspace {
     /// hydrated in this window loads its saved findings at once; after that a
     /// scan starts only when its cadence is on and a project is due.
     pub(in crate::workspace) fn step_look_around(&mut self, cx: &mut Context<Self>) {
+        self.prune_memory_captures(cx);
         if self.machine.is_some() { return }
         let people = self.assistants_seen().snapshot;
         if !crate::assistants::opening::readable(&people) { return }
@@ -2458,9 +2490,13 @@ impl Workspace {
         if notify { cx.notify(); }
     }
 
+    fn suggestions_enabled(id: &AssistantId, data: &Activity) -> bool {
+        data.cadence != Cadence::Off && !crate::assistant_availability::paused(id.as_str())
+    }
+
     pub(super) fn unseen_up_next_count(&self, id: &AssistantId) -> usize {
-        if self.machine.is_some() || crate::assistant_availability::paused(id.as_str()) { return 0 }
-        let Some(data) = self.assistants.notes.activity.get(id) else { return 0 };
+        if self.machine.is_some() { return 0 }
+        let Some(data) = self.assistants.notes.activity.get(id).filter(|s| Self::suggestions_enabled(id, s)) else { return 0 };
         let people = self.assistants_seen().snapshot;
         let Some(one) = people.get(id) else { return 0 };
         one.allowed.iter().filter(|p| look::grant(&people, id, &p.project).is_some())
@@ -2471,7 +2507,7 @@ impl Workspace {
         let people = self.assistants.store.inspect();
         let project = people.get(id).and_then(|one| one.allowed.iter().find(|p| {
             look::grant(&people, id, &p.project).is_some() && self.assistants.notes.activity.get(id)
-                .and_then(|s| s.projects.get(&look::key(p))).is_some_and(|b| b.unseen() > 0)
+                .filter(|s| Self::suggestions_enabled(id, s)).and_then(|s| s.projects.get(&look::key(p))).is_some_and(|b| b.unseen() > 0)
         })).map(|p| &p.project);
         self.open_assistant_notes_in(id.clone(), View::Background, project, window, cx);
     }
@@ -2486,6 +2522,7 @@ impl Workspace {
         card.activity.all = false;
         card.activity.evidence = None;
         self.refresh_inbox(InboxAction::Load, cx);
+        self.load_notes_access();
         self.refresh_activity();
         if let Some(card) = self.assistants.notes.card.as_ref() {
             let text = card.activity.data.focus.clone();
@@ -2494,7 +2531,7 @@ impl Workspace {
         let now = self.notes_now();
         let due = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background).and_then(|card| {
             let board = card.activity.scope.as_ref().and_then(|scope| card.activity.data.projects.get(scope))?;
-            (card.activity.data.cadence != Cadence::Off && !crate::assistant_availability::paused(card.id.as_str())
+            (Self::suggestions_enabled(&card.id, &card.activity.data)
                 && board.next.is_some_and(|at| at <= now)).then(|| card.id.clone())
         });
         if let Some(id) = due { self.refresh_bot_look(id, cx); }
@@ -2516,12 +2553,18 @@ impl Workspace {
             return;
         }
         let current = look::rows(&people, &book, id, &project);
+        card.activity.task_revision = book.revision();
+        card.activity.task_controls = current.iter().filter_map(|row| {
+            let op = book.get(&crate::assistant_tasks::id::OperationId::parse(&row.id)?)?;
+            Some((row.id.clone(), TaskControl::of(op)))
+        }).collect();
         let now = (self.assistants.notes.at)();
         let result = Activity::change(&look::path(id), |s| {
+            let enabled = Self::suggestions_enabled(id, s);
             let board = s.projects.entry(scope.clone()).or_default();
             if board.next.is_none() { board.next = s.cadence.next(now, &card.history_zone); }
-            board.observe(current, now.max(0) as u64);
-            board.mark_seen(shown);
+            board.observe_current(current, &book, now.max(0) as u64);
+            if enabled { board.mark_seen(shown); }
             Ok(())
         });
         match result {
@@ -2554,6 +2597,15 @@ impl Workspace {
         }
     }
 
+    /// Match the sidebar's saved and locally archived Thread checks.
+    fn suggestion_home(&self, people: &Snapshot, id: &AssistantId, project: &ProjectId) -> Option<crate::assistants::id::BindingId> {
+        people.get(id)?.home_binding(project, |tie| {
+            let Some(session) = tie.conversation.as_deref() else { return false };
+            let past = self.assistant_session_row(&tie.who.agent, session);
+            past.is_some_and(|p| p.archived) || self.thread_marks(&tie.who.agent, session, past.map(|p| p.at)).1
+        }).map(|tie| tie.id.clone())
+    }
+
     fn start_suggestion(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         use super::assistants::Act;
         let Some(card) = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background) else { return };
@@ -2569,34 +2621,51 @@ impl Workspace {
         let Ok(data) = Activity::read(&file) else { return self.activity_error(missing(), cx) };
         let Some(ask) = data.projects.get(&scope).and_then(|b| b.draft(key, false).ok())
             .filter(|ask| Some(*ask) == expected.as_deref()) else { return self.activity_error(missing(), cx) };
-        let home = people.binding_of(&id, Part::Talks, &project).map(|tie| tie.id.clone());
-        let act = self.assistant_act_in(id.as_str(), Some(&project), cx);
-        if !matches!(act, Act::Front(_) | Act::Begin { .. } | Act::Resume { .. })
-            || !matches!(self.assistant_do(act, window, cx), crate::open_door::Said::Went | crate::open_door::Said::Opened) {
-            return self.activity_error(tr!("Open the assistant’s Thread again").to_owned(), cx);
+        if !Self::suggestions_enabled(&id, &data) { return self.activity_error(missing(), cx) }
+        let home = self.suggestion_home(&people, &id, &project);
+        let retry = tr!("Open the assistant’s Thread again");
+        if let Some(binding) = &home {
+            self.open_bound_thread(&id, &project, binding.as_str(), window, cx);
+        } else {
+            // With no Home yet only a new, unbound conversation can receive this draft.
+            let act = self.assistant_act_in(id.as_str(), Some(&project), cx);
+            if !matches!(act, Act::Begin { .. } | Act::Front(_))
+                || !matches!(self.assistant_do(act, window, cx), crate::open_door::Said::Went | crate::open_door::Said::Opened) {
+                return self.activity_error(retry.into(), cx);
+            }
         }
-        let Some(pane) = self.tabs.get(self.active).map(|t| t.focused).filter(|pane| {
-            self.tie_of_pane(*pane, &self.assistants.store.inspect(), cx)
-                .is_some_and(|tie| tie.assistant == id && tie.project == project && tie.binding == home)
-        }) else { return self.activity_error(tr!("Open the assistant’s Thread again").to_owned(), cx) };
-        let Some(chat) = self.panes.get(&pane).and_then(|p| p.chat.clone()) else {
-            return self.activity_error(tr!("Open the assistant’s Thread again").to_owned(), cx);
-        };
-        let occupied = chat.read(cx).has_draft(cx) || !chat.read(cx).draft(cx).is_empty() || chat.read(cx).editing_draft(cx).is_some();
-        let saved = Activity::change(&file, |s| {
-            let b = s.projects.get_mut(&scope).ok_or_else(missing)?;
-            if b.draft(key, occupied)? != ask { return Err(missing()) }
-            b.hide(key, true)
-        });
-        match saved {
-            Ok(state) => { self.assistants.notes.activity.insert(id.clone(), state); }
-            Err(why) => return self.activity_error(why, cx),
-        }
-        self.set_notes_aside(cx);
-        self.space_conversation(pane, &id, cx);
-        self.focus_pane(pane, window, cx);
-        chat.update(cx, |view, cx| view.add_text(ask, window, cx));
-        cx.notify();
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        let (key, ask) = (key.to_owned(), ask.to_owned());
+        self.when_thread_up(pane, retry, move |this, chat, window, cx| {
+            if !this.assistants.notes.card.as_ref().is_some_and(|c| c.view == View::Background && c.id == id
+                && c.project() == Some(&project) && c.activity.scope.as_ref() == Some(&scope)) { return }
+            let people = this.assistants.store.inspect();
+            let current = this.suggestion_home(&people, &id, &project);
+            if !this.tabs.get(this.active).is_some_and(|tab| tab.focused == pane)
+                || home.is_some() && home != current
+                || !look::grant(&people, &id, &project).is_some_and(|place| look::key(place) == scope)
+                || !this.tie_of_pane(pane, &people, cx).is_some_and(|tie| tie.assistant == id && tie.project == project && tie.binding == current)
+            {
+                return this.activity_error(retry.into(), cx);
+            }
+            let saved = Activity::change(&file, |s| {
+                if !Self::suggestions_enabled(&id, s) { return Err(missing()) }
+                let b = s.projects.get_mut(&scope).ok_or_else(missing)?;
+                let occupied = chat.read(cx).has_draft(cx) || !chat.read(cx).draft(cx).is_empty() || chat.read(cx).editing_draft(cx).is_some();
+                if b.draft(&key, occupied)? != ask || ask.is_empty() { return Err(missing()) }
+                chat.update(cx, |view, cx| view.add_text(&ask, window, cx));
+                if chat.read(cx).draft(cx) != ask { return Err(retry.to_owned()) }
+                b.hide(&key, true)
+            });
+            match saved {
+                Ok(state) => { this.assistants.notes.activity.insert(id.clone(), state); }
+                Err(why) => return this.activity_error(why, cx),
+            }
+            this.set_notes_aside(cx);
+            this.space_conversation(pane, &id, cx);
+            this.focus_pane(pane, window, cx);
+            cx.notify();
+        }, window, cx);
     }
 }
 
@@ -2665,13 +2734,14 @@ impl Workspace {
         let data = &card.activity.data;
         let paused = crate::assistant_availability::paused(card.id.as_str());
         let running = self.assistants.notes.scanning.contains(&card.id);
+        let disabled = running || !Self::suggestions_enabled(&card.id, data);
         let key = "bot-look-now";
         let look = controls::chip(key, if running { tr!("Looking…") } else { tr!("Look now") }, theme)
             .icon(assets::EYE).on(Tone::Floating)
-            .when(paused || running, |chip| chip.opacity(controls::DISABLED).cursor_default())
+            .when(disabled, |chip| chip.opacity(controls::DISABLED).cursor_default())
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 cx.stop_propagation();
-                if paused || running { return }
+                if disabled { return }
                 let Some(c) = this.assistants.notes.card.as_ref() else { return };
                 let Some(project) = c.project().cloned() else { return };
                 this.start_look(c.id.clone(), Some(project), cx);
@@ -2685,24 +2755,13 @@ impl Workspace {
             }));
         let mut rows = vec![anatomy::row(&theme, tr!("Look around"), Some(tr!("Reads its folder and suggests what to do next").into()),
             probe::named(cadence, || "bot-look-cadence".into())).into_any_element()];
-        let llm_on = data.llm_assist;
-        let llm_pick = controls::segmented(theme)
-            .child(probe::named(
-                controls::segment("bot-look-llm-off", tr!("Off"), !llm_on, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.edit_activity(cx, |s, _, _| { s.llm_assist = false; Ok(()) });
-                    })),
-                || "bot-look-llm-off".into(),
-            ))
-            .child(probe::named(
-                controls::segment("bot-look-llm-on", tr!("On"), llm_on, theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.edit_activity(cx, |s, _, _| { s.llm_assist = true; Ok(()) });
-                    })),
-                || "bot-look-llm-on".into(),
-            ));
-        rows.push(anatomy::row(&theme, tr!("Use small model"), Some(tr!("Optional grounded suggestions and memory drafts").into()),
-            probe::named(llm_pick, || "bot-look-llm-assist".into())).into_any_element());
+        // Neither the folder scan nor quote capture has a model runner. A saved opt-in can still be withdrawn.
+        let status = probe::named(anatomy::sub(theme.text_dim).child(tr!("Unavailable")), || "bot-look-llm-on".into());
+        let llm = div().flex().items_center().gap(px(design::SM)).child(status)
+            .when(data.llm_assist, |row| row.child(self.notes_chip("bot-look-llm-off".into(), tr!("Off"), cx,
+                |this, _, cx| this.edit_activity(cx, |s, _, _| { s.llm_assist = false; Ok(()) }))));
+        rows.push(anatomy::row(&theme, tr!("Use small model"), Some(tr!("Local checks and quoted memory drafts only").into()),
+            probe::named(llm, || "bot-look-llm-assist".into())).into_any_element());
         let now = self.notes_now();
         let mut times = Vec::new();
         if let Some(at) = board.last {
@@ -2750,7 +2809,8 @@ impl Workspace {
             out.push(anatomy::section(anatomy::caption(&theme, tr!("Look around")),
                 anatomy::group(&theme).child(anatomy::row(&theme, why, None, retry))).into_any_element());
         }
-        let visible: Vec<_> = board.into_iter().flat_map(|b| &b.items).filter(|s| s.visible()).collect();
+        let suggestions = board.filter(|_| Self::suggestions_enabled(&card.id, &panel.data));
+        let visible: Vec<_> = suggestions.into_iter().flat_map(|b| &b.items).filter(|s| s.visible()).collect();
         let count = pending.len() + visible.len();
         let shown = if panel.all { 5 } else { 3 };
         for (i, suggestion) in visible.iter().take(shown).enumerate() {
@@ -2786,7 +2846,7 @@ impl Workspace {
         }
         if count == 0 {
             pending.push(anatomy::row(&theme, tr!("No pending suggestions"),
-                Some(tr!("Look now to check its folder").into()), div()).into_any_element());
+                suggestions.map(|_| tr!("Look now to check its folder").into()), div()).into_any_element());
         }
         if visible.len() > 3 {
             pending.push(self.notes_chip("bot-next-more".into(), if panel.all { tr!("Show less") } else { tr!("Show all") }, cx, |this, _, cx| {
@@ -2805,7 +2865,7 @@ impl Workspace {
                 });
             }));
         }
-        if board.is_some_and(|b| b.unseen() > 0) {
+        if suggestions.is_some_and(|b| b.unseen() > 0) {
             pending.push(self.notes_chip("bot-next-seen".into(), tr!("Mark seen"), cx, |this, _, cx| {
                 this.edit_activity(cx, |s, scope, _| {
                     s.projects.get_mut(scope).ok_or_else(look::unavailable)?.mark_seen(5);
@@ -2816,6 +2876,7 @@ impl Workspace {
         let heading = anatomy::caption_with(&theme, tr!("Up next"), anatomy::count(&theme, count));
         out.push(anatomy::section(heading, anatomy::rows(&theme, pending)).into_any_element());
         out.push(self.automation_section(card, window, cx));
+        out.extend(self.notes_access(cx));
         let mut tabs = controls::segmented(theme);
         for (key, label, tasks) in [("bot-activity", tr!("Activity"), false), ("bot-tasks", tr!("Tasks"), true)] {
             let button = controls::segment(key, label, tasks == panel.tasks, theme)
@@ -3029,6 +3090,18 @@ impl Workspace {
             out.push(anatomy::sub(theme.text_dim).p(px(design::MD)).child(tr!("Nothing yet")).into_any_element());
         }
         let mut closed = Vec::new();
+        let workers: Vec<_> = rows.iter().filter(|(_, row, _)| card.activity.task_controls.get(&row.id) == Some(&TaskControl::Stop))
+            .map(|(_, row, _)| row.id.clone()).collect();
+        let revision = card.activity.task_revision;
+        if workers.len() > 1 {
+            let titles = rows.iter().filter(|(_, row, _)| workers.contains(&row.id))
+                .map(|(_, row, _)| row.title.as_str()).collect::<Vec<_>>().join("\n");
+            let scope = card.activity.scope.clone();
+            let owner = card.id.clone();
+            out.push(self.notes_chip("bot-tasks-stop".into(), tr!("Stop all tasks"), cx, move |this, window, cx| {
+                this.confirm_task_stop(&owner, &scope, revision, &workers, &titles, window, cx);
+            }));
+        }
         for (i, &(group, task, until)) in rows.iter().enumerate() {
             let name = match group {
                 Group::NeedsYou => tr!("Needs you"), Group::Working => tr!("Working"), Group::Waiting => tr!("Waiting"),
@@ -3053,7 +3126,8 @@ impl Workspace {
                 Some(Health::Quiet) if group == Group::Working => (theme.text_faint, theme.text_dim),
                 _ => (dot, ink),
             };
-            if group == Group::Closed { closed.push((task.id.clone(), task.changed)); }
+            let control = card.activity.task_controls.get(&task.id).copied().unwrap_or(TaskControl::Pending);
+            if group == Group::Closed && control.allows(TaskAction::Clear) { closed.push((task.id.clone(), task.changed)); }
             let key = task.id.clone();
             let changed = task.changed;
             let title = if group == Group::Snoozed { format!("{} · {}", task.title, card.history_zone.show(until as i64)) } else { task.title.clone() };
@@ -3091,14 +3165,27 @@ impl Workspace {
                     move |this, window, cx| this.activity_changes(&key, &stamp, window, cx)));
             }
             let mut actions = Vec::new();
-            if group == Group::Closed { actions.push((tr!("Reopen"), TaskAction::Reopen)); }
-            else {
+            if matches!(control, TaskControl::Stop | TaskControl::Withdraw) {
+                let key = task.id.clone();
+                let title = task.title.clone();
+                let scope = card.activity.scope.clone();
+                let owner = card.id.clone();
+                tools = tools.child(self.notes_chip(format!("bot-task-stop-{i}"), tr!("Stop"), cx, move |this, window, cx| {
+                    this.confirm_task_stop(&owner, &scope, revision, std::slice::from_ref(&key), &title, window, cx);
+                }));
+            }
+            if group == Group::Closed {
+                // A manual close can be undone. An executor's completed task cannot be made Planned by a display mark.
+                if task.status != Group::Closed && control.allows(TaskAction::Reopen) {
+                    actions.push((tr!("Reopen"), TaskAction::Reopen));
+                }
+            } else {
                 if group == Group::Snoozed { actions.push((tr!("Clear snooze"), TaskAction::Wake)); }
                 else {
                     actions.push((tr!("Snooze 1 day"), TaskAction::Snooze(1)));
                     actions.push((tr!("Snooze 3 days"), TaskAction::Snooze(3)));
                 }
-                actions.push((tr!("Close"), TaskAction::Close));
+                if control.allows(TaskAction::Close) { actions.push((tr!("Close"), TaskAction::Close)); }
             }
             for (j, (label, action)) in actions.into_iter().enumerate() {
                 let ticket = [(task.id.clone(), task.changed)];
@@ -3158,11 +3245,74 @@ impl Workspace {
         }
     }
 
+    fn confirm_task_stop(&mut self, owner: &AssistantId, scope: &Option<String>, revision: u64, rows: &[String],
+        titles: &str, window: &mut Window, cx: &mut Context<Self>)
+    {
+        use gpui_kit::{PromptButton, PromptLevel};
+        let Some(card) = self.assistants.notes.card.as_ref().filter(|c| &c.id == owner && &c.activity.scope == scope
+            && c.activity.task_revision == revision && c.view == View::Background && c.activity.tasks) else { return };
+        let Some(project) = card.project().cloned() else { return };
+        let (owner, scope, rows) = (owner.clone(), scope.clone(), rows.to_vec());
+        let all = rows.len() > 1;
+        let heading = if all { tr!("Stop all tasks") } else { tr!("Stop task run") };
+        let stop = if all { tr!("Stop all") } else { tr!("Stop") };
+        let answer = window.prompt(PromptLevel::Warning, heading, Some(titles),
+            &[PromptButton::cancel(tr!("Cancel")), PromptButton::new(stop)], cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if !matches!(answer.await, Ok(1)) { return }
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !this.assistants.notes.card.as_ref().is_some_and(|c| c.view == View::Background && c.activity.tasks
+                    && c.id == owner && c.project() == Some(&project) && c.activity.scope == scope) { return }
+                let people = this.assistants.store.inspect();
+                let book = this.delegate.stores.tasks.read();
+                let stale = tr!("Review the current tasks and try again");
+                if this.machine.is_some() || book.revision() != revision || !book.unread().is_empty()
+                    || !look::grant(&people, &owner, &project).is_some_and(|g| scope.as_ref() == Some(&look::key(g))) {
+                    this.refresh_activity();
+                    return this.activity_error(stale.into(), cx);
+                }
+                let visible = look::rows(&people, &book, &owner, &project);
+                if !rows.iter().all(|id| visible.iter().any(|row| &row.id == id)) {
+                    this.refresh_activity();
+                    return this.activity_error(stale.into(), cx);
+                }
+                if let [key] = rows.as_slice() {
+                    let Some(task) = crate::assistant_tasks::id::OperationId::parse(key).and_then(|id| book.get(&id))
+                        .filter(|op| op.owner == owner && op.project == project && op.host.is_empty()) else {
+                        return this.activity_error(stale.into(), cx);
+                    };
+                    match TaskControl::of(task) {
+                        TaskControl::Withdraw => {
+                            this.delegate_decline(key, cx);
+                            this.refresh_activity();
+                            return;
+                        }
+                        TaskControl::Stop => {
+                            // A single row must never expand to a sibling's stop.
+                            if let Some(parent) = this.assistant_task_destination(task, true, cx)
+                                && let Some(worker) = this.assistant_task_destination(task, false, cx)
+                                && this.delegate_stop(parent, worker, window, cx) { return }
+                        }
+                        _ => return this.activity_error(stale.into(), cx),
+                    }
+                }
+                // The bridge rejects a changed worker set and separately confirms any turns or queued messages.
+                this.stop_assistant_tasks(owner, project, rows, window, cx);
+            });
+        }).detach();
+    }
+
     fn task_marks(&mut self, keys: &[(String, u64)], action: TaskAction, cx: &mut Context<Self>) {
         self.refresh_activity();
+        let tasks = self.delegate.stores.tasks.clone();
         self.edit_activity(cx, |s, scope, now| {
+            let current = tasks.read();
             let board = s.projects.get_mut(scope).ok_or_else(look::unavailable)?;
             for (id, changed) in keys {
+                let operation = crate::assistant_tasks::id::OperationId::parse(id).and_then(|id| current.get(&id));
+                if !operation.is_some_and(|op| op.changed.max(op.made) == *changed && TaskControl::of(op).allows(action)) {
+                    return Err(tr!("Review the current tasks and try again").into());
+                }
                 let Some(task) = board.tasks.iter().find(|t| t.id == *id && t.changed == *changed) else {
                     return Err(tr!("That task is not there any more").into());
                 };

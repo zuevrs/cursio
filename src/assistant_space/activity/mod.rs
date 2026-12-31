@@ -133,7 +133,38 @@ pub struct Mark {
 #[derive(Clone, Copy)]
 pub enum Action { Snooze(u64), Wake, Close, Reopen, Clear }
 
+/// Only the executor can say whether a task is safe to archive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TaskControl { Stop, Withdraw, Pending, Terminal }
+
+impl TaskControl {
+    pub(crate) fn of(op: &crate::assistant_tasks::record::Operation) -> Self {
+        use crate::assistant_tasks::{phase::Phase, record::FollowState};
+        if crate::assistant_tasks::stop_all::can_stop(op) { return Self::Stop }
+        if matches!(op.phase, Phase::Proposed | Phase::Waiting) && op.start.is_none() { return Self::Withdraw }
+        if op.phase.is_ended() && !op.queued() && op.stopping.is_none()
+            && !op.follows.iter().any(|f| matches!(f.state, FollowState::Claimed | FollowState::Unproven { .. })) {
+            return Self::Terminal;
+        }
+        Self::Pending
+    }
+
+    pub(crate) fn allows(self, action: Action) -> bool {
+        self == Self::Terminal || matches!(action, Action::Snooze(_) | Action::Wake)
+    }
+}
+
 impl Mark {
+    /// Discard legacy display overrides when work resumes, even within the same second.
+    fn reconcile(&mut self, control: TaskControl, status: Group) {
+        if control != TaskControl::Terminal {
+            self.closed = None;
+            self.cleared = false;
+        } else if status == Group::Closed {
+            self.closed = None;
+        }
+    }
+
     pub fn apply(&mut self, action: Action, now: u64) {
         self.at = now;
         self.until = 0;
@@ -197,6 +228,17 @@ pub struct Board {
 }
 
 impl Board {
+    pub(crate) fn observe_current(&mut self, tasks: Vec<Task>, book: &crate::assistant_tasks::book::Book, now: u64) {
+        for row in &tasks {
+            if let Some(mark) = self.marks.get_mut(&row.id) {
+                let control = crate::assistant_tasks::id::OperationId::parse(&row.id).and_then(|id| book.get(&id))
+                    .map(TaskControl::of).unwrap_or(TaskControl::Pending);
+                mark.reconcile(control, row.status);
+            }
+        }
+        self.observe(tasks, now);
+    }
+
     pub fn observe(&mut self, mut tasks: Vec<Task>, now: u64) {
         let mut previous = HashSet::new();
         for task in &self.tasks {
@@ -327,3 +369,24 @@ impl Activity {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod task_actions {
+    use super::*;
+
+    #[test]
+    fn only_a_terminal_receipt_allows_closing_or_clearing() {
+        for control in [TaskControl::Stop, TaskControl::Withdraw, TaskControl::Pending] {
+            for action in [Action::Close, Action::Reopen, Action::Clear] {
+                assert!(!control.allows(action));
+                assert!(TaskControl::Terminal.allows(action));
+            }
+            let mut legacy = Mark { closed: Some(true), cleared: true, ..Mark::default() };
+            legacy.reconcile(control, Group::Working);
+            assert!(!legacy.cleared && legacy.closed.is_none());
+        }
+        let mut reopened = Mark { closed: Some(false), ..Default::default() };
+        reopened.reconcile(TaskControl::Terminal, Group::Closed);
+        assert!(reopened.closed.is_none());
+    }
+}

@@ -256,6 +256,25 @@ impl Book {
         Ok(())
     }
 
+    /// A pin protects an accepted decision from retirement without changing its delivery scope.
+    pub fn set_pinned(&mut self, at: &Anchor, id: &DecisionId, seen: u64, pinned: bool, now: u64) -> Result<(), Fault> {
+        let one = self.open_for(at, id, seen)?;
+        if !one.is_accepted() || one.other.get("pinned").is_some_and(|flag| !flag.is_boolean()) {
+            return Err(Fault::Stale { revision: one.revision });
+        }
+        if one.other.get("pinned").and_then(Value::as_bool).unwrap_or(false) == pinned { return Ok(()) }
+        if one.revision >= u64::MAX - 1 { return Err(Fault::TooBig) }
+        if pinned {
+            one.other.insert("pinned".into(), Value::Bool(true));
+        } else {
+            one.other.remove("pinned");
+        }
+        one.revision += 1;
+        one.changed = now;
+        self.dirty = true;
+        Ok(())
+    }
+
     fn check_distinct(&self, at: &Anchor, id: &DecisionId, text: &str) -> Result<(), Fault> {
         let key = words::key(text);
         if self.decisions.iter().any(|other| &other.id != id && &other.owner == at.assistant() && &other.project == at.project() && words::key(&other.text) == key) {
@@ -403,4 +422,34 @@ fn keep_earlier(one: &mut Decision, now: u64) {
     }
     one.before.insert(0, Earlier { text: one.text.clone(), reach: one.reach.clone(), at: now });
     one.before.truncate(MOST_EARLIER);
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+    use crate::assistant_memory::fixtures::{memory_at, people, place};
+
+    #[test]
+    fn pins_survive_reload_and_edits_and_guard_retirement_independently_of_required() {
+        let world = people();
+        let at = world.anchor(&world.mira, &world.app);
+        let memory = memory_at(&place("pins"));
+        let id = memory.change(|book, now| book.save(&at, "Use small patches", None, now)).unwrap();
+        let read = || memory.read().get(&id).unwrap().clone();
+        let original = read();
+        memory.change(|book, now| book.set_pinned(&at, &id, original.revision, true, now)).unwrap();
+        let pinned = read();
+        assert_eq!(pinned.revision, original.revision + 1);
+        assert!(matches!(memory.change(|book, now| book.set_pinned(&at, &id, original.revision, false, now)), Err(Fault::Stale { .. })));
+        memory.change(|book, now| book.edit(&at, &id, pinned.revision, "Use small commits", now)).unwrap();
+        let edited = read();
+        assert_eq!(edited.other.get("pinned"), Some(&Value::Bool(true)));
+        assert!(!edited.required && edited.reach == original.reach);
+        assert!(memory.change(|book, now| book.set_retired(&at, &edited, true, now)).is_err());
+        memory.change(|book, now| book.set_pinned(&at, &id, edited.revision, false, now)).unwrap();
+        let unpinned = read();
+        assert!(!unpinned.other.contains_key("pinned"));
+        memory.change(|book, now| book.set_retired(&at, &unpinned, true, now)).unwrap();
+        assert_eq!(read().state, State::Retired);
+    }
 }

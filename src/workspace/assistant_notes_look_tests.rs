@@ -166,7 +166,9 @@ fn cold_start_hydrates_saved_suggestions_for_off_and_future_bots(cx: &mut TestAp
     assert!(scanning(cx, &ws, &off) && scanning(cx, &ws, &on), "the first tick hydrates every active bot, including Off and future ones");
     park(cx);
     assert!(!scanning(cx, &ws, &off) && !scanning(cx, &ws, &on));
-    assert_eq!(unseen(cx, &ws, &off), 1, "a saved suggestion of an Off bot appears right after startup");
+    // Loading saved findings while Off does not activate the badge.
+    assert_eq!(unseen(cx, &ws, &off), 0);
+    assert_eq!(board(cx, &ws, &off, &off_scope).unseen(), 1);
     assert_eq!(unseen(cx, &ws, &on), 1, "a saved suggestion of a future cadence appears right after startup");
     assert_eq!(board(cx, &ws, &off, &off_scope).next, Some(start + 3600));
     assert_eq!(board(cx, &ws, &on, &on_scope).next, Some(start + 3600));
@@ -174,7 +176,7 @@ fn cold_start_hydrates_saved_suggestions_for_off_and_future_bots(cx: &mut TestAp
     step(cx, handle, &ws);
     assert!(!scanning(cx, &ws, &off) && !scanning(cx, &ws, &on), "neither an Off bot nor a future bot scans on the next tick");
     park(cx);
-    assert_eq!((unseen(cx, &ws, &off), unseen(cx, &ws, &on)), (1, 1));
+    assert_eq!((unseen(cx, &ws, &off), unseen(cx, &ws, &on)), (0, 1));
 }
 
 #[gpui_kit::test]
@@ -231,7 +233,8 @@ fn off_cadence_never_scans_automatically_after_hydration(cx: &mut TestAppContext
     assert!(scanning(cx, &ws, &id), "the first tick still loads what was saved");
     park(cx);
     let hydrated = board(cx, &ws, &id, &scope);
-    assert_eq!(unseen(cx, &ws, &id), 1);
+    // Off keeps saved findings for later, without an active badge.
+    assert_eq!(unseen(cx, &ws, &id), 0);
     assert_eq!(hydrated.last, Some(created), "an Off bot runs no Git scan on startup");
     assert_eq!(hydrated.next, Some(start - 60));
     assert_eq!(hydrated.items.iter().map(|s| s.source.as_str()).collect::<Vec<_>>(), ["saved.txt"]);
@@ -241,7 +244,7 @@ fn off_cadence_never_scans_automatically_after_hydration(cx: &mut TestAppContext
     assert!(!scanning(cx, &ws, &id), "Off never starts a scheduled scan");
     park(cx);
     let later = board(cx, &ws, &id, &scope);
-    assert_eq!(unseen(cx, &ws, &id), 1);
+    assert_eq!(unseen(cx, &ws, &id), 0);
     assert_eq!(later.last, Some(created));
     assert_eq!(later.items.iter().map(|s| s.source.as_str()).collect::<Vec<_>>(), ["saved.txt"]);
 }
@@ -415,7 +418,7 @@ fn opening_automations_on_an_overdue_project_starts_a_look(cx: &mut TestAppConte
 }
 
 #[gpui_kit::test]
-fn opening_up_next_marks_seen_and_starting_a_suggestion_leaves_an_unsent_draft(cx: &mut TestAppContext) {
+fn opening_up_next_marks_seen_and_starts_an_unsent_draft_in_home_despite_a_newer_side_thread(cx: &mut TestAppContext) {
     let (opened, store) = scene(cx, "look-open", &[(MAIN, "one"), (HELD, "two")]);
     let (_guard, handle, ws, _clock) = opened;
     found_agents(cx, &ws, &["claude"]);
@@ -424,6 +427,12 @@ fn opening_up_next_marks_seen_and_starting_a_suggestion_leaves_an_unsent_draft(c
     let id = store.create(of_project("Mira", &root_text)).expect("made");
     let project = ProjectId::of("", &root);
     tie(&store, &id, &root, "claude", "conversation-1");
+    let home = store.read().binding_of(&id, Part::Talks, &project).unwrap().clone();
+    let clear = store.clear(&id, "", &root).unwrap();
+    let side = crate::assistants::opening::save_session(&store, &id, &clear, &home.who, "conversation-2", Some(&home.id)).unwrap();
+    assert_eq!(store.read().binding_of(&id, Part::Talks, &project).unwrap().id, side);
+    claude_thread(cx, &ws, MAIN, &root, "conversation-2", AgentState::Done);
+    with(cx, handle, &ws, |ws, window, cx| ws.chat_changed(MAIN, window, cx));
     claude_thread(cx, &ws, HELD, &root, "conversation-1", AgentState::Done);
     with(cx, handle, &ws, |ws, window, cx| ws.chat_changed(HELD, window, cx));
     isolate(cx, &ws, "open");
@@ -458,10 +467,38 @@ fn opening_up_next_marks_seen_and_starting_a_suggestion_leaves_an_unsent_draft(c
     assert!(ws.read_with(cx, |ws, _| ws.assistants.notes.card.is_none()), "the card gives way to the Thread");
     let focused = ws.read_with(cx, |ws, _| ws.tabs[ws.active].focused);
     assert_eq!(focused, HELD);
+    let sibling = ws.read_with(cx, |ws, _| ws.panes[&MAIN].chat.clone().unwrap());
+    assert!(!sibling.read_with(cx, |chat, cx| chat.has_draft(cx)));
     let chat = ws.read_with(cx, |ws, _| ws.panes.get(&HELD).and_then(|pane| pane.chat.clone())).expect("the Thread is up");
     let draft = chat.read_with(cx, |chat, cx| chat.draft(cx));
     assert_eq!(draft, ask, "the suggestion waits in the field as an unsent draft");
     assert!(chat.read_with(cx, |chat, cx| chat.has_draft(cx)));
+}
+
+#[gpui_kit::test]
+fn capture_permit_ends_when_the_last_matching_thread_leaves(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "capture-pane", &[(MAIN, "one")]);
+    let (_guard, handle, ws, _clock) = opened;
+    found_agents(cx, &ws, &["claude"]);
+    let (id, root, project) = bot(&store, "capture-pane");
+    tie(&store, &id, &root, "claude", "captured");
+    let binding = store.read().binding_of(&id, Part::Talks, &project).unwrap().id.clone();
+    claude_thread(cx, &ws, MAIN, &root, "captured", AgentState::Done);
+    changed(cx, &ws);
+    let permit = with(cx, handle, &ws, |ws, _, cx| {
+        let state = ws.assistants.notes.unsent.captures.entry(binding.clone()).or_default();
+        state.set_enabled(true);
+        let permit = state.permit(1).unwrap();
+        ws.prune_memory_captures(cx);
+        assert!(permit.enabled());
+        permit
+    });
+    claude_thread(cx, &ws, MAIN, &root, "unrelated", AgentState::Done);
+    with(cx, handle, &ws, |ws, _, cx| {
+        ws.prune_memory_captures(cx);
+        assert!(!ws.assistants.notes.unsent.captures.contains_key(&binding));
+        assert!(!permit.enabled());
+    });
 }
 
 #[gpui_kit::test]
@@ -511,6 +548,14 @@ fn open_thread_rechecks_the_attempt_and_jumps_only_to_the_verified_worker(cx: &m
         let card = ws.assistants.notes.card.as_ref().unwrap();
         let board = &card.activity.data.projects[card.activity.scope.as_ref().unwrap()];
         let row = board.tasks.iter().find(|row| row.id == op).unwrap().clone();
+        assert_eq!(TaskControl::of(&task), TaskControl::Stop);
+        assert!(!TaskControl::of(&task).allows(TaskAction::Clear));
+        for action in [TaskAction::Close, TaskAction::Clear] {
+            ws.task_marks(&[(op.clone(), row.changed)], action, cx);
+            let card = ws.assistants.notes.card.as_ref().unwrap();
+            let board = &card.activity.data.projects[card.activity.scope.as_ref().unwrap()];
+            assert!(!board.marks.get(&op).is_some_and(|mark| mark.cleared || mark.closed == Some(true)));
+        }
         let attempt = row.attempts.last().unwrap();
         let mut wrong = attempt.clone();
         wrong.evidence.thread = Some(task.caller.thread.clone());

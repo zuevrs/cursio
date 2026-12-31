@@ -195,6 +195,7 @@ fn recap(task: &Operation, goal: &str, review: Option<(&Store, u64)>) -> Task {
         Stand::Working => Group::Working,
         Stand::Blocked => Group::Waiting,
         Stand::Stopped if task.phase == Phase::Interrupted => Group::Waiting,
+        Stand::Done | Stand::Stopped if super::activity::TaskControl::of(task) != super::activity::TaskControl::Terminal => Group::Waiting,
         Stand::Done | Stand::Stopped => Group::Closed,
     };
     let worker = match stand {
@@ -507,7 +508,7 @@ pub fn scan_with_assist(store: Store, tasks: crate::assistant_tasks::store::Task
             if s.focus != state.focus || s.cadence != state.cadence { return Ok(()) }
             let board = s.projects.entry(scope).or_default();
             if only.is_none() && board.next != due { return Ok(()) }
-            board.observe(current, now.max(0) as u64);
+            board.observe_current(current, &book, now.max(0) as u64);
             patrols.extend(candidates(board, s.stale, now, live, signals, &s.focus));
             if s.llm_assist { merge_assisted(board, &mut patrols, extra, now); }
             board.refresh(patrols, now);

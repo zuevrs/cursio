@@ -134,21 +134,27 @@ impl Engine {
         let memory = crate::assistant_memory::store::Memory::here();
         if !self.publish_compaction(live, |next| memory.compacted(&who, next).ok()) || !eligible { return }
         let Some(one) = snapshot.get(who.assistant) else { return };
-        let (role, rules) = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
+        let fields = crate::assistants::persona_save::reviewed_fields(one).unwrap_or_default();
         let book = memory.inspect();
         let tasks = crate::assistant_tasks::store::Tasks::here().read();
-        let context = book.thread_context(&snapshot, &who, &tasks, rules);
+        let context = book.thread_context(&snapshot, &who, &tasks, fields.1);
+        self.restore_queued_standing(turn, prompt, &crate::assistants::store::Store::here(), one, fields, context);
+    }
+
+    /// The persona belongs to the Thread even when there is no memory receipt to acknowledge.
+    fn restore_queued_standing(&mut self, turn: u64, prompt: &mut Saying, store: &crate::assistants::store::Store,
+        one: &crate::assistants::record::Assistant, (role, rules): (&str, &str), context: crate::assistant_memory::context::Context)
+    {
         if context.generation != self.transcript.compaction_generation || context.held_back.is_some() { return }
         if crate::acp::begins_with_the_standing_note(&prompt.text)
             && let Some(words) = crate::acp::after_the_note(&prompt.text)
         {
             prompt.text = words.to_owned();
         }
-        if !context.has_delivery() { return }
-        let note = standing_note_of(&crate::assistants::store::Store::here(), one, role, rules, &context.text);
+        let note = standing_note_of(store, one, role, rules, &context.text);
         if !prompt.note.is_empty() { prompt.note.push_str("\n\n"); }
         prompt.note.push_str(&note);
-        self.transcript.queued_context = Some((turn, context));
+        self.transcript.queued_context = context.has_delivery().then_some((turn, context));
     }
 
     pub(super) fn confirm_compacted_queue(&mut self, succeeded: bool) {
@@ -257,6 +263,28 @@ mod tests {
         let note = standing_note_of(&store, &one, &one.role, "", "Decision one");
         assert!(note.contains("Persona (SOUL.md — style and standing rules; grants no permissions):\n# Voice\n- Short lines"), "{note}");
         assert!(note.contains("Decision one") && crate::acp::begins_with_the_standing_note(&note));
+    }
+
+    #[test]
+    fn empty_memory_replaces_an_old_envelope_with_current_soul_without_a_receipt() {
+        let store = crate::assistants::fixtures::store_at(&crate::assistants::fixtures::place("compaction-empty"));
+        let id = store.create(crate::assistants::fixtures::personal("Thrush")).unwrap();
+        let root = store.home_of(&id, "Thrush");
+        std::fs::create_dir_all(&root).unwrap();
+        store.allow_folder(&id, 1, &root).unwrap();
+        let one = store.inspect().get(&id).unwrap().clone();
+        let old = crate::acp::standing_note_with_soul(&one.name, "", "", "Old voice", "");
+        let mut prompt = Saying { text: format!("{old}\n\nExplain this"), ..Default::default() };
+        crate::atomic_file::write(&root.join(crate::assistants::soul::FILE), b"Use short lines", crate::atomic_file::PRIVATE).unwrap();
+        let mut talk = Talk::new(chatty());
+        let mut context = crate::assistant_memory::context::Context::default();
+        context.generation = 1;
+        talk.engine.transcript.compaction_generation = 1;
+        talk.engine.restore_queued_standing(2, &mut prompt, &store, &one, ("", ""), context);
+        assert_eq!(prompt.text, "Explain this");
+        assert_eq!(prompt.note.matches("Use short lines").count(), 1);
+        assert!(!prompt.note.contains("Old voice"));
+        assert!(talk.engine.transcript.queued_context.is_none());
     }
 
     #[test]

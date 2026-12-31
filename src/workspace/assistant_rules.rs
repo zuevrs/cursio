@@ -49,23 +49,15 @@ use crate::chat_ui::RulePresentation;
 use super::*;
 use super::assistant_notes_background::Whose;
 use crate::assistant_grants::{refusal::Refused, rule};
-use crate::chat_ui::{DelegateAct, DelegateKeep};
-use crate::design;
+use crate::design::{self, card as anatomy};
+use gpui_kit::{PromptButton, PromptLevel};
 
 #[derive(Default)]
 pub(super) struct Panel {
     owner: Option<Whose>,
     rows: Vec<StandingRuleSummary>,
-    form: Option<Form>,
+    editing: Option<RuleId>,
     error: Option<&'static str>,
-}
-
-#[derive(Clone, PartialEq)]
-enum Form {
-    Add { edits: bool, selected: Option<(PaneId, DelegateKeep)> },
-    Edit(StandingRuleSummary, Bounds),
-    Revoke(StandingRuleSummary),
-    Confirm(Box<Form>),
 }
 
 // A change can only narrow an existing approval. A broader scope needs a new personal approval.
@@ -100,144 +92,111 @@ fn shorten(door: &Handoffs<'_>, owner: &Whose, row: &StandingRuleSummary, choice
 
 impl Workspace {
     fn rule_owner(&self) -> Option<Whose> {
-        self.assistants.notes.card.as_ref()?.whose_lines()
+        let card = self.assistants.notes.card.as_ref()?;
+        if self.machine.is_some() || card.view != super::assistant_notes::View::Background { return None }
+        let people = self.assistants.store.inspect();
+        let owner = super::assistant_notes_background::whose_of(&people, &card.id, card.project())?;
+        let grant = crate::assistant_space::look_around::grant(&people, &owner.assistant, &owner.project)?;
+        let original = card.base.get(&owner.assistant)?.allowed.iter().find(|p| p.project == owner.project)?;
+        (grant == original).then_some(owner)
     }
 
-    fn load_rule_panel(&mut self, owner: Whose, form: Option<Form>, cx: &mut Context<Self>) {
+    pub(super) fn load_notes_access(&mut self) {
+        let mut panel = Panel::default();
+        if let Some(owner) = self.rule_owner() {
+            match super::delegate::rule_door(&self.delegate.stores, |door| standing_rules(door, &owner.assistant, &owner.project)) {
+                Ok(rows) => panel.rows = rows,
+                Err(_) => panel.error = Some(tr!("Standing rules did not load")),
+            }
+            panel.owner = Some(owner);
+        }
+        self.assistants.notes.unsent.rules = panel;
+    }
+
+    fn confirm_rule_change(&mut self, owner: Whose, row: StandingRuleSummary, choice: Option<Bounds>,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        use crate::assistant_grants::record::{By, State};
         if self.rule_owner().as_ref() != Some(&owner) { return }
-        let result = super::delegate::rule_door(&self.delegate.stores, |door| standing_rules(door, &owner.assistant, &owner.project));
-        let error = result.is_err().then(|| tr!("Standing rules did not load"));
-        self.assistants.notes.unsent.rules = Panel { owner: Some(owner), rows: result.unwrap_or_default(), form, error };
-        cx.notify();
-    }
-
-    fn rule_preset(&self, owner: &Whose, pane: PaneId, cx: &gpui_kit::App) -> Option<(DelegateKeep, String)> {
-        let keep = self.delegation_of(pane, cx).keep.clone()?;
-        let source = GrantId::parse(&keep.grant)?;
         let book = self.delegate.stores.grants.read();
-        let grant = book.grant(&source)?;
-        if grant.owner != owner.assistant || grant.project != owner.project || grant.until <= self.delegate.stores.grants.now()
-            || grant.state != crate::assistant_grants::record::State::Given { return None }
-        let scope = StandingRuleSummary::preset_scope(&keep.agent, &grant.class, grant.actions, grant.material);
-        Some((keep, scope))
-    }
-
-    fn confirm_rule(&mut self, owner: Whose, form: &Form, window: &mut Window, cx: &mut Context<Self>) {
-        if self.rule_owner().as_ref() != Some(&owner) || self.assistants.notes.unsent.rules.form.as_ref() != Some(form) { return }
-        let Form::Confirm(action) = form else { return };
-        let saved = match action.as_ref() {
-            Form::Add { edits, selected: Some((pane, keep)) } => {
-                if keep.edits != *edits || !self.rule_preset(&owner, *pane, cx).is_some_and(|(current, _)| current == *keep) { false }
-                else {
-                    // Only the original executor can re-attest the sandbox and consume the pending offer.
-                    self.delegate_event(*pane, DelegateAct::Keep { grant: keep.grant.clone() }, window, cx);
-                    self.delegate.stores.grants.read().rules().iter().any(|r| r.from.as_str() == keep.grant && r.is_active())
-                }
-            }
-            Form::Edit(row, choice) => super::delegate::rule_door(&self.delegate.stores, |door| shorten(door, &owner, row, *choice)).is_ok(),
-            Form::Revoke(row) => super::delegate::rule_door(&self.delegate.stores, |door| revoke(door, &owner.assistant, &owner.project, row)).is_ok(),
-            _ => return,
-        };
-        self.delegate.forget();
-        self.load_rule_panel(owner, None, cx);
-        if !saved { self.assistants.notes.unsent.rules.error = Some(tr!("The rule could not be saved")); }
-    }
-
-    pub(super) fn standing_editor(&self, owner: Whose, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let panel = &self.assistants.notes.unsent.rules;
-        let open = panel.owner.as_ref() == Some(&owner);
         let now = self.delegate.stores.grants.now();
-        let row = || div().flex().items_center().flex_wrap().gap(px(design::XS));
-        let text = |s: String| Self::notes_line(s, self.theme.text);
-        let button = |id: String, label: &'static str, form: Option<Form>, active: bool, cx: &mut Context<Self>| {
-            let at = owner.clone();
-            self.notes_button(id, label, if active { widgets::Kind::Secondary } else { widgets::Kind::Quiet }, cx, move |this, _, cx| {
-                if this.rule_owner().as_ref() != Some(&at) { return }
-                if this.assistants.notes.unsent.rules.owner.as_ref() != Some(&at) || form.is_none() {
-                    this.load_rule_panel(at.clone(), form.clone(), cx);
-                } else {
-                    this.assistants.notes.unsent.rules.form = form.clone();
-                    cx.notify();
-                }
-            })
+        if !StandingRuleSummary::list(&book, &owner.assistant, &owner.project, now).contains(&row)
+            || choice.is_some_and(|bounds| !reduced(row.remaining, row.expires, now, bounds)) {
+            self.load_notes_access();
+            self.assistants.notes.unsent.rules.error = Some(tr!("The rule or its permissions changed. Review it again."));
+            cx.notify();
+            return;
+        }
+        let pending = book.grants().iter().filter(|g| g.state == State::Given
+            && matches!(&g.by, Some(By::Rule { rule }) if rule == row.id())).count();
+        let (heading, label, detail) = if let Some(bounds) = choice {
+            let limit = tr!("Limit the rule to one more use. Pending approvals will be withdrawn.");
+            (tr!("Confirm edit"), tr!("Confirm"), format!("{}\n{limit} · {}", row.authoring_scope(), crate::elapsed::span(bounds.seconds)))
+        } else {
+            let warning = tr_f!("Pending approvals to withdraw: {count}", count = pending);
+            (tr!("Confirm revocation"), tr!("Revoke"), format!("{}\n{warning}", row.authoring_scope()))
         };
-        let add = |edits| Some(Form::Add { edits, selected: None });
-        let mut block = StandingRuleSummary::authoring_panel(self.theme,
-            button("assistant-rule-add".into(), tr!("Add standing rule"), add(false), true, cx),
-            button("assistant-rule-list".into(), if open { tr!("Refresh") } else { tr!("Show rules") }, None, false, cx));
-        if !open { return block.into_any_element() }
-        if let Some(error) = panel.error { block = block.child(Self::notes_line(error.into(), self.theme.warn)); }
-        for r in &panel.rows {
-            if r.expires <= now { continue }
-            let status = r.editor_status(now);
-            let mut actions = row().child(Self::notes_line(status, self.theme.text_dim));
-            if r.remaining > 0 && r.expires.saturating_sub(now) > 60 {
-                let choice = Bounds { uses: 1, seconds: 60 };
-                actions = actions.child(button(format!("assistant-rule-edit-{}", r.id()), tr!("Edit"), Some(Form::Edit(r.clone(), choice)), false, cx));
+        let answer = window.prompt(PromptLevel::Warning, heading, Some(&detail),
+            &[PromptButton::cancel(tr!("Cancel")), PromptButton::new(label)], cx);
+        cx.spawn_in(window, async move |this, cx| {
+            if !matches!(answer.await, Ok(1)) { return }
+            let _ = this.update_in(cx, |this, _, cx| {
+                if this.rule_owner().as_ref() != Some(&owner) { return }
+                let saved = super::delegate::rule_door(&this.delegate.stores, |door| match choice {
+                    Some(bounds) => shorten(door, &owner, &row, bounds),
+                    None => revoke(door, &owner.assistant, &owner.project, &row),
+                });
+                this.delegate.forget();
+                this.load_notes_access();
+                if saved.is_err() { this.assistants.notes.unsent.rules.error = Some(tr!("The rule could not be saved")); }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn notes_access(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let panel = &self.assistants.notes.unsent.rules;
+        let owner = panel.owner.as_ref()?;
+        let card = self.assistants.notes.card.as_ref()?;
+        if card.id != owner.assistant || card.project() != Some(&owner.project) { return None }
+        let theme = self.theme;
+        let now = self.delegate.stores.grants.now();
+        let mut rows = Vec::new();
+        if let Some(error) = panel.error { rows.push(Self::notes_line(error.into(), theme.warn)); }
+        for r in panel.rows.iter().filter(|r| r.expires > now) {
+            let mut actions = div().flex().flex_wrap().items_center().gap(px(design::XS));
+            let editing = panel.editing.as_ref() == Some(r.id());
+            if reduced(r.remaining, r.expires, now, Bounds { uses: 1, seconds: 60 }) {
+                let key = r.id().clone();
+                let label = if editing { tr!("Cancel") } else { tr!("Edit") };
+                actions = actions.child(self.notes_chip(format!("assistant-rule-edit-{key}"), label, cx, move |this, _, cx| {
+                    this.assistants.notes.unsent.rules.editing = (!editing).then(|| key.clone());
+                    cx.notify();
+                }));
             }
-            block = block.child(text(r.authoring_scope())).child(actions.child(button(format!("assistant-rule-remove-{}", r.id()),
-                tr!("Revoke"), Some(Form::Confirm(Box::new(Form::Revoke(r.clone())))), false, cx)));
+            let (at, row) = (owner.clone(), r.clone());
+            actions = actions.child(self.notes_chip(format!("assistant-rule-remove-{}", r.id()), tr!("Revoke"), cx,
+                move |this, window, cx| this.confirm_rule_change(at.clone(), row.clone(), None, window, cx)));
+            rows.push(anatomy::row(&theme, r.authoring_scope(), Some(r.editor_status(now)), actions).into_any_element());
+            if !editing { continue }
+            let mut choices = div().flex().flex_wrap().gap(px(design::XS));
+            for (seconds, label) in [(60, tr!("1 minute")), (3600, tr!("1 hour")), (86400, tr!("1 day"))] {
+                let bounds = Bounds { uses: 1, seconds };
+                if !reduced(r.remaining, r.expires, now, bounds) { continue }
+                let (at, row) = (owner.clone(), r.clone());
+                choices = choices.child(self.notes_chip(format!("assistant-rule-expiry-{seconds}"), label, cx,
+                    move |this, window, cx| this.confirm_rule_change(at.clone(), row.clone(), Some(bounds), window, cx)));
+            }
+            rows.push(anatomy::row(&theme, tr!("Limit the rule to one more use. Pending approvals will be withdrawn."),
+                None, choices).into_any_element());
         }
-        let Some(form) = &panel.form else { return block.into_any_element() };
-        let confirming = matches!(form, Form::Confirm(_));
-        let draft = match form { Form::Confirm(action) => action.as_ref(), other => other };
-        let mut valid = false;
-        match draft {
-            Form::Add { edits, selected } => {
-                if !confirming {
-                    block = block.child(row().child(button("assistant-rule-read".into(), StandingRuleSummary::access_label(false), add(false), !edits, cx))
-                        .child(button("assistant-rule-edit".into(), StandingRuleSummary::access_label(true), add(true), *edits, cx)));
-                }
-                let mut found = false;
-                for &pane in self.panes.keys() {
-                    let Some((keep, scope)) = self.rule_preset(&owner, pane, cx).filter(|(k, _)| k.edits == *edits) else { continue };
-                    let chosen = selected.as_ref().is_some_and(|(id, k)| *id == pane && *k == keep);
-                    if confirming && !chosen { continue }
-                    found = true;
-                    valid |= chosen;
-                    let mut line = row().child(text(StandingRuleSummary::preset_label(&keep, &scope)));
-                    if !confirming {
-                        let pick = Form::Add { edits: *edits, selected: Some((pane, keep)) };
-                        line = line.child(button(format!("assistant-rule-preset-{pane}"), if chosen { tr!("Selected") } else { tr!("Select") }, Some(pick), chosen, cx));
-                    }
-                    block = block.child(line);
-                }
-                if !found { block = block.child(text(tr!("Approve a matching handoff in the Thread first. Leave its rule offer open.").into())); }
-                if valid { block = block.child(text(tr!("Saving also starts the approved handoff.").into())); }
-            }
-            Form::Edit(r, bounds) => {
-                block = block.child(text(r.authoring_scope())).child(text(tr!("Limit the rule to one more use. Pending approvals will be withdrawn.").into()));
-                let mut choices = row();
-                for seconds in [60, 3600, 86400] {
-                    let choice = Bounds { uses: 1, seconds };
-                    if !reduced(r.remaining, r.expires, now, choice) { continue }
-                    let selected = choice == *bounds;
-                    valid |= selected;
-                    if confirming {
-                        if selected { choices = choices.child(text(crate::elapsed::span(seconds).to_string())); }
-                    } else {
-                        let next = Form::Edit(r.clone(), choice);
-                        let label = match seconds { 60 => tr!("1 minute"), 3600 => tr!("1 hour"), _ => tr!("1 day") };
-                        choices = choices.child(button(format!("assistant-rule-expiry-{seconds}"), label, Some(next), selected, cx));
-                    }
-                }
-                block = block.child(choices);
-            }
-            Form::Revoke(r) => {
-                block = block.child(text(format!("{} · {}", tr!("Confirm revocation"), r.authoring_scope())));
-                valid = true;
-            }
-            Form::Confirm(_) => {}
-        }
-        let mut actions = row().child(button("assistant-rule-cancel".into(), tr!("Cancel"), None, false, cx));
-        if valid && confirming {
-            let action = form.clone();
-            actions = actions.child(self.notes_button("assistant-rule-confirm".into(), tr!("Confirm"), widgets::Kind::Primary, cx,
-                move |this, window, cx| this.confirm_rule(owner.clone(), &action, window, cx)));
-        } else if valid {
-            actions = actions.child(button("assistant-rule-save".into(), tr!("Save"), Some(Form::Confirm(Box::new(form.clone()))), true, cx));
-        }
-        block.child(actions).into_any_element()
+        if rows.is_empty() { return None }
+        let refresh = self.notes_chip("assistant-rule-list".into(), tr!("Refresh"), cx, |this, _, cx| {
+            this.load_notes_access();
+            cx.notify();
+        });
+        let heading = anatomy::caption_with(&theme, tr!("Access"), refresh);
+        Some(anatomy::section(heading, anatomy::rows(&theme, rows)).into_any_element())
     }
 }
 
