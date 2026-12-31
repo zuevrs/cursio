@@ -296,8 +296,8 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("SpeechRate", vec![Pick::SpeechRate(config::SpeechRate::Slow), Pick::SpeechRate(config::SpeechRate::Normal), Pick::SpeechRate(config::SpeechRate::Fast)]),
         ("CallMode", vec![Pick::CallMode(config::CallMode::HandsFree), Pick::CallMode(config::CallMode::Hold)]),
         ("DictationRecognizer", vec![Pick::DictationRecognizer(config::VoiceRecognizer::System), Pick::DictationRecognizer(config::VoiceRecognizer::Local)]),
-        ("ConversationEndpoint", vec![Pick::ConversationEndpoint(34821, "alpha".into())]),
-        ("WindowEndpoint", vec![Pick::WindowEndpoint(40907, "beta".into())]),
+        ("ConversationEndpoint", vec![Pick::ConversationEndpoint(34821, "alpha".into()), Pick::ConversationEndpoint(0, String::new())]),
+        ("WindowEndpoint", vec![Pick::WindowEndpoint(40907, "beta".into()), Pick::WindowEndpoint(0, String::new())]),
         ("VoiceRawAudio", vec![Pick::VoiceRawAudio(true), Pick::VoiceRawAudio(false)]),
         (
             "SidebarList",
