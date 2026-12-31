@@ -1,5 +1,5 @@
 //! A lossy comparison can stop an approved batch. Approval still binds the exact PNG.
-use super::plan::{LiveSurface, SurfaceAnchor, SurfaceError, validate_anchor};
+use super::plan::{LiveSurface, Point, SurfaceAnchor, SurfaceError, SurfaceRect, VisualAction, validate_anchor};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
@@ -95,17 +95,143 @@ pub struct FrameGate {
     delta: Option<ScreenDelta>,
 }
 
+/// The host supplies pixels synchronously through check_step, but returns
+/// only lease facts to the driver. Scope the hover comparison to one such
+/// callback, on this worker, for this window and this exact click.
+#[cfg_attr(test, derive(Clone))]
+struct ClickSample {
+    window: u32,
+    generation: String,
+    at: Point,
+    control: SurfaceRect,
+    hover: Option<String>,
+    checked: bool,
+    confirm: bool,
+}
+
+thread_local! {
+    static CLICK: std::cell::RefCell<Option<ClickSample>> = const { std::cell::RefCell::new(None) };
+}
+
+impl ClickSample {
+    fn accepts(&self, anchor: &SurfaceAnchor, action: &VisualAction) -> bool {
+        !self.checked && self.window == anchor.window_id && self.generation == anchor.generation
+            && matches!(action, VisualAction::Click { .. } | VisualAction::DoubleClick { .. })
+            && action.points(anchor).is_ok_and(|(point, _)| point == self.at)
+    }
+
+    fn highlight(&self, (w, h): (u32, u32), old: &[u8], new: &[u8], anchor: &SurfaceAnchor) -> bool {
+        let r = self.control;
+        let b = anchor.bounds;
+        let contains = |x, y| (r.x..r.right()).contains(&x) && (r.y..r.bottom()).contains(&y);
+        if r.check().is_err() || !contains(self.at.0, self.at.1)
+            || r.width * r.height >= b.width * b.height * 0.12 { return false }
+        let mut count = 0;
+        let mut tip: Option<(f64, f64, f64, f64)> = None;
+        for (i, (a, c)) in old.chunks_exact(4).zip(new.chunks_exact(4)).enumerate() {
+            if a == c { continue }
+            let x = b.x + (f64::from(i as u32 % w) + 0.5) * b.width / f64::from(w);
+            let y = b.y + (f64::from(i as u32 / w) + 0.5) * b.height / f64::from(h);
+            if !contains(x, y) {
+                tip = Some(match tip {
+                    None => (x, y, x, y),
+                    Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x), b.max(y)),
+                });
+            }
+            count += 1;
+        }
+        // A tooltip can appear just above or below the pointer. It must
+        // stay clear of the target and settle in a second identical read.
+        if let Some((left, top, right, bottom)) = tip {
+            let (x, y) = self.at;
+            if right - left > 320. || bottom - top > 80. || right < x - 24. || left > x + 24.
+                || !((13.0..=48.0).contains(&(top - y)) || (13.0..=48.0).contains(&(y - bottom))) {
+                return false
+            }
+        }
+        count > 0 && count * 100 < w * h * 12
+    }
+}
+
 impl FrameGate {
+    /// Re-enter the entire observation and dispatch path for the second
+    /// down. Failure after the first tap can never be retried as a new pair.
+    #[cfg(any(test, target_os = "macos", all(windows, feature = "windows-automation")))]
+    pub(super) fn taps(double: bool, mut tap: impl FnMut(i64, &mut Option<String>) -> Result<(), SurfaceError>)
+        -> Result<(), SurfaceError>
+    {
+        let mut hover = None;
+        tap(1, &mut hover)?;
+        if double {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            tap(2, &mut hover).map_err(|_| SurfaceError::DispatchUncertain)?;
+        }
+        Ok(())
+    }
+
+    /// A named native control must be resolved again after this call. Only
+    /// the first approach may explain a redraw. Later taps use the exact
+    /// post-hover image, even if the page reverts to its original pixels.
+    #[cfg(any(test, target_os = "macos", all(windows, feature = "windows-automation")))]
+    pub(super) fn click_sample(anchor: &SurfaceAnchor, at: Point, control: Option<SurfaceRect>,
+        hover: &mut Option<String>, mut read: impl FnMut() -> Result<(), SurfaceError>) -> Result<(), SurfaceError>
+    {
+        let Some(control) = control else { return read() };
+        struct Clear;
+        impl Drop for Clear {
+            fn drop(&mut self) { CLICK.set(None); }
+        }
+        if CLICK.with_borrow(Option::is_some) { return Err(SurfaceError::ViewChanged) }
+        let _clear = Clear;
+        CLICK.set(Some(ClickSample { window: anchor.window_id, generation: anchor.generation.clone(),
+            at, control, hover: hover.take(), checked: false, confirm: false }));
+        read()?;
+        let mut sample = CLICK.take().filter(|s| s.checked).ok_or(SurfaceError::FrameStale)?;
+        if sample.confirm {
+            sample.checked = false;
+            CLICK.set(Some(sample));
+            read()?;
+            sample = CLICK.take().filter(|s| s.checked).ok_or(SurfaceError::FrameStale)?;
+        }
+        *hover = sample.hover;
+        Ok(())
+    }
+
     /// Compare the full-resolution target before considering any window-wide
     /// exception. Downsampling can hide a one-pixel change under a pointer.
     pub(in crate::screen) fn check_step(original: &[u8], next: &[u8], action: &super::plan::VisualAction,
         anchor: &SurfaceAnchor, advancing: bool, editing: bool) -> Result<(), SurfaceError>
     {
-        if original == next { return Ok(()) }
+        let click = !advancing && CLICK.with_borrow_mut(|current| {
+            let Some(sample) = current.as_mut().filter(|s| s.accepts(anchor, action)) else { return false };
+            sample.checked = true;
+            true
+        });
+        if click && let Some(expected) = CLICK.with_borrow(|slot| slot.as_ref()?.hover.clone()) {
+            return if crate::sha256::hex(next) == expected { Ok(()) } else { Err(SurfaceError::ViewChanged) };
+        }
+        if original == next {
+            if click { CLICK.with_borrow_mut(|slot| {
+                if let Some(sample) = slot { sample.hover = Some(crate::sha256::hex(next)); }
+            }); }
+            return Ok(())
+        }
         let (w, h, old) = super::pixels(original).ok_or(SurfaceError::InvalidFrame)?;
         let (nw, nh, new) = super::pixels(next).ok_or(SurfaceError::InvalidFrame)?;
         if (w, h) != (nw, nh) { return Err(SurfaceError::ViewChanged) }
-        Self::check_pixels((w, h), &old, &new, action, anchor, advancing, editing)
+        let strict = Self::check_pixels((w, h), &old, &new, action, anchor, advancing, editing);
+        if !click { return strict }
+        CLICK.with_borrow_mut(|slot| {
+            let sample = slot.as_mut().ok_or(SurfaceError::FrameStale)?;
+            if strict.is_err() {
+                if !sample.highlight((w, h), &old, &new, anchor) { return strict }
+                let frame = |pixels| LumaFrame::surface(anchor, w, h, pixels).ok_or(SurfaceError::InvalidFrame);
+                Self::same_view(&frame(&old)?, &frame(&new)?)?;
+                sample.confirm = true;
+            }
+            sample.hover = Some(crate::sha256::hex(next));
+            Ok(())
+        })
     }
 
     fn check_pixels((w, h): (u32, u32), old: &[u8], new: &[u8], action: &super::plan::VisualAction,
@@ -215,6 +341,48 @@ impl FrameGate {
 mod tests {
     use super::*;
     use super::super::session::tests::anchor;
+
+    #[test]
+    fn only_a_bound_click_can_explain_a_local_highlight() {
+        let a = anchor();
+        let action = VisualAction::Click { at: super::super::plan::NormPoint { u: 0.5, v: 0.5 } };
+        let at = action.points(&a).unwrap().0;
+        let sample = ClickSample { window: a.window_id, generation: a.generation.clone(), at,
+            control: SurfaceRect { x: at.0 - 20., y: at.1 - 4., width: 40., height: 8. }, hover: None, checked: false, confirm: false };
+        let old = vec![0; 200 * 100 * 4];
+        let mut new = old.clone();
+        new[4 * (50 * 200 + 80)..4 * (50 * 200 + 120)].fill(255);
+        assert!(sample.accepts(&a, &action));
+        assert!(sample.highlight((200, 100), &old, &new, &a));
+        let canvas = ClickSample { control: a.bounds, ..sample.clone() };
+        assert!(!canvas.highlight((200, 100), &old, &new, &a));
+        assert_eq!(FrameGate::check_pixels((200, 100), &old, &new, &action, &a, false, false), Err(SurfaceError::ViewChanged));
+        new[4 * (70 * 200 + 104)..4 * (70 * 200 + 136)].fill(255);
+        assert!(sample.highlight((200, 100), &old, &new, &a));
+        new[0] = 255;
+        assert!(!sample.highlight((200, 100), &old, &new, &a));
+        assert!(!sample.accepts(&a, &VisualAction::Wait { ms: 100 }));
+        assert!(!sample.accepts(&SurfaceAnchor { window_id: 8, ..a }, &action));
+    }
+
+    #[test]
+    fn a_replacement_between_taps_prevents_the_second_down() {
+        let a = anchor();
+        let action = VisualAction::DoubleClick { at: super::super::plan::NormPoint { u: 0.5, v: 0.5 } };
+        let at = action.points(&a).unwrap().0;
+        let mut sent = Vec::new();
+        let result = FrameGate::taps(true, |count, hover| {
+            let frame = if count == 1 { &b"first"[..] } else { &b"replacement"[..] };
+            FrameGate::click_sample(&a, at, Some(a.bounds), hover, || {
+                FrameGate::check_step(frame, frame, &action, &a, false, false)
+            })?;
+            sent.push(count);
+            Ok(())
+        });
+        assert_eq!(sent, [1]);
+        assert_eq!(result, Err(SurfaceError::DispatchUncertain));
+        assert!(CLICK.with_borrow(Option::is_none));
+    }
 
     #[test]
     fn only_a_caret_outside_both_endpoints_can_change_before_dispatch() {

@@ -2397,6 +2397,99 @@ fn element_evidence(entry: &TreeRef, node: &AxNode, window: &Window) -> Value {
     })
 }
 
+/// A browser can expose its toolbar while the web area is still empty.
+/// Never wake a protected tree or one truncated by our own traversal limit.
+fn sparse_web_tree(roots: &[AxNode]) -> bool {
+    #[derive(Default)]
+    struct Content { page: bool, native: bool }
+    fn sparse(nodes: &[AxNode], in_page: bool, chrome: bool, seen: &mut Content) -> bool {
+        nodes.iter().all(|node| {
+            if node.is_secure() || node.omitted_children != 0 { return false }
+            let role = node.role.as_str();
+            let page = in_page || role == "AXWebArea";
+            seen.page |= page;
+            let chrome = chrome || matches!(role, "AXToolbar" | "AXTabGroup")
+                || matches!(node.subrole.as_deref(), Some("AXCloseButton" | "AXZoomButton" | "AXMinimizeButton"));
+            if node.can_press || !matches!(role, "AXWindow" | "AXGroup" | "AXWebArea" | "AXScrollArea" | "AXSplitGroup" | "AXUnknown") {
+                if page { return false }
+                seen.native |= !chrome;
+            }
+            sparse(&node.children, page, chrome, seen)
+        })
+    }
+    let mut seen = Content::default();
+    sparse(roots, false, false, &mut seen) && (seen.page || !seen.native)
+}
+
+/// Only pay the extra layout wait for browser executables and Electron
+/// bundles. The writer independently checks the running executable again.
+fn web_candidate(executable: &str, electron: bool) -> bool {
+    electron || ["Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser", "Arc", "Vivaldi", "Opera"]
+        .iter().any(|name| executable == *name || executable.strip_prefix(*name)
+            .is_some_and(|suffix| matches!(suffix, " Beta" | " Dev" | " Canary" | " Nightly")))
+}
+
+fn web_process(pid: i32) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let mut buffer = [0u8; 4096];
+    // SAFETY: proc_pidpath is bounded by the supplied buffer.
+    let length = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr().cast(), buffer.len() as u32) };
+    if length <= 0 { return false }
+    let path = Path::new(std::ffi::OsStr::from_bytes(&buffer[..length as usize]));
+    let Some(contents) = path.parent().and_then(Path::parent) else { return false };
+    let Some(executable) = path.file_name().and_then(|n| n.to_str()) else { return false };
+    web_candidate(executable, contents.join("Frameworks/Electron Framework.framework").is_dir())
+}
+
+#[test]
+fn web_wake_requires_a_browser_executable_or_electron_framework() {
+    assert!(web_candidate("Google Chrome Canary", false));
+    assert!(web_candidate("Chromium", false));
+    assert!(web_candidate("Code", true));
+    assert!(!web_candidate("Google Chrome Helper", false));
+    assert!(!web_candidate("Code", false));
+    assert!(!web_candidate("IntelliJ IDEA", false));
+}
+
+/// A switch to a different app must not make the first launch eligible again.
+/// Keep only the most recent start per PID, including unsuccessful attempts.
+#[derive(Default)]
+struct WebWakes(HashMap<i32, u64>);
+
+impl WebWakes {
+    fn claim(&mut self, id: Identity) -> bool {
+        if self.0.get(&id.pid).is_some_and(|&last| last >= id.started) { return false }
+        self.0.insert(id.pid, id.started);
+        true
+    }
+}
+
+#[test]
+fn web_wake_is_once_per_launch_even_across_windows_and_switches() {
+    let mut wakes = WebWakes::default();
+    let first = Identity { window: 10, pid: 3, started: 100 };
+    assert!(wakes.claim(first));
+    assert!(wakes.claim(Identity { pid: 4, ..first }));
+    assert!(!wakes.claim(Identity { window: 11, ..first }));
+    assert!(wakes.claim(Identity { started: 200, ..first }));
+    assert!(!wakes.claim(first));
+}
+
+#[test]
+fn chromium_toolbar_and_empty_electron_shell_do_not_count_as_page_content() {
+    let node = |role: &str| AxNode { role: role.into(), ..AxNode::default() };
+    let mut roots = [node("AXToolbar"), node("AXGroup")];
+    roots[0].children.push(node("AXButton"));
+    assert!(sparse_web_tree(&roots));
+    roots[1].children.push(node("AXWebArea"));
+    assert!(sparse_web_tree(&roots));
+    roots[1].children[0].children.push(node("AXStaticText"));
+    assert!(!sparse_web_tree(&roots));
+    roots[0].children.push(node("AXSecureTextField"));
+    roots[1].children.clear();
+    assert!(!sparse_web_tree(&roots));
+}
+
 fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Result<Value, Refusal> {
     let interlock = session.interlock.clone();
     let armed = gate(session, mac, request, false)?;
@@ -2414,7 +2507,14 @@ fn preview(session: &mut Session, mac: &mut impl Mac, request: &Request) -> Resu
         // Closed bar commands are stable background controls. Only actual
         // window descendants can indicate that a popup is still laying out.
         let window_roots = seen.roots.iter().position(|n| n.subrole.as_deref() == Some(CLOSED_COMMAND)).unwrap_or(seen.roots.len());
-        if let Some(mut delayed) = settle::confirmation(session.initial_tree, epoch, &seen.roots[..window_roots]) {
+        let roots = &seen.roots[..window_roots];
+        let wake = sparse_web_tree(roots) && mac.wake_web(armed.identity, &|| {
+            still_the_window(&armed, mac, &session.registry, &window).is_ok()
+                && mac.can_control() && mac.secure_input() == Some(false)
+                && interlock.unchanged_since(epoch) && mac.now_ms() < armed.ends_at
+        });
+        let confirmation = if wake { Some(true) } else { settle::confirmation(session.initial_tree, epoch, roots) };
+        if let Some(mut delayed) = confirmation {
             seen = settle::stable(seen, || {
                 mac.settle_window_controls(delayed, &interlock, epoch);
                 if !interlock.unchanged_since(epoch) {
@@ -3539,6 +3639,7 @@ trait Mac {
     fn started(&self, pid: i32) -> Option<u64>;
     fn menus(&self, _window: &Window) -> Vec<closed_menus::Command> { Vec::new() }
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String>;
+    fn wake_web(&self, _identity: Identity, _current: &dyn Fn() -> bool) -> bool { false }
     fn settle_window_controls(&mut self, _delayed: bool, _lock: &Interlock, _epoch: u64) {}
     /// Presses the element at the end of `path` in the window, but only if `meant` says that what is found there at that moment is the one
     /// that was looked at: a path says where to look, and nothing says that what stands at its end now is what stood there before.
@@ -3650,8 +3751,16 @@ impl Mac for RealMac {
         if self.window_focused(window) { closed_menus::read(window.pid) } else { Vec::new() }
     }
     fn tree(&self, window: &Window, depth: usize) -> Result<Vec<AxNode>, String> {
-        target::wake_web(window.pid);
         super::tree::mac::read_shared_tree(window, depth)
+    }
+    fn wake_web(&self, identity: Identity, current: &dyn Fn() -> bool) -> bool {
+        static WAKES: LazyLock<Mutex<WebWakes>> = LazyLock::new(Default::default);
+        if !web_process(identity.pid) || !current()
+            || !WAKES.lock().is_ok_and(|mut wakes| wakes.claim(identity)) { return false }
+        // The native helper checks the executable or Electron framework,
+        // rechecks the launch and bounds its single AX write to 250 ms.
+        target::wake_web(identity.pid);
+        true
     }
     fn settle_window_controls(&mut self, delayed: bool, lock: &Interlock, epoch: u64) {
         if !delayed { return }

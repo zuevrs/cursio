@@ -72,6 +72,33 @@ pub fn drag_points(from: Pixel, to: Pixel, steps: u32) -> impl Iterator<Item = P
     })
 }
 
+/// Keep both UTF-16 units of a supplementary scalar in one submission.
+/// Count only completely accepted scalars and never replay a partial pair.
+#[cfg(any(test, all(windows, feature = "windows-automation")))]
+fn unicode_chunks(text: &str, mut ready: impl FnMut() -> Result<(), SurfaceError>,
+    mut send: impl FnMut(char) -> Result<(), usize>) -> Result<(), (SurfaceError, usize, usize)>
+{
+    for (completed, c) in text.chars().enumerate() {
+        if let Err(error) = ready() { return Err((error, completed, 0)) }
+        if let Err(events) = send(c) { return Err((SurfaceError::DriverUnavailable, completed, events)) }
+    }
+    Ok(())
+}
+
+#[test]
+fn cancellation_or_a_modifier_between_scalars_stops_before_the_next_down() {
+    let mut checks = 0;
+    let mut sent = String::new();
+    let result = unicode_chunks("a𐐷бc", || {
+        checks += 1;
+        if checks == 3 { Err(SurfaceError::TakeoverDetected) } else { Ok(()) }
+    }, |c| { sent.push(c); Ok(()) });
+    assert_eq!(sent, "a𐐷");
+    assert_eq!(result, Err((SurfaceError::TakeoverDetected, 2, 0)));
+    let partial = unicode_chunks("a𐐷бc", || Ok(()), |c| if c == '𐐷' { Err(3) } else { Ok(()) });
+    assert_eq!(partial, Err((SurfaceError::DriverUnavailable, 1, 3)));
+}
+
 #[cfg(all(windows, feature = "windows-automation"))]
 pub use native::WinSurfaceDriver;
 
@@ -205,7 +232,7 @@ mod native {
 
     /// Both chords and Unicode pairs are nested. Only accepted downs without
     /// matching ups need cleanup. Never submit the unsent tail.
-    fn batch(events: &[INPUT], send: fn(&[INPUT]) -> usize, release: fn(&INPUT) -> Result<(), SurfaceError>)
+    fn batch(events: &[INPUT], send: impl FnOnce(&[INPUT]) -> usize, release: fn(&INPUT) -> Result<(), SurfaceError>)
         -> Result<(), SurfaceError>
     {
         let mut held = Held::new(release);
@@ -247,7 +274,7 @@ mod native {
             // SAFETY: query only virtual key codes. Skip the injected hold while the guard owns it.
             (self.interrupted)() || (1..=254).any(|key| {
                 !(dragging && key == i32::from(VK_LBUTTON.0)) && unsafe { GetAsyncKeyState(key) < 0 }
-            })
+            }) || (self.interrupted)()
         }
 
         fn keyboard_ready(&self) -> Result<(), SurfaceError> {
@@ -262,6 +289,7 @@ mod native {
                 }
             }
             if self.busy(false) { return Err(SurfaceError::TakeoverDetected); }
+            if super::super::delivery::remaining_ms() == 0 { return Err(SurfaceError::DeadlineExceeded) }
             Ok(())
         }
 
@@ -300,6 +328,7 @@ mod native {
                 if GetForegroundWindow() != self.hwnd { return Err(NotForeground); }
             }
             if self.busy(dragging) { return Err(TakeoverDetected); }
+            if super::super::delivery::remaining_ms() == 0 { return Err(DeadlineExceeded) }
             Ok(())
         }
 
@@ -378,6 +407,62 @@ mod native {
             Err(WindowMismatch)
         }
 
+        #[derive(PartialEq)]
+        struct Target {
+            role: UIA_CONTROLTYPE_ID,
+            name: String,
+            id: String,
+            rect: RECT,
+        }
+
+        impl Target {
+            fn read(node: &IUIAutomationElement) -> Result<Self, SurfaceError> {
+                // SAFETY: the element belongs to this worker's active apartment.
+                unsafe {
+                    Ok(Self {
+                        role: node.CurrentControlType().map_err(|_| ViewChanged)?,
+                        name: node.CurrentName().map_err(|_| ViewChanged)?.to_string(),
+                        id: node.CurrentAutomationId().map_err(|_| ViewChanged)?.to_string(),
+                        rect: node.CurrentBoundingRectangle().map_err(|_| ViewChanged)?,
+                    })
+                }
+            }
+
+            fn control(&self, anchor: &SurfaceAnchor, origin: Pixel) -> Option<SurfaceRect> {
+                if self.name.trim().is_empty() && self.id.trim().is_empty() { return None }
+                if ![UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_RadioButtonControlTypeId,
+                    UIA_HyperlinkControlTypeId, UIA_ListItemControlTypeId, UIA_TreeItemControlTypeId,
+                    UIA_DataItemControlTypeId, UIA_TabItemControlTypeId, UIA_MenuItemControlTypeId,
+                    UIA_TextControlTypeId, UIA_ImageControlTypeId].contains(&self.role) { return None }
+                let offset = |end: i32, start: i32| (f64::from(end) - f64::from(start)) / anchor.scale_factor;
+                Some(SurfaceRect {
+                    x: anchor.bounds.x + offset(self.rect.left, origin.0),
+                    y: anchor.bounds.y + offset(self.rect.top, origin.1),
+                    width: offset(self.rect.right, self.rect.left), height: offset(self.rect.bottom, self.rect.top),
+                })
+            }
+        }
+
+        pub(super) fn clicks(driver: &mut WinSurfaceDriver<'_>, point: Point, double: bool) -> Result<(), SurfaceError> {
+            use crate::screen::attended_visual::frame_gate::FrameGate;
+            let at = driver.pixel(point)?;
+            let anchor = driver.anchor.clone().ok_or(WindowGone)?;
+            let (_apartment, client) = client()?;
+            let node = resolve(driver, &client, Some(at))?;
+            let target = Target::read(&node)?;
+            let control = target.control(&anchor, driver.origin);
+            driver.move_to(at, false)?;
+            FrameGate::taps(double, |_, hover| {
+                driver.check(at, false, true)?;
+                FrameGate::click_sample(&anchor, point, control, hover, || driver.recheck())?;
+                let fresh = resolve(driver, &client, Some(at))?;
+                // SAFETY: compare live elements in the same apartment before each down.
+                if !unsafe { client.CompareElements(&node, &fresh) }.is_ok_and(|v| v.as_bool())
+                    || Target::read(&fresh)? != target { return Err(ViewChanged) }
+                driver.tap(at)
+            })
+        }
+
         pub(super) fn press(driver: &WinSurfaceDriver<'_>, at: Pixel) -> Result<Press, SurfaceError> {
             let (_apartment, client) = client()?;
             let node = resolve(driver, &client, Some(at))?;
@@ -423,7 +508,7 @@ mod native {
             }
         }
 
-        pub(super) fn insert(driver: &WinSurfaceDriver<'_>, text: &str, physical: impl FnOnce() -> Result<(), SurfaceError>)
+        pub(super) fn insert(driver: &WinSurfaceDriver<'_>, text: &str)
             -> Result<(), SurfaceError>
         {
             let (_apartment, client) = client()?;
@@ -449,7 +534,21 @@ mod native {
                 } else {
                     // ValuePattern replaces the entire value. It cannot insert
                     // at a partial selection, so leave surrounding text intact.
-                    physical().map_err(|_| DispatchUncertain)?;
+                    let ready = || {
+                        let fresh = resolve(driver, &client, None)?;
+                        if !client.CompareElements(&node, &fresh).is_ok_and(|v| v.as_bool())
+                            || !value.CurrentIsReadOnly().is_ok_and(|v| !v.as_bool()) { return Err(ViewChanged) }
+                        // This also checks every physical key, including modifier-only transitions.
+                        driver.keyboard_ready()
+                    };
+                    if let Err((error, completed, partial)) = unicode_chunks(text, ready, |c| {
+                        let mut accepted = 0;
+                        batch(&unicode(c), |events| { accepted = submit(events); accepted }, single).map_err(|_| accepted)
+                    }) {
+                        if completed == 0 && partial == 0 { return Err(error) }
+                        eprintln!("cursio: Unicode input stopped after {completed} scalars and {partial} additional events");
+                        return Err(DispatchUncertain)
+                    }
                 }
                 for attempt in 0..2 {
                     if attempt != 0 { std::thread::sleep(Duration::from_millis(80)); }
@@ -480,11 +579,7 @@ mod native {
 
         fn type_text(&mut self, text: &str) -> Result<(), SurfaceError> {
             check_text(text)?;
-            access::insert(self, text, || {
-                let events: Vec<_> = text.chars().flat_map(unicode).collect();
-                self.keyboard_ready()?;
-                batch(&events, submit, single)
-            })
+            access::insert(self, text)
         }
 
         fn press_key(&mut self, key: &str, modifiers: &[String]) -> Result<(), SurfaceError> {
@@ -514,15 +609,11 @@ mod native {
         }
 
         fn click(&mut self, at: Point) -> Result<(), SurfaceError> {
-            let at = self.pixel(at)?;
-            self.move_to(at, false)?;
-            self.recheck()?;
-            self.tap(at)
+            access::clicks(self, at, false)
         }
 
         fn double_click(&mut self, at: Point) -> Result<(), SurfaceError> {
-            self.click(at)?;
-            self.tap(self.pixel(at)?)
+            access::clicks(self, at, true)
         }
 
         fn drag(&mut self, from: Point, to: Point) -> Result<(), SurfaceError> {

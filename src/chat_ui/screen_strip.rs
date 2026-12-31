@@ -8,7 +8,7 @@ use super::{screen_ask, voice_orb};
 use crate::screen::attended_guard::controls::{self as host, ActionPacing, AppControlPolicy, Card, ExecutionMode};
 use super::screen_overlay::OverlayPlan;
 use crate::screen::attended_host::station;
-use crate::screen::attended_visual::{ReviewSnapshot, canvas::AnnotationScene, review::{Token, now_ms}};
+use crate::screen::attended_visual::{ReviewSnapshot, canvas::AnnotationScene, plan::VisualAction, review::{Token, now_ms}};
 use super::screen_card::{Access, app_name, scope_words};
 use super::*;
 use crate::panel::{self, Look, Native};
@@ -342,8 +342,11 @@ impl Render for Strip {
             // The share is over and the window is about to go.
             return div().into_any_element();
         };
-        let review = pending();
+        let review = pending().filter(|review| !needs_marks(&review.action)
+            || cx.try_global::<Panels>().is_some_and(|panels| panels.marked_review == Some(review.token)));
         let token = review.as_ref().map(|r| r.token);
+        let missing = cx.try_global::<Panels>().is_some_and(|panels| panels.missing_marks == Some(stamp.0))
+            && token.is_none() && live.asking.is_none() && live.paused.is_none();
         let asking = token.is_some() || live.asking.is_some();
         let input = self.input(stamp.0, &live.agent, window, cx);
         let refused = self.draft.as_ref().is_some_and(|draft| draft.refused);
@@ -368,6 +371,8 @@ impl Render for Strip {
         } else { None };
         let subject = if asking {
             tr!("Needs you").to_string()
+        } else if missing {
+            format!("{} · {}", tr!("Preview"), tr!("Try again"))
         } else if extension.is_some() {
             tr_f!("Expires in {time}", time = tr!("1 minute")).to_string()
         } else if refused {
@@ -398,13 +403,14 @@ impl Render for Strip {
             tr!("Control allowed").to_string()
         };
         let subtitle = match progress {
-            Some((step, total)) if asking || !hud.warn => tr_f!("Step {step} of {total} · {status}", step = step, total = total, status = subject),
+            Some((step, total)) if !missing && (asking || !hud.warn) => tr_f!("Step {step} of {total} · {status}", step = step, total = total, status = subject),
             _ => subject,
         };
-        let title = scope_words(&live.scope);
+        let title = if missing { format!("{} · {}", tr!("Marks"), tr!("Unavailable")) } else { scope_words(&live.scope) };
         let mut detail = format!("{} · {} · {}", head_words(&live), title, hud.status);
         if !hud.hint.is_empty() { detail.push_str(&format!(" · {}", hud.hint)); }
-        let warning = asking || refused || hud.warn || extension.is_some();
+        if missing { detail.push_str(&format!(" · {subtitle}")); }
+        let warning = missing || asking || refused || hud.warn || extension.is_some();
         let dot = widgets::dot(if warning { theme.waiting } else { theme.done }, 7.0);
         let mode = signal.map(|_| {
             let marks = share::with(|ui| station::the_app()?.session_options(ui.owner()?).map(|(_, marks, _)| marks));
@@ -785,7 +791,17 @@ fn decide(strip: &mut Strip, token: Token, approve: bool, keyboard: bool, cx: &m
     let approve = approve && !share::with(|ui| ui.owner().map(str::to_owned))
         .and_then(|owner| station::the_app()?.session_options(&owner))
         .and_then(|(lease, ..)| host::options(&lease)).is_some_and(|(o, _)| o.preview());
-    if strip.displayed != Some(token) || pending().is_none_or(|review| review.token != token) { return; }
+    let Some(review) = pending().filter(|r| strip.displayed == Some(token) && r.token == token) else { return };
+    if approve && needs_marks(&review.action) && !cx.try_global::<Panels>().is_some_and(|panels|
+        panels.marked_review == Some(token) && marks_ready(panels, token, cx))
+    {
+        reject_unmarked(&review, false, |token| app.reject_visual_token(token));
+        let panels = cx.default_global::<Panels>();
+        panels.marked_review = None;
+        panels.missing_marks = Some(share::with(|ui| ui.control_stamp().0));
+        host::display(None);
+        return;
+    }
     #[cfg(target_os = "macos")]
     let pointer = strip.pointer.take();
     let target = share::with(|ui| overlay(ui, |place, badge, _| {
@@ -948,21 +964,67 @@ fn overlay<R>(ui: &share::Ui, read: impl FnOnce(Option<share::Rect>, Option<&sha
     if live.paused.is_some() || !matches!(live.scope, share::Scope::Window { .. }) { return None; }
     station::the_app()?.overlay(ui.owner()?, |place, session| {
         let now = now_ms();
-        use crate::screen::attended_visual::plan::VisualAction;
         let badge = session.review(now).and_then(|review| share::visual::badge(review, now)).and_then(|mut badge| {
-            let pointer = |step: &VisualAction| matches!(step, VisualAction::Click { .. } | VisualAction::DoubleClick { .. }
-                | VisualAction::Drag { .. } | VisualAction::Scroll { .. } | VisualAction::Hover { .. });
             if let VisualAction::Batch(batch) = &badge.action {
                 // A batch spans the whole window. Only draw a real step's pointer.
-                let step = batch.actions.iter().find(|step| pointer(step))?;
+                let step = batch.actions.iter().find(|step| needs_marks(step))?;
                 let anchor = session.anchor()?;
                 (badge.crosshair, badge.end) = step.points(anchor).ok()?;
                 badge.crop = anchor.bounds;
-            } else if !pointer(&badge.action) { return None }
+            } else if !needs_marks(&badge.action) { return None }
             Some(badge)
         });
         read(place, badge.as_ref(), session.annotations())
     })
+}
+
+fn needs_marks(action: &VisualAction) -> bool {
+    match action {
+        VisualAction::Batch(batch) => batch.actions.iter().any(needs_marks),
+        VisualAction::Click { .. } | VisualAction::DoubleClick { .. } | VisualAction::Drag { .. }
+            | VisualAction::Scroll { .. } | VisualAction::Hover { .. } => true,
+        _ => false,
+    }
+}
+
+/// A recent pointer or a different review's badge cannot stand in for the
+/// current target. Use the same projection as the passive window's render.
+fn marks_ready(panels: &Panels, token: Token, cx: &App) -> bool {
+    let Some(marks) = panels.marks.as_ref() else { return false };
+    let Some((whole, ceiling)) = marks.over else { return false };
+    if !cx.windows().iter().any(|w| w.window_id() == marks.handle.window_id()) { return false }
+    let displays = displays_now();
+    if crate::quick_terminal::ceiling(&displays) != ceiling || !displays.iter().any(|d| d.whole == whole) { return false }
+    share::with(|ui| overlay(ui, |place, badge, scene| {
+        let Some(badge) = badge.filter(|badge| badge.token == token) else { return false };
+        let display = flip(whole, ceiling);
+        badge.end.is_none_or(|(x, y)| share::Rect::new(display.x, display.y, display.w, display.h).holds(x, y))
+            && OverlayPlan::new(&whole, ceiling, place, Some(badge), scene).reviewing()
+    }).unwrap_or(false))
+}
+
+fn reject_unmarked(review: &ReviewSnapshot, ready: bool, reject: impl FnOnce(Token)) -> bool {
+    if ready || !needs_marks(&review.action) { return false }
+    reject(review.token);
+    true
+}
+
+#[test]
+fn failed_marks_open_closes_only_the_review_needing_a_pointer() {
+    use crate::screen::attended_visual::{plan::{ActionBatch, NormPoint, SurfaceAnchor, SurfaceRect}, review::VisualReview};
+    let anchor = SurfaceAnchor { window_id: 1, generation: "g".into(), display_id: 1, scale_factor: 1.,
+        bounds: SurfaceRect { x: 0., y: 0., width: 100., height: 100. }, frame_sha256: "ab".repeat(32) };
+    let wait = VisualAction::Wait { ms: 100 };
+    let click = VisualAction::Click { at: NormPoint { u: 0.5, v: 0.5 } };
+    let batch = VisualAction::Batch(ActionBatch { actions: vec![wait.clone(), click.clone()], deadline_ms: 5000 });
+    for action in [click, batch, wait] {
+        let mut pending = VisualReview::prepare(anchor.clone(), action.clone(), "").unwrap();
+        let review = ReviewSnapshot { token: pending.token(), action, summary: String::new(), deadline_ms: pending.deadline_ms() };
+        assert!(!reject_unmarked(&review, true, |_| panic!()));
+        let blocked = reject_unmarked(&review, false, |token| pending.reject(token).unwrap());
+        assert_eq!(blocked, !matches!(review.action, VisualAction::Wait { .. }));
+        assert_eq!(pending.approve(review.token, now_ms()).is_err(), blocked);
+    }
 }
 
 fn host_mark(ui: &share::Ui) -> Option<share::Rect> {
@@ -1094,6 +1156,8 @@ struct Panels {
     talk: Option<(u64, u64)>,
     listening: bool,
     hidden_marks: Option<u64>,
+    marked_review: Option<Token>,
+    missing_marks: Option<u64>,
     anchor: Option<share::Rect>,
     dragged: bool,
     strip: Option<Opened>,
@@ -1317,7 +1381,7 @@ fn open_strip(theme: Theme, asking: bool, cx: &mut App) -> Option<Opened> {
 }
 
 fn open_marks(theme: Theme, whole: Frame, ceiling: f64, cx: &mut App) -> Option<Opened> {
-    // A panel that lets presses through is the system's to make: where it cannot be, the marks are not drawn, and the strip and the Thread say what they would.
+    // A failed passive panel leaves pointer reviews unavailable until a new preview.
     if !Native::moves_panels() && !crate::flavour::scripted() {
         return None;
     }
@@ -1472,12 +1536,16 @@ fn keep(displays_moved: bool, cx: &mut App) {
     let mut held = std::mem::take(cx.global_mut::<Panels>());
     let mut lost = false;
     if let Some(theme) = held.theme {
-        let reviewing = pending().is_some();
+        let review = pending();
+        held.marked_review = None;
         match share::with(|ui| {
             let mut wanted = plan(ui.step())?;
-            if reviewing {
+            if let Some(review) = &review {
                 wanted.asking = true;
-                wanted.pointed = overlay_target(ui);
+                wanted.pointed = overlay(ui, |_, badge, _| {
+                    let badge = badge.filter(|badge| badge.token == review.token)?;
+                    Some(share::Rect::new(badge.crosshair.0, badge.crosshair.1, 1.0, 1.0))
+                }).flatten();
                 return Some(wanted);
             }
             if !wanted.asking && ui.point_area != share::PointArea::Standard {
@@ -1494,6 +1562,7 @@ fn keep(displays_moved: bool, cx: &mut App) {
             None => {
                 host::display(None);
                 held.hidden_marks = None;
+                held.missing_marks = None;
                 #[cfg(target_os = "macos")]
                 crate::screen::attended_mac::review::position(None);
                 for opened in [held.strip.take(), held.marks.take()].into_iter().flatten() {
@@ -1526,7 +1595,8 @@ fn keep(displays_moved: bool, cx: &mut App) {
                     let wholes: Vec<Frame> = displays.iter().map(|display| display.whole).collect();
                     display_of(&rect, &wholes, ceiling).map(|index| (wholes[index], ceiling))
                 });
-                let kept = matches!((&held.marks, &wanted), (Some(marks), Some(over)) if marks.over == Some(*over));
+                let kept = matches!((&held.marks, &wanted), (Some(marks), Some(over)) if marks.over == Some(*over)
+                    && cx.windows().iter().any(|w| w.window_id() == marks.handle.window_id()));
                 if !kept {
                     if let Some(old) = held.marks.take() {
                         close(old, cx);
@@ -1535,6 +1605,18 @@ fn keep(displays_moved: bool, cx: &mut App) {
                         held.marks = open_marks(theme, whole, ceiling, cx);
                     }
                 }
+            }
+        }
+        if let Some(review) = review {
+            let ready = held.strip.is_some() && needs_marks(&review.action) && marks_ready(&held, review.token, cx);
+            held.marked_review = ready.then_some(review.token);
+            held.missing_marks = None;
+            if reject_unmarked(&review, ready, |token| {
+                if let Some(app) = station::the_app() { app.reject_visual_token(token); }
+            }) {
+                held.missing_marks = Some(share::with(|ui| ui.control_stamp().0));
+                host::display(None);
+                cx.refresh_windows();
             }
         }
         // What is heard for the agent from the app that a window was handed to is heard only while this strip is up, and it is what the person sees and presses over that app: the model is told whether it is, and a strip that

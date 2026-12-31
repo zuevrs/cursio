@@ -18,6 +18,25 @@ pub fn eased_steps(from: Point, to: Point, steps: usize) -> Vec<Point> {
     path
 }
 
+fn approach_samples(points: Vec<Point>, mut ready: impl FnMut() -> Result<(), SurfaceError>,
+    mut send: impl FnMut(Point) -> Result<(), SurfaceError>) -> Result<(), SurfaceError>
+{
+    super::delivery::glide(points, |point| {
+        ready()?;
+        send(point)
+    })
+}
+
+fn type_scalars(text: &str, mut ready: impl FnMut() -> Result<(), SurfaceError>,
+    mut send: impl FnMut(char) -> Result<(), SurfaceError>) -> Result<(), SurfaceError>
+{
+    for (index, c) in text.chars().enumerate() {
+        ready().map_err(|error| if index == 0 { error } else { SurfaceError::DispatchUncertain })?;
+        send(c).map_err(|_| SurfaceError::DispatchUncertain)?;
+    }
+    Ok(())
+}
+
 fn permission(secure: bool, allowed: bool, takeover: bool, release: bool) -> Result<(), SurfaceError> {
     if secure && !release { return Err(SurfaceError::PasswordFieldActive); }
     if !allowed && !release { return Err(SurfaceError::DriverUnavailable); }
@@ -33,7 +52,7 @@ pub use native::{display, MacSurfaceDriver, SurfaceFacts, sample_live_surface};
 mod native {
     use super::{eased_steps, permission};
     use crate::screen::{self, Program, attended_mac};
-    use crate::screen::attended_visual::{delivery::{Held, SurfaceDriver, glide}, plan::*};
+    use crate::screen::attended_visual::{delivery::{Held, SurfaceDriver, glide, remaining_ms}, frame_gate::FrameGate, plan::*};
     use core_graphics::display::CGDisplay;
     use core_graphics::event::{CGEvent, CGEventFlags as Flags, CGEventTapLocation, CGEventType, CGMouseButton, EventField, ScrollEventUnit};
     use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -45,6 +64,7 @@ mod native {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGPreflightPostEventAccess() -> bool;
+        fn CGEventSourceFlagsState(state: i32) -> u64;
     }
     #[link(name = "Carbon", kind = "framework")]
     unsafe extern "C" {
@@ -160,7 +180,7 @@ mod native {
         }
 
         fn resolve(driver: &MacSurfaceDriver<'_>, point: Option<Point>) -> Result<(CFType, String), SurfaceError> {
-            driver.keyboard_focus()?;
+            driver.keyboard_focus(Flags::empty())?;
             let mut pid = 0;
             // SAFETY: app and hit are owned AX references. All calls and
             // comparisons finish on the worker that obtained them.
@@ -198,9 +218,39 @@ mod native {
                 _ => return Err(ViewChanged),
             }
             if let Some(at) = point { driver.hit(at)?; }
-            if (driver.interrupted)() { return Err(TakeoverDetected) }
-            if crate::screen::attended_visual::delivery::remaining_ms() == 0 { return Err(DeadlineExceeded) }
+            driver.ready()?;
             Ok((hit, role))
+        }
+
+        #[derive(PartialEq)]
+        pub(super) struct Target {
+            hit: CFType,
+            role: String,
+            name: [Option<CFType>; 3],
+            pub(super) control: Option<SurfaceRect>,
+        }
+
+        fn geometry(hit: &CFType, key: &'static str, kind: u32) -> Result<Option<[f64; 2]>, SurfaceError> {
+            let Some(value) = attr(hit, key)? else { return Ok(None) };
+            let mut pair = [0.0; 2];
+            // SAFETY: CGPoint and CGSize are both pairs of CGFloat on macOS.
+            if value.type_of() != unsafe { AXValueGetTypeID() }
+                || !unsafe { AXValueGetValue(value.as_CFTypeRef(), kind, pair.as_mut_ptr().cast()) } {
+                return Err(ViewChanged)
+            }
+            Ok(Some(pair))
+        }
+
+        pub(super) fn target(driver: &MacSurfaceDriver<'_>, at: Point) -> Result<Target, SurfaceError> {
+            let (hit, role) = resolve(driver, Some(at))?;
+            let name = [attr(&hit, "AXIdentifier")?, attr(&hit, "AXTitle")?, attr(&hit, "AXDescription")?];
+            let named = name.iter().flatten().any(|v| v.downcast::<CFString>().is_some_and(|s| !s.to_string().trim().is_empty()));
+            let control = if named && matches!(role.as_str(), "AXButton" | "AXCheckBox" | "AXRadioButton" | "AXSwitch"
+                | "AXLink" | "AXRow" | "AXCell" | "AXMenuItem" | "AXTab" | "AXStaticText" | "AXImage") {
+                geometry(&hit, "AXPosition", 1)?.zip(geometry(&hit, "AXSize", 2)?)
+                    .map(|([x, y], [width, height])| SurfaceRect { x, y, width, height })
+            } else { None };
+            Ok(Target { hit, role, name, control })
         }
 
         pub(super) fn press(driver: &MacSurfaceDriver<'_>, at: Point) -> Result<Press, SurfaceError> {
@@ -231,7 +281,7 @@ mod native {
             Ok((value, start, end))
         }
 
-        pub(super) fn insert(driver: &MacSurfaceDriver<'_>, text: &str, physical: impl FnOnce() -> Outcome) -> Outcome {
+        pub(super) fn insert(driver: &MacSurfaceDriver<'_>, text: &str, physical: impl FnOnce(&dyn Fn() -> Outcome) -> Outcome) -> Outcome {
             let (hit, role) = resolve(driver, None)?;
             if !matches!(role.as_str(), "AXTextField" | "AXTextArea") { return Err(InvalidKeyboard) }
             let old = selection(&hit)?;
@@ -244,7 +294,10 @@ mod native {
             // SAFETY: both strings and the focused element outlive the one AX write.
             match unsafe { AXUIElementSetAttributeValue(hit.as_CFTypeRef(), key.as_concrete_TypeRef(), value.as_CFTypeRef()) } {
                 0 => {}
-                -25205 if selection(&hit)? == old && resolve(driver, None)?.0 == hit => physical().map_err(|_| DispatchUncertain)?,
+                -25205 if selection(&hit)? == old && resolve(driver, None)?.0 == hit => physical(&|| {
+                    if resolve(driver, None)?.0 != hit { return Err(ViewChanged) }
+                    driver.ready()
+                })?,
                 _ => return Err(DispatchUncertain),
             }
             for attempt in 0..2 {
@@ -339,8 +392,21 @@ mod native {
             self
         }
 
-        fn keyboard_focus(&self) -> Outcome {
+        fn ready(&self) -> Outcome { self.ready_with(Flags::empty()) }
+
+        fn ready_with(&self, held: Flags) -> Outcome {
             check(false)?;
+            if remaining_ms() == 0 { return Err(SurfaceError::DeadlineExceeded) }
+            let modifiers = Flags::CGEventFlagCommand | Flags::CGEventFlagAlternate | Flags::CGEventFlagControl | Flags::CGEventFlagShift;
+            // SAFETY: HID state is a read-only query of physical flags.
+            if (self.interrupted)() || unsafe { CGEventSourceFlagsState(1) } & (modifiers - held).bits() != 0 {
+                return Err(SurfaceError::TakeoverDetected)
+            }
+            Ok(())
+        }
+
+        fn keyboard_focus(&self, held: Flags) -> Outcome {
+            self.ready_with(held)?;
             let windows = screen::windows_on_screen().map_err(|_| SurfaceError::DriverUnavailable)?;
             let front = windows.iter().find(|w| w.is_app_window()).ok_or(SurfaceError::NotForeground)?;
             if front.id != self.anchor.window_id || front.pid != self.owner.pid { return Err(SurfaceError::NotForeground); }
@@ -356,7 +422,7 @@ mod native {
             let w = screen::at(&windows, point.0, point.1).ok_or(SurfaceError::NotForeground)?;
             if w.is_cursios() { return Err(SurfaceError::CursioOwnWindow); }
             if w.id != self.anchor.window_id || w.pid != self.owner.pid { return Err(SurfaceError::NotForeground); }
-            if (self.interrupted)() { return Err(SurfaceError::TakeoverDetected); }
+            self.ready()?;
             let b = self.anchor.bounds;
             if (w.x, w.y, w.width, w.height) != (b.x, b.y, b.width, b.height) { return Err(SurfaceError::BoundsMoved); }
             if display(b) != Some((self.anchor.display_id, self.anchor.scale_factor)) { return Err(SurfaceError::DisplayChanged) }
@@ -368,25 +434,40 @@ mod native {
             Ok(())
         }
 
-        fn approach(&mut self, at: Point) -> Result<CGEventSource, SurfaceError> {
-            check(false)?;
+        fn approach(&self, at: Point) -> Result<CGEventSource, SurfaceError> {
+            self.ready()?;
             self.hit(at)?;
             let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|()| SurfaceError::DriverUnavailable)?;
             let here = CGEvent::new(source.clone()).map_err(|()| SurfaceError::DriverUnavailable)?.location();
-            for point in path((here.x, here.y), at)? {
-                post(&motion(&source, point)?, false)?;
-                thread::sleep(Duration::from_millis(8));
-            }
+            super::approach_samples(path((here.x, here.y), at)?, || self.ready(), |point|
+                post(&motion(&source, point)?, false))?;
+            Ok(source)
+        }
+
+        fn recheck(&mut self, at: Point) -> Outcome {
+            self.ready()?;
             let live = self.observe()?;
             validate_anchor(&self.anchor, &live)?;
-            self.hit(at)?;
-            Ok(source)
+            self.check_hit(at, true)
+        }
+
+        fn clicks(&mut self, at: Point, double: bool) -> Outcome {
+            let target = access::target(self, at)?;
+            let source = self.approach(at)?;
+            let anchor = self.anchor.clone();
+            FrameGate::taps(double, |count, hover| {
+                FrameGate::click_sample(&anchor, at, target.control, hover, || self.recheck(at))?;
+                if access::target(self, at)? != target { return Err(SurfaceError::ViewChanged) }
+                self.check_hit(at, true)?;
+                self.press(&source, at, count, &[])
+            })
         }
 
         fn press(&self, source: &CGEventSource, at: Point, count: i64, drag: &[Point]) -> Outcome {
             // Reserve the release before pressing so construction failure cannot strand a drag.
             let up = mouse(source, CGEventType::LeftMouseUp, at, count)?;
             let mut held = Held::new(release);
+            self.ready()?;
             hold(&mut held, mouse(source, CGEventType::LeftMouseDown, at, count)?, up)?;
             let mut last = at;
             let motion = (|| {
@@ -397,9 +478,9 @@ mod native {
                     post(&mouse(source, CGEventType::LeftMouseDragged, point, count)?, false)?;
                     last = point;
                 }
-                check(false)
+                self.ready()
             })();
-            let location = if taken() {
+            let location = if taken() || (self.interrupted)() {
                 CGEvent::new(source.clone()).ok().map(|event| event.location())
             } else { None };
             held.ups[0].set_location(location.unwrap_or_else(|| CGPoint::new(last.0, last.1)));
@@ -424,15 +505,13 @@ mod native {
 
         fn type_text(&mut self, text: &str) -> Outcome {
             check_text(text)?;
-            access::insert(self, text, || {
+            access::insert(self, text, |current| {
                 let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState).map_err(|_| SurfaceError::DriverUnavailable)?;
                 let mut held = Held::new(release);
-                for c in text.chars() {
-                    self.keyboard_focus()?;
+                super::type_scalars(text, current, |c| {
                     key_down(&source, &mut held, 0, Flags::empty(), Flags::empty(), c.encode_utf16(&mut [0; 2]))?;
-                    held.finish()?;
-                }
-                Ok(())
+                    held.finish()
+                })
             })
         }
 
@@ -450,10 +529,11 @@ mod native {
                     "shift" => (56, Flags::CGEventFlagShift),
                     _ => return Err(SurfaceError::InvalidKeyboard),
                 };
+                self.ready_with(flags)?;
                 key_down(&source, &mut held, code, flags, flags | flag, &[])?;
                 flags |= flag;
             }
-            self.keyboard_focus()?;
+            self.keyboard_focus(flags)?;
             key_down(&source, &mut held, key, flags, flags, &[])?;
             held.finish()
         }
@@ -477,28 +557,25 @@ mod native {
         }
 
         fn click(&mut self, at: Point) -> Outcome {
-            let source = self.approach(at)?;
-            self.press(&source, at, 1, &[])
+            self.clicks(at, false)
         }
 
         fn double_click(&mut self, at: Point) -> Outcome {
-            let source = self.approach(at)?;
-            self.press(&source, at, 1, &[])?;
-            thread::sleep(Duration::from_millis(40));
-            self.hit(at)?;
-            self.press(&source, at, 2, &[])
+            self.clicks(at, true)
         }
 
         fn drag(&mut self, from: Point, to: Point) -> Outcome {
             let points = path(from, to)?;
             self.hit(to)?;
             let source = self.approach(from)?;
+            self.recheck(from)?;
             self.press(&source, from, 1, &points)
         }
 
         fn scroll(&mut self, at: Point, delta_y: i32) -> Outcome {
             if delta_y == 0 { return Err(SurfaceError::InvalidScroll); }
             let source = self.approach(at)?;
+            self.recheck(at)?;
             let wheel = CGEvent::new_scroll_event(source, ScrollEventUnit::LINE, 1, -delta_y.clamp(-200, 200), 0, 0)
                 .map_err(|()| SurfaceError::DriverUnavailable)?;
             wheel.set_location(CGPoint::new(at.0, at.1));
@@ -510,6 +587,38 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approach_stops_at_the_first_cancelled_sample_and_releases_a_hold() {
+        use super::super::delivery::Held;
+        use std::cell::Cell;
+        thread_local! { static RELEASES: Cell<usize> = const { Cell::new(0) }; }
+        let mut moves = 0;
+        let mut checks = 0;
+        let mut held = Held::new(|_: &()| { RELEASES.set(RELEASES.get() + 1); Ok(()) });
+        held.ups.push(());
+        let result = approach_samples(eased_steps((0., 0.), (90., 0.), 4), || {
+            checks += 1;
+            if checks == 2 { Err(SurfaceError::TakeoverDetected) } else { Ok(()) }
+        }, |_| { moves += 1; Ok(()) });
+        drop(held);
+        assert_eq!(result, Err(SurfaceError::TakeoverDetected));
+        assert_eq!((moves, RELEASES.take()), (1, 1));
+    }
+
+    #[test]
+    fn typing_stops_between_scalars_and_never_retries_a_partial_write() {
+        let mut checks = 0;
+        let mut sent = String::new();
+        let result = type_scalars("𐐷ab", || {
+            checks += 1;
+            if checks == 2 { Err(SurfaceError::TakeoverDetected) } else { Ok(()) }
+        }, |c| { sent.push(c); Ok(()) });
+        assert_eq!(sent, "𐐷");
+        assert_eq!(result, Err(SurfaceError::DispatchUncertain));
+        assert_eq!(type_scalars("a", || Err(SurfaceError::TakeoverDetected), |_| panic!()),
+            Err(SurfaceError::TakeoverDetected));
+    }
 
     #[test]
     fn path_accelerates_then_slows_and_lands_exactly() {
