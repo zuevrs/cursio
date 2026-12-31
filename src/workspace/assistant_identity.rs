@@ -132,7 +132,9 @@ fn grid(picker: &Rc<Cell<Picker>>, current: Choice, theme: Theme, save: &Save, w
         let label = bloub::finish_name(index);
         let picker = picker.clone();
         let focused = cursor.row == 0 && cursor.column == index;
-        let item = controls::segment(("assistant-avatar-finish", index), label, index == cursor.finish, theme)
+        let title = if index == bloub::MONO { tr!("Mono") } else { label };
+        let item = controls::segment(("assistant-avatar-finish", index), title, index == cursor.finish, theme)
+            .px(px(crate::design::SM))
             .when(controls::ring_shown(focused, by_key), |item| item.shadow(controls::focus_ring(&theme)))
             .on_click(move |_, window, cx| {
                 cx.stop_propagation();

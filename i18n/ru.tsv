@@ -666,6 +666,7 @@ Plain: one quiet style. Color: each agent in its own colors	«Простые»: 
 Plain	Простые
 File icons	Значки файлов
 Calm	Спокойные
+Mono	Моно
 Bot avatars	Аватары ботов
 Colour	Цветные
 Color tints the icon of a file by its type and puts one before each name in Changes	«Цветные» красят значок файла по его типу и ставят значок перед каждым именем в «Изменениях»
@@ -13165,9 +13166,7 @@ Sign-in recovery pending	Вход ещё не восстановлен
 Remove this Automation	Удалить эту Автоматизацию
 Check {path} in both folders for local or staged edits, links and file permissions, then refresh.	Проверьте локальные изменения, индекс, ссылки и права на файл {path} в обеих папках, затем обновите результат.
 Compare the Project with the Worktree before retrying. Check for .cursio-* backups next to edited files, then refresh.	Перед повтором сравните проект с рабочим деревом. Проверьте, остались ли рядом с файлами резервные копии .cursio-*, затем обновите результат.
-An unreadable draft was kept separately.	Нечитаемый черновик сохранён отдельно.
 Draft saving is limited. Move the unreadable file and try again.	Сохранение черновика ограничено. Переместите нечитаемый файл и повторите попытку.
-Earlier draft kept separately. Check its Thread and account before using it.	Старый черновик сохранён отдельно. Перед использованием проверьте его Тред и учётную запись.
 {} went from {} to {}. Check the CLI path before retrying.	Версия {} сменилась с {} на {}. Проверьте путь к CLI перед повторной попыткой.
 Task files	Файлы задачи
 Possible conflict	Возможное противоречие

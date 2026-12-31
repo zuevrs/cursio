@@ -7,6 +7,8 @@ use crate::empty_steps::Empty;
 
 /// How tall the head of the panel at the right is: it is ONE row, the switch between the files and the changes at the left and the tools and the way to put the panel away at the right.
 pub(super) const DOCK_HEAD: f32 = 36.0;
+/// Leave the floating sheet's grip above the first row and its anchored menus.
+pub(super) const SHEET_TOP: f32 = 12.0;
 
 /// What the Files tab says while the files are being read, in Cursor's file tree's place for it: a ring over the words, both in the middle of a box that is as wide as the panel and 72
 /// points tall at the least, 8 in from its edges and 8 between the ring and the words, the words 13 over 18 in the quiet ink. The state block of the other panels has the ring beside
@@ -197,7 +199,7 @@ impl Workspace {
         // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
         let outlined = self.card_has_outline();
         let floating = self.files.fills && id == "files";
-        let frame = if floating { assistant_sheet::floating_sheet(&theme).pt(px(12.0)) } else { div() };
+        let frame = if floating { assistant_sheet::floating_sheet(&theme).pt(px(SHEET_TOP)) } else { div() };
         frame
             .id(id)
             // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
@@ -288,13 +290,33 @@ impl Workspace {
         self.card_stop("files-collapse", button, Form::Chip.corner(), window, cx, |this, _, cx| this.collapse_files_tree(cx)).into_any_element()
     }
 
+    pub(super) fn files_close_tool(&self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        // The cross says what it does and the key that does the same, as the bar's button of the panel does (`bar::files_tip`).
+        let close_keys = crate::keymap::live::shown("toggle-files");
+        let close_button = probe::named(
+            controls::icon_button("files-close", assets::CLOSE, theme)
+                .tip(tr!("Hide Files and Changes"), Some(close_keys).filter(|keys| !keys.is_empty()))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
+            || "files-close".to_string(),
+        );
+        self.card_stop("files-close", close_button, Form::Chip.corner(), window, cx,
+            |this, window, cx| this.toggle_files(window, cx)).flex_none().into_any_element()
+    }
+
+    pub(super) fn files_fill_label(&self) -> &'static str {
+        if self.files.fills { tr!("Open in panel") } else { tr!("Float") }
+    }
+
     /// Keep a labelled toggle where room permits and the keyboard stop in both forms.
-    fn fill_tool(&self, shown: f32, label: Option<&'static str>, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn fill_tool(&self, shown: f32, label: Option<&'static str>, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let filling = self.files.fills;
         // Escape puts the panel back only where the keyboard is in it: a plugin's page keeps its own keys.
         let escape = self.escape_puts_the_fill_back().then(|| tr!("Escape does it too"));
-        let tip = widgets::tip(label.unwrap_or_else(|| super::files_fill::fill_words(filling)), escape, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme);
+        let title = if self.files.card.assistant.is_some() { self.files_fill_label() }
+            else { label.unwrap_or_else(|| super::files_fill::fill_words(filling)) };
+        let tip = widgets::tip(title, escape, tip_keys("toggle-files-fill", "\u{21e7}\u{2318}M"), theme);
         let toggle = cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files_fill(window, cx));
         let button = if let Some(label) = label {
             let icon = if !filling { assets::MAXIMIZE } else if self.files.at.get().left() { assets::PANEL_LEFT } else { assets::PANEL_RIGHT };
@@ -374,7 +396,7 @@ impl Workspace {
         // Where the Thread in front works in more than one repository a row of words over the body names them and turns the panel to one (`project_repos`); the body has that much less room.
         let repo_row = self.repo_bar(view, window, cx);
         let above = if repo_row.is_some() { project_repos::BAR_HEIGHT } else { 0.0 };
-        let inset = if self.files.fills { 12.0 } else { 0.0 };
+        let inset = if self.files.fills { SHEET_TOP } else { 0.0 };
         let body_rect = Rect { h: (rect.h - above - inset).max(0.0), ..rect };
         let query = self.files_query(cx);
         let searching = !query.is_empty();
@@ -414,7 +436,7 @@ impl Workspace {
         let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group + corner_taken, extra, files_away);
         let page = card::ToolPage { tree: tree.is_some(), folders: in_tree, can_fill, filling };
         let (tools, fit) = card::head_plan(rect.w - under_group - corner_taken, extra, close_drawn, digits, self.files.card.ship.pr().is_some(), page);
-        let label = if filling { tr!("Open in panel") } else { tr!("Float") };
+        let label = self.files_fill_label();
         let (refresh, words) = card::sheet_tools(rect.w - under_group - corner_taken, extra, tools, fit, digits,
             super::bar::text_width(window, label, 12.5, true));
         let folder = tree.map(|tree| {
@@ -433,14 +455,6 @@ impl Workspace {
         // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
         let field = self.files.search.clone().filter(|_| in_tree);
         let search_open = field.as_ref().is_some_and(|field| searching || field.read(cx).focus.is_focused(window));
-        // The cross says what it does and the key that does the same, as the bar's button of the panel does (`bar::files_tip`).
-        let close_keys = crate::keymap::live::shown("toggle-files");
-        let close_button = probe::named(
-            controls::icon_button("files-close", assets::CLOSE, theme)
-                .tip(tr!("Hide Files and Changes"), Some(close_keys).filter(|keys| !keys.is_empty()))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
-            || "files-close".to_string(),
-        );
         let corner_buttons = if corner.is_some() { self.corner_buttons(cx) } else { Vec::new() };
         // What waits in the head (`quiet::WAITING`) is brought by the pointer anywhere on the head and by the keyboard on any stop of it, and stays while the panel fills the window, where the one
         // that fills it is the way back.
@@ -495,16 +509,7 @@ impl Workspace {
             })
             // Not where the bar's Files button is over the head: it puts the panel away from right there, and a cross beside it would be a second way to do one thing (his A899e). Nor where the room is taken
             // (`dock_close_fits`): a button that cannot be pressed is not drawn.
-            .when(close_drawn, |header| {
-                header.child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
-                    "files-close",
-                    close_button,
-                    Form::Chip.corner(),
-                    window,
-                    cx,
-                    |this, window, cx| this.toggle_files(window, cx),
-                )))
-            })
+            .when(close_drawn, |header| header.child(div().flex_none().ml(px(design::SM)).child(self.files_close_tool(window, cx))))
             .on_hover(move |now, _, cx| {
                 head_pointed.update(cx, |pointed, cx| {
                     if *pointed != *now {

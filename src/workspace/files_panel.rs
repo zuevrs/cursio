@@ -488,7 +488,7 @@ impl Workspace {
     pub(super) fn files_from_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let opening = !self.files.open;
         self.toggle_files(window, cx);
-        if opening && self.files.open && self.files.card.assistant.is_none() && self.dock_drawn(window)
+        if opening && self.files.open && self.dock_drawn(window)
             && !self.one_row(f32::from(crate::scale::viewport(window).width)) {
             self.follow_files(cx);
             self.toggle_files_fill(window, cx);

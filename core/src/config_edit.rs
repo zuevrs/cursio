@@ -3578,10 +3578,12 @@ mod tests {
     #[test]
     fn bot_icons_round_trip_independently_of_agent_icons() {
         use config::AgentIcons::{Colour, Plain};
-        assert_eq!(Config::default().bot_icons, Plain);
+        // Bot avatars now keep their colours by default, while agent icons stay plain.
+        let defaults = Config::default();
+        assert_eq!((defaults.bot_icons, defaults.agent_icons), (Colour, Plain));
         let mut text = String::from("agent_icons = \"colour\"\n[font]\nsize = 14\n");
-        assert_eq!(Config::parse(&text).unwrap().bot_icons, Plain);
-        for (look, word) in [(Colour, "colour"), (Plain, "plain")] {
+        assert_eq!(Config::parse(&text).unwrap().bot_icons, Colour);
+        for (look, word) in [(Plain, "plain"), (Colour, "colour")] {
             text = apply(&text, &Pick::BotIcons(look).changes()).unwrap();
             assert!(text.lines().any(|line| line == format!("bot_icons = \"{word}\"")));
             let config = Config::parse(&text).unwrap();

@@ -474,6 +474,7 @@ impl Workspace {
                 let trap = self.assistants.stop_of("room-dialog", cx);
                 (trap, open.field.read(cx).focus.is_focused(window))
             }),
+            attach: self.assistants.stop_of("room-attach", cx),
             switching: open.switching, rename: open.rename.clone(),
             pulses: &pulses, managing: open.managing, more: open.more,
             selection: open.selection, dismissed: open.dismissed,
@@ -515,6 +516,11 @@ impl Workspace {
             Action::Select(index) => { open.selection = index; Ok(()) }
             Action::Dismiss => { open.dismissed = true; Ok(()) }
             Action::Retry(operation) => open.key().map_or(Ok(()), |id| self.resume_room(&id, operation.as_deref(), window, cx)),
+            Action::Attach => {
+                open.field.read(cx).focus.clone().focus(window, cx);
+                self.pick_room_files(pane, &open, window, cx);
+                Ok(())
+            }
             Action::Files(paths) => self.room_files(&open, paths, cx),
             Action::Remove(file) => {
                 if let Some(live) = open.key().and_then(|id| self.projects.rooms.thread_mut(&id)) {
@@ -775,6 +781,25 @@ fn answer(items: &[Item], prompt: &str, partial: &mut String) -> Result<Option<R
 }
 
 impl Workspace {
+    fn pick_room_files(&self, pane: PaneId, open: &Open, window: &Window, cx: &mut Context<Self>) {
+        let Some(key) = open.key() else { return };
+        let asked = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+            files: true, directories: false, multiple: true, prompt: Some(tr!("Attach").into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = asked.await else { return };
+            let _ = this.update_in(cx, |this, window, cx| {
+                // A late picker result must never attach to a different Room or Thread.
+                let host = &this.projects.rooms;
+                if this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane)
+                    || host.creating.contains_key(&pane)
+                    || host.open.get(&pane).and_then(Open::key).as_ref() != Some(&key)
+                    || host.thread(&key).is_none_or(|live| live.turns.room().archived) { return }
+                this.room_action(Action::Files(paths), window, cx);
+            });
+        }).detach();
+    }
+
     fn room_files(&mut self, open: &Open, paths: Vec<PathBuf>, cx: &mut Context<Self>) -> Result<(), String> {
         let Some(id) = open.key() else { return Ok(()) };
         let Some(live) = self.projects.rooms.thread_mut(&id) else { return Ok(()) };

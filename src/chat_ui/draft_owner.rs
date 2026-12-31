@@ -176,7 +176,6 @@ struct Binding {
     keys: Vec<(String, String)>,
     id: u64,
     earlier: Vec<u64>,
-    dismissed: bool,
 }
 
 impl Book {
@@ -381,7 +380,7 @@ impl ChatView {
             };
             *book = Some(Binding {
                 agent: agent.to_owned(), folder: log.cwd.clone(), machine: machine.to_owned(),
-                session: session.to_owned(), remote: remote.map(str::to_owned), keys: Vec::new(), id, earlier: Vec::new(), dismissed: false,
+                session: session.to_owned(), remote: remote.map(str::to_owned), keys: Vec::new(), id, earlier: Vec::new(),
             });
         }
         let Some(bound) = book.as_mut() else { return };
@@ -393,26 +392,6 @@ impl ChatView {
             let name = scoped(&state, key, bound.id);
             if name != *key && (scrollsave::draft_path(&state, key).is_file() || (owner(&state, key).is_none() && has_data(&state, key))) {
                 bound.earlier.push(scrollsave::checksum(key.as_bytes()));
-            }
-            if remote.is_some() {
-                // Older clients claimed these records for the agent alone. Offer local recovery,
-                // never the words, even for an explicitly unnamed account.
-                let old = identity(agent, &log.cwd, None);
-                if owner(&state, key) == Some(old) && has_data(&state, key) {
-                    bound.earlier.push(scrollsave::checksum(key.as_bytes()));
-                }
-                let other = format!("{key}:owner:{old:016x}");
-                if has_data(&state, &other) {
-                    bound.earlier.push(scrollsave::checksum(other.as_bytes()));
-                }
-                if key.starts_with("chat-pane:") {
-                    for staged in pending_keys(key) {
-                        if self.draft_owner.pending.borrow().as_ref() == Some(&staged) || !has_data(&state, &staged) {
-                            continue;
-                        }
-                        bound.earlier.push(scrollsave::checksum(staged.as_bytes()));
-                    }
-                }
             }
             bound.keys.push((key.clone(), name.clone()));
             *key = name;
@@ -507,9 +486,8 @@ impl ChatView {
         first
     }
 
-    /// The empty Thread does not always show its initial notes. Keep one
-    /// local recovery action within reach of the field even there. Neither
-    /// the path nor the old words are inserted into the conversation.
+    /// Preserved copies need no action. Only a file that prevents saving
+    /// belongs above the composer, even if other copies were found first.
     pub(super) fn earlier_strip(&self, taken: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         use super::foot_card::{FootCard, Sign, Way};
         const SHOW: &str = "chat-recovery-show";
@@ -517,82 +495,28 @@ impl ChatView {
         forget_named("chat-recovery");
         if taken { return None }
         let recovery = self.draft_owner.recovery.borrow();
-        let file = recovery.files.first().filter(|_| !recovery.dismissed).cloned();
-        let book = self.draft_owner.bound.borrow();
-        let bound = book.as_ref().filter(|b| !b.dismissed && self.terminal.read(cx).draft_scope().is_none());
-        let draft = bound.and_then(|b| b.earlier.first().copied());
-        let queue = if file.is_none() && bound.is_some() && self.agent_is_here() {
-            self.terminal.read(cx).chat()?.items.iter().rev().take(12).find_map(|item| match item {
-                crate::chat::Item::Note { text, bad: false } => u64::from_str_radix(crate::chat::queue_join::earlier_file(text)?, 16).ok(),
-                _ => None,
-            })
-        } else { None };
-        let title = if file.is_some() {
-            if file.as_ref().is_some_and(|path| recovery.separate.contains(path)) {
-                tr!("Earlier draft kept separately. Check its Thread and account before using it.")
-            } else if recovery.blocked.is_empty() {
-                tr!("An unreadable draft was kept separately.")
-            } else {
-                tr!("Draft saving is limited. Move the unreadable file and try again.")
-            }
-        } else {
-            match (draft, queue) {
-                (None, None) => return None,
-                (Some(_), None) => tr!("Earlier draft kept separately. Check its Thread and account before using it."),
-                _ => tr!(crate::chat::queue_join::EARLIER),
-            }
-        };
-        let id = bound.map(|b| b.id);
-        let damaged = file.is_some();
+        let key = recovery.blocked.first().filter(|_| !recovery.dismissed)?.clone();
         drop(recovery);
-        drop(book);
+        let title = tr!("Draft saving is limited. Move the unreadable file and try again.");
         let show = Way::icon(SHOW, assets::FOLDER, tr!(crate::os_words::file_words(tr_const!("Show in Finder"))),
             cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let path = if let Some(file) = &file {
-                    let mut recovery = this.draft_owner.recovery.borrow_mut();
-                    if recovery.files.first() != Some(file) { return }
-                    recovery.files.remove(0);
-                    file.clone()
-                } else {
-                    let mut book = this.draft_owner.bound.borrow_mut();
-                    let Some(bound) = book.as_mut().filter(|b| Some(b.id) == id) else { return };
-                    let Some(state) = scrollsave::draft_state_dir() else { return };
-                    if let Some(number) = draft {
-                        let Some(path) = reveal(&state, number) else { return };
-                        bound.earlier.retain(|old| *old != number);
-                        path
-                    } else if let Some(number) = queue {
-                        bound.dismissed = true;
-                        scrollsave::queues_folder(&state).join(format!("{number:016x}.queue.json"))
-                    } else { return }
-                };
-                // A failed read can be a directory or a link. Reveal only
-                // the local folder in that case, never the link's target.
+                if this.draft_owner.recovery.borrow().blocked.first() != Some(&key) { return }
+                let Some(state) = scrollsave::draft_state_dir() else { return };
+                let path = scrollsave::draft_path(&state, &key);
+                // Reveal only the parent of a directory or link, never its target.
                 let Some(path) = (if std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
                     Some(path.as_path())
                 } else {
                     path.parent()
                 }) else { return };
                 crate::links::clicked(&crate::acp::file_uri(path), cx);
-                cx.notify();
             })).stop(self.stop_handle(SHOW, cx));
         let close = Way::icon(DISMISS, assets::CLOSE, tr!("Dismiss"), cx.listener(move |this, _: &ClickEvent, _, cx| {
-            if damaged {
-                this.draft_owner.recovery.borrow_mut().dismissed = true;
-            } else if let Some(bound) = this.draft_owner.bound.borrow_mut().as_mut().filter(|b| Some(b.id) == id) {
-                bound.dismissed = true;
-            }
+            this.draft_owner.recovery.borrow_mut().dismissed = true;
             cx.notify();
         })).stop(self.stop_handle(DISMISS, cx));
-        Some(FootCard::new(self.theme, "chat-recovery", Sign::Info, title).ways([show, close]).width(self.foot_width()).element())
+        Some(FootCard::new(self.theme, "chat-recovery", Sign::Warn, title).ways([show, close]).width(self.foot_width()).element())
     }
-}
-
-fn reveal(state: &Path, number: u64) -> Option<PathBuf> {
-    let draft = scrollsave::drafts_folder(state).join(format!("{number:016x}.draft"));
-    let sent = sends_kept::folder(state).join(format!("{number:016x}.sends.json"));
-    let later = later_kept::folder(state).join(format!("{number:016x}.later.json"));
-    [draft, sent, later].into_iter().find(|path| path.is_file())
 }
 
 #[cfg(test)]
@@ -713,6 +637,27 @@ mod tests {
             assert_eq!(saved.files, [format!("/{text}.txt")]);
         }
     }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+#[gpui_kit::test]
+fn only_a_blocked_save_needs_the_recovery_strip(cx: &mut gpui_kit::TestAppContext) {
+    let drafts = crate::testkit::scrollsave::use_test_draft_dir("blocked-draft-strip");
+    let (_guard, _handle, _terminal, view) = super::window_tests::chat_window(cx, true, Vec::new());
+    let key = "blocked-slot";
+    let path = scrollsave::draft_path(drafts.path(), key);
+    view.update(cx, |chat, cx| {
+        chat.draft_owner.recovery.borrow_mut().unverified(drafts.path().join("older.draft"));
+        assert!(chat.earlier_strip(false, cx).is_none());
+        // A directory cannot be preserved by a hard link. Saving resumes once it moves.
+        std::fs::create_dir_all(&path).unwrap();
+        chat.draft_owner.recovery.borrow_mut().inspect(key, &path, false);
+        assert!(chat.earlier_strip(false, cx).is_some());
+        assert!(chat.earlier_strip(true, cx).is_none());
+        std::fs::remove_dir(&path).unwrap();
+        chat.draft_owner.recovery.borrow_mut().inspect(key, &path, false);
+        assert!(chat.earlier_strip(false, cx).is_none());
+    });
 }
 
 #[cfg(all(test, feature = "offscreen"))]

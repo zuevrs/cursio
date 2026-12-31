@@ -44,10 +44,11 @@ fn bot_icons_can_be_changed_with_agent_icons_still_plain(cx: &mut TestAppContext
     use crate::config::AgentIcons;
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    scrolled_to(cx, handle, &view, "settings-bot-icons-colour");
-    click(cx, handle, "settings-bot-icons-colour");
+    // Colour is now the default, so change to Calm first and then restore Colour.
+    scrolled_to(cx, handle, &view, "settings-bot-icons-calm");
     click(cx, handle, "settings-bot-icons-calm");
-    assert_eq!(*picked.borrow(), [Pick::BotIcons(AgentIcons::Colour), Pick::BotIcons(AgentIcons::Plain)]);
+    click(cx, handle, "settings-bot-icons-colour");
+    assert_eq!(*picked.borrow(), [Pick::BotIcons(AgentIcons::Plain), Pick::BotIcons(AgentIcons::Colour)]);
     assert!(found(cx, handle, &view, "bloub").iter().any(|row| row.ends_with("/Bot avatars")));
 }
 

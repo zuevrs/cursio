@@ -152,7 +152,7 @@ pub(crate) enum Action {
     Close, Edit, Save, Archive, Restore, Delete, Send, Toggle(AssistantId), Mention(String),
     More, DismissMenu, Select(usize), Dismiss, Retry(Option<String>), StopAll, NewBot,
     Reply(AssistantId), Files(Vec<std::path::PathBuf>), Remove(RoomId),
-    Threads, NewThread, Switch(RoomThreadId), Rename, SaveName, Mode(ReplyMode),
+    Threads, NewThread, Switch(RoomThreadId), Rename, SaveName, Mode(ReplyMode), Attach,
 }
 
 /// A hit beyond recent scrollback gets a bounded view of its own topic.
@@ -198,6 +198,7 @@ pub(crate) struct Panel<'a> {
     pub dialog: Option<(gpui_kit::FocusHandle, bool)>,
     pub editing: Option<&'a [AssistantId]>,
     pub field: Entity<Field>,
+    pub attach: gpui_kit::FocusHandle,
     pub scroll: &'a ScrollHandle,
     pub search: Option<&'a SearchView>,
     pub managing: bool,
@@ -247,7 +248,36 @@ fn invalid_address(text: &str, names: &[(AssistantId, String)]) -> Option<String
     Some(tr!("Check the assistant mention").to_owned())
 }
 
-/// Only the header needs the window to follow the same hover fade as the other heads.
+// Like the Thread, paint the edge over the capsule so focus never moves its contents.
+#[derive(IntoElement)]
+struct RoomOutline {
+    focus: gpui_kit::FocusHandle,
+    theme: Theme,
+}
+
+impl gpui_kit::RenderOnce for RoomOutline {
+    fn render(self, window: &mut gpui_kit::Window, cx: &mut gpui_kit::App) -> impl IntoElement {
+        let ringed = field::ring_shown(self.focus.is_focused(window), window.last_input_was_keyboard());
+        let ring = window.use_keyed_state("room-outline", cx, |_, _| (false, 0usize));
+        let (previous, mut epoch) = *ring.read(cx);
+        if ringed != previous {
+            epoch += 1;
+            ring.update(cx, |state, _| *state = (ringed, epoch));
+        }
+        let (rest, lit) = (self.theme.form_border(), self.theme.form_border_lit());
+        let (from, to) = if ringed { (rest, lit) } else { (lit, rest) };
+        let outline = div().absolute().top_0().left_0().size_full().shaped(Form::Composer)
+            .border_1().border_color(to).lit_border_on_hover(lit);
+        widgets::eased(epoch != 0 && widgets::moves(), outline, ("room-ring", epoch), widgets::Dur::FAST, move |edge, time| {
+            edge.border_color(crate::theme::mix(from, to, widgets::settle(time)))
+        })
+    }
+}
+
+// Field has no internal padding. Include the inset that Thread's text area supplies.
+const TEXT_LEFT: f32 = field::SIDE + field::PLUS_CIRCLE + super::slots::GAP + field::KIT_SIDE;
+
+/// The header needs the window to follow the same hover fade as the other heads.
 #[derive(IntoElement)]
 struct RoomHead {
     workspace: Entity<Workspace>,
@@ -624,9 +654,26 @@ impl Panel<'_> {
                 }));
         }
         let mark = if stop { controls::stop_mark(colours.text) } else { glyph(assets::SEND, controls::ICON_SMALL, colours.text) };
-        div().flex().items_center().min_h(px(field::ONE_ROW)).gap(px(field::GAP))
-            .shaped(Form::Composer).bg(design::block_fill(&self.theme)).pl(px(field::SIDE)).pr(px(field::SIDE_CONTROLS))
-            .child(div().min_w_0().flex_1().child(self.field.clone())).child(probe::named(button.child(mark), || key.into()))
+        use gpui_kit::component::button::{ButtonCustomVariant, ButtonVariants as _};
+        let fills = super::attach_fills(&self.theme);
+        let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black())
+            .foreground(field::working::signs(self.theme, stop).0).hover(fills.hover).active(fills.pressed);
+        let attach = super::plus_base(&self.attach).custom(look).tooltip(tr!("Attach files"))
+            .on_click(cx.listener(|ws, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                ws.room_action(Action::Attach, window, cx);
+            }));
+        let focus = self.field.read(cx).focus.clone();
+        let outline = RoomOutline { focus: focus.clone(), theme: self.theme };
+        div().relative().flex().items_center().min_h(px(field::ONE_ROW)).gap(px(super::slots::GAP))
+            .shaped(Form::Composer).bg(design::block_fill(&self.theme))
+            .pl(px(field::SIDE_CONTROLS + field::PLUS_INSET)).pr(px(field::SIDE_CONTROLS + field::SEND_INSET))
+            .child(probe::named(div().flex_none().child(attach), || "room-attach".into()))
+            .child(div().min_w_0().flex_1().px(px(field::KIT_SIDE)).cursor_text()
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
+                .child(self.field.clone()))
+            .child(probe::named(button.child(mark), || key.into()))
+            .child(outline)
     }
 
     fn mentions(&self, names: &[(AssistantId, String)], before: &str, cx: &Context<Workspace>) -> Option<(AnyElement, Vec<String>, usize)> {
@@ -646,7 +693,7 @@ impl Panel<'_> {
         let at = self.selection.min(choices.len() - 1);
         let width = MENU.min(self.column());
         let caret = controls::choice_shape::words_width(cx, before, THREAD_ROW, gpui_kit::FontWeight::NORMAL);
-        let left = (field::SIDE + caret).min(self.column() - width);
+        let left = (TEXT_LEFT + caret).min(self.column() - width);
         let mut list = widgets::card_of(self.theme, design::POP).id("room-mentions").absolute().occlude().p(px(XS))
             .left(px(left)).bottom(px(field::ONE_ROW + XS)).w(px(width));
         let rows = ((self.height - 120.0) / design::card::ROW).floor().clamp(2.0, 6.0) as usize;
@@ -839,12 +886,15 @@ impl Panel<'_> {
         }
         let menu_open = menu.is_some();
         let renaming = self.rename.is_some();
+        let attach = self.attach.clone();
         body.child(div().flex_none().px(px(MD)).pb(px(field::FOOT_GAP)).child(in_column(foot))).children(menu)
             .capture_key_down(cx.listener(move |ws, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.modifiers.modified() { return; }
                 let key = event.keystroke.key.as_str();
                 let action = if menu_open {
                     if key == "enter" && renaming { Some(Action::SaveName) } else { (key == "escape").then_some(Action::DismissMenu) }
+                } else if attach.is_focused(window) && matches!(key, "enter" | "space") {
+                    Some(Action::Attach)
                 } else if let Some((choices, at)) = &picker {
                     picker_key(key, *at, choices)
                 } else {

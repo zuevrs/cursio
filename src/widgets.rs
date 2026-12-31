@@ -1800,7 +1800,7 @@ pub fn agent_icons() -> AgentIcons {
 
 // The avatar cache and all GPUI windows share the UI thread.
 thread_local! {
-    static BOT_ICONS: Cell<AgentIcons> = const { Cell::new(AgentIcons::Plain) };
+    static BOT_ICONS: Cell<AgentIcons> = const { Cell::new(AgentIcons::Colour) };
 }
 
 pub(crate) fn set_bot_icons(icons: AgentIcons) {
@@ -2041,6 +2041,9 @@ type BloubImage = std::sync::Arc<gpui_kit::RenderImage>;
 /// alpha is read from neighbours, so the colour pass can run in place.
 pub(crate) fn tint_bloub(pixels: &mut image::RgbaImage, preset: BloubPreset, calm: bool, dark: bool) {
     let matrix = preset.is_matrix();
+    let mono = preset.is_mono();
+    let calm = calm || mono;
+    let chroma = if mono { 0.0 } else { 0.14 };
     if !(calm || matrix && dark) { return }
     let sticker = preset.is_sticker();
     let smooth = |t: f32| {
@@ -2054,7 +2057,10 @@ pub(crate) fn tint_bloub(pixels: &mut image::RgbaImage, preset: BloubPreset, cal
     for y in 0..height {
         for x in 0..width {
             let [r, g, b, alpha] = pixels[(x, y)].0;
-            if alpha == 0 { continue }
+            if alpha == 0 {
+                if mono { pixels[(x, y)] = image::Rgba([0; 4]); }
+                continue;
+            }
             let rgb = [r, g, b].map(f32::from);
             let luma = luma_of(rgb);
             let peak = r.max(g).max(b) as f32;
@@ -2101,7 +2107,7 @@ pub(crate) fn tint_bloub(pixels: &mut image::RgbaImage, preset: BloubPreset, cal
                 };
                 let body = body + if dark || matrix { 0.0 } else { 24.0 };
                 let ink = if dark { 250.0 } else { 25.0 };
-                rgb.map(|channel| (body + (channel - luma) * 0.14) * (1.0 - eye) + ink * eye)
+                rgb.map(|channel| (body + (channel - luma) * chroma) * (1.0 - eye) + ink * eye)
             };
             let [r, g, b] = colour.map(|channel| channel.round() as u8);
             pixels[(x, y)] = image::Rgba([r, g, b, alpha]);
@@ -2127,7 +2133,7 @@ fn bloub_image(preset: BloubPreset, index: usize, calm: bool, dark: bool, window
         // GPUI's atlas expects BGRA.
         for pixel in pixels.pixels_mut() { pixel.0.swap(0, 2); }
         let image = BloubImage::new(gpui_kit::RenderImage::new([image::Frame::new(pixels)]));
-        // Bound CPU and atlas storage even after cycling through all 56 presets.
+        // Bound CPU and atlas storage even after cycling through all presets.
         if cache.len() >= 160 && let Some((_, old)) = cache.pop_front() {
             cx.drop_image(old, Some(window));
         }

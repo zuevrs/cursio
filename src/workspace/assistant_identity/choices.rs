@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn arrows_and_finish_switches_can_reach_only_the_56_presets() {
+    fn arrows_and_finish_switches_reach_every_preset_once() {
         let mut picker = Picker::new(Choice::Bloub(Preset::at(0, 0)));
         let mut keys = std::collections::HashSet::new();
 

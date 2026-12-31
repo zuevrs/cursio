@@ -48,6 +48,10 @@ impl Workspace {
         if first {
             if self.zen_on() { self.leave_zen(window, cx); }
             self.board_gives_way(window, cx);
+            // The sheet routes focus by the host view. A stale Changes view would
+            // reopen the ordinary repository panel and discard this scope.
+            self.follow_panel_memory();
+            self.files.card.view = card::View::Files;
             self.files.open = true;
             self.files_menu = None;
             self.close_panel_menu();
@@ -298,9 +302,18 @@ impl Workspace {
         let theme = self.theme;
         let changes = matches!(panel.page.as_ref().map(Page::origin), Some(Page::Changes(_) | Page::Result(..)));
         let head = files_view::DOCK_HEAD;
-        // A window can lay its own controls over this corner. Keep a full row for them when needed.
-        let inset = if self.files_under_the_group(rect) > 0.0 || self.corner_of_files().is_some() { head } else { 0.0 };
-        let mut header = div().flex_none().flex().items_center().mt(px(inset)).h(px(head)).px(px(design::HALF)).gap(px(design::XS));
+        let floating = self.files.fills;
+        let under_group = self.files_under_the_group(rect);
+        let corner = self.corner_of_files();
+        let gap = design::pane_head().gap;
+        let buttons = if corner.is_some() { self.corner_buttons(cx) } else { Vec::new() };
+        // The window buttons occupy the left corner. The bar overlaps the right
+        // edge. Neither needs a row above the Files and Changes tabs.
+        let mut header = div().id("files-head").flex_none().flex().items_center().h(px(head))
+            .pl(px(corner.map_or(design::HALF, |corner| corner.pad)))
+            .pr(px(design::HALF + under_group)).gap(px(design::XS))
+            .children(corner.and_then(|corner| self.corner_drag(corner)))
+            .when(!buttons.is_empty(), |row| row.child(div().flex_none().flex().items_center().gap(px(gap)).children(buttons)));
         for (key, title, active, action) in [
             ("folder", tr!("Files"), !changes, Page::Browse(Folder::default())),
             ("changes", tr!("Changes"), changes, Page::Changes(0)),
@@ -309,8 +322,10 @@ impl Workspace {
                 .px(px(design::HALF));
             header = header.child(self.files_control(key, action, word, window, cx));
         }
+        let mut location_width = 0.0;
         if let Some(scope) = &panel.scope {
             let label = self.folder_name(Path::new(&scope.grant.root));
+            location_width = bar::text_width(window, &label, 12.0, false) + 2.0 * design::HALF + design::XS + 11.0;
             let pill = div().id("files-folder-pill").h(px(26.0)).min_w_0().flex().items_center()
                 .gap(px(design::XS)).px(px(design::HALF)).shaped(Form::Chip).lit_shaped(&theme, Lit::Chip)
                 .when(panel.locations.is_some(), |pill| pill.selected_tone(&theme, Tone::Panel))
@@ -319,6 +334,17 @@ impl Workspace {
                 .child(glyph(assets::CHEVRON_DOWN, 11.0, theme.text_dim));
             header = header.child(div().flex_1().min_w_0().flex().justify_end()
                 .child(self.files_control("locations", Page::Locations, pill, window, cx)));
+        } else {
+            header = header.child(div().flex_1());
+        }
+        if floating || !self.one_row(f32::from(crate::scale::viewport(window).width)) {
+            let label = self.files_fill_label();
+            let width = bar::text_width(window, label, 12.5, true) + 2.0 * controls::SM + controls::ICON_SMALL + controls::XS;
+            let words = rect.w - under_group >= card::HEAD_BARE + location_width + width;
+            header = header.child(self.fill_tool(1.0, words.then_some(label), window, cx));
+        }
+        if floating {
+            header = header.child(self.files_close_tool(window, cx));
         }
         let tools = self.files_tools(panel, window, cx);
         let mut list = div().id("assistant-file-list").flex_1().min_h_0().overflow_y_scroll().px(px(design::HALF));
@@ -341,7 +367,8 @@ impl Workspace {
         }
         let mut dock = self.dock_card("files", rect).child(header).child(tools).child(list);
         if let (Some(picker), Some(scope)) = (&panel.locations, &panel.scope) {
-            dock = dock.child(self.files_picker(picker, scope.selected, rect, inset + head, cx));
+            let top = head + if floating { files_view::SHEET_TOP } else { 0.0 };
+            dock = dock.child(self.files_picker(picker, scope.selected, rect, top, cx));
         }
         probe::named(dock, || "assistant-files-panel".into()).into_any_element()
     }

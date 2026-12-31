@@ -2,9 +2,12 @@
 //! view, never to the saved preference. Timelines are shared by all finishes.
 static PACK: &[u8] = include_bytes!("../../../assets/bloub/posters.pack");
 const LICENSE: &[u8] = include_bytes!("../../../assets/bloub/LICENSE");
-pub(super) const FINISHES: usize = 4;
+// Only the first four finishes have their own records. Mono uses Flat's artwork.
+pub(super) const MONO: usize = 4;
+pub(super) const FINISHES: usize = MONO + 1;
 pub(super) const SHAPES: usize = 14;
 const COUNT: usize = FINISHES * SHAPES;
+const PACKED: usize = MONO * SHAPES;
 const TIMELINES: usize = 9 + LICENSE.len();
 const FIRST: usize = TIMELINES + 6 * 64;
 const FRAMES: usize = 41;
@@ -54,6 +57,7 @@ macro_rules! catalog {
         static KEYS: [&str; COUNT] = [
             $(concat!("bloub:flat:", $shape),)* $(concat!("bloub:plush:", $shape),)*
             $(concat!("bloub:sticker:", $shape),)* $(concat!("bloub:matrix:", $shape),)*
+            $(concat!("bloub:mono:", $shape),)*
         ];
     };
 }
@@ -84,6 +88,10 @@ impl Preset {
     }
 
     pub(super) fn finish(self) -> usize { self.0 / SHAPES }
+    pub(crate) fn is_mono(self) -> bool { self.finish() == MONO }
+    fn artwork(self) -> Self {
+        if self.is_mono() { Self::at(0, self.shape()) } else { self }
+    }
     pub(crate) fn is_matrix(self) -> bool { self.finish() == 3 }
     pub(crate) fn is_sticker(self) -> bool { self.finish() == 2 }
     pub(super) fn shape(self) -> usize { self.0 % SHAPES }
@@ -101,7 +109,7 @@ impl Preset {
     }
 
     pub(crate) fn accent(self) -> u32 {
-        let at = FIRST + self.0 * RECORD + 32;
+        let at = FIRST + self.artwork().0 * RECORD + 32;
         u32::from_be_bytes([0, PACK[at], PACK[at + 1], PACK[at + 2]])
     }
 
@@ -109,7 +117,7 @@ impl Preset {
         frame(PACK, self, index)
     }
 
-    /// Start with the four signature pictures. Visit every silhouette before
+    /// Visit every silhouette before
     /// repeating any, rotating the finish each time through the shapes.
     pub(super) fn unused(taken: impl IntoIterator<Item = Self>) -> Option<Self> {
         let mut used = [false; COUNT];
@@ -124,10 +132,11 @@ impl Preset {
 
 fn frame(data: &[u8], preset: Preset, index: usize) -> Option<&[u8]> {
     let magic = [b'B', b'L', b'O', b'U', b'B', 2];
-    if data.get(..6)? != magic || *data.get(6)? as usize != COUNT || index >= FRAMES || preset.0 >= COUNT
+    if data.get(..6)? != magic || *data.get(6)? as usize != PACKED || index >= FRAMES || preset.0 >= COUNT
         || u16::from_le_bytes(data.get(7..9)?.try_into().ok()?) as usize != LICENSE.len() {
         return None;
     }
+    let preset = preset.artwork();
     let base = FIRST + preset.0 * RECORD;
     let key = data.get(base..base + 32)?.split(|&b| b == 0).next()?;
     if key != preset.key().as_bytes() { return None }
@@ -135,7 +144,7 @@ fn frame(data: &[u8], preset: Preset, index: usize) -> Option<&[u8]> {
     let word = |n| Some(u32::from_le_bytes(data.get(n..n + 4)?.try_into().ok()?) as usize);
     let offset = word(at)?;
     let len = word(at + 4)?;
-    if offset < FIRST + COUNT * RECORD || len > 80 * 80 * 5 { return None }
+    if offset < FIRST + PACKED * RECORD || len > 80 * 80 * 5 { return None }
     let png = data.get(offset..offset.checked_add(len)?)?;
     // PNG signature, IHDR, 80 x 80, 8-bit RGBA.
     (png.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x50\0\0\0\x50\x08\x06")
@@ -149,8 +158,9 @@ mod tests {
     #[test]
     fn complete_pack_has_one_bounded_picture_per_slot_and_the_license() {
         assert_eq!(&PACK[9..TIMELINES], LICENSE);
-        let mut next = FIRST + COUNT * RECORD;
-        for i in 0..COUNT {
+        // Generated finishes share records and do not extend the packed image data.
+        let mut next = FIRST + PACKED * RECORD;
+        for i in 0..PACKED {
             let preset = Preset(i);
             assert_eq!(Preset::read(preset.key()), Some(preset));
             let name = format!("bloub:{}:{}", finish_name(preset.finish()), preset.label());
@@ -162,6 +172,22 @@ mod tests {
             }
         }
         assert_eq!(next, PACK.len());
+    }
+
+    #[test]
+    fn mono_round_trips_and_reuses_every_flat_frame_and_swatch() {
+        assert_eq!((FINISHES, COUNT), (5, 70));
+        assert_eq!(Preset::read("bloub:mono:ghost"), Some(Preset::at(4, 9)));
+        for shape in 0..SHAPES {
+            let mono = Preset::at(MONO, shape);
+            let flat = Preset::at(0, shape);
+            assert_eq!(Preset::read(mono.key()), Some(mono));
+            assert_eq!(format!("bloub:{}:{}", finish_name(MONO), mono.label()).to_ascii_lowercase(), mono.key());
+            assert_eq!(mono.accent(), flat.accent());
+            for index in 0..FRAMES {
+                assert!(std::ptr::eq(mono.png(index).unwrap(), flat.png(index).unwrap()));
+            }
+        }
     }
 
     #[test]
@@ -185,7 +211,13 @@ mod tests {
                     let mut calm = source.clone();
                     tint_bloub(&mut colour, preset, false, dark);
                     tint_bloub(&mut calm, preset, true, dark);
-                    if !dark || !preset.is_matrix() { assert_eq!(colour, source); }
+                    // Mono stays monochrome with either global setting. Only dark Matrix lifts its original colours.
+                    if preset.is_mono() {
+                        assert_eq!(colour, calm);
+                        assert!(colour.pixels().all(|p| chroma(p.0) == 0));
+                    } else if !dark || !preset.is_matrix() {
+                        assert_eq!(colour, source);
+                    }
                     let (mut original, mut muted) = (0, 0);
                     let (mut eyes, mut body) = (0, 0);
                     let (mut light, mut quiet, mut glow) = (0.0, 0.0, 0.0);
@@ -218,6 +250,7 @@ mod tests {
                     assert!(eyes > 0, "{preset:?} frame {index} has no eye samples");
                     assert!(muted * 4 <= original, "{preset:?} frame {index}: {muted} vs {original}");
                     if dark && preset.is_matrix() {
+                        assert_ne!(colour, source, "the dark grid needs its contrast lift");
                         assert!(body > 0 && light.min(quiet) / body as f32 >= 0.22, "{preset:?} frame {index}");
                         assert!(glow / eyes as f32 > light / body as f32, "{preset:?} frame {index} lost its glow");
                     }
@@ -228,7 +261,7 @@ mod tests {
 
     #[test]
     fn bad_offsets_lengths_keys_and_truncation_are_refused() {
-        let mut bytes = PACK[..FIRST + COUNT * RECORD].to_vec();
+        let mut bytes = PACK[..FIRST + PACKED * RECORD].to_vec();
         let first = Preset(0);
         for end in [0, 8, FIRST, FIRST + 44, bytes.len()] {
             assert!(frame(&bytes[..end], first, 0).is_none());
@@ -236,7 +269,7 @@ mod tests {
         assert!(frame(PACK, first, FRAMES).is_none());
         assert!(frame(PACK, Preset(COUNT), 0).is_none());
         for at in [0, FIRST, FIRST + 36, FIRST + 40] {
-            bytes.copy_from_slice(&PACK[..FIRST + COUNT * RECORD]);
+            bytes.copy_from_slice(&PACK[..FIRST + PACKED * RECORD]);
             bytes[at..at + 4].fill(255);
             assert!(frame(&bytes, first, 0).is_none());
         }
