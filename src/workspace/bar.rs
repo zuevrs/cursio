@@ -220,35 +220,11 @@ impl Workspace {
     }
 
     fn pick_bar_bot(&mut self, id: &AssistantId, pick: BotPick, window: &mut Window, cx: &mut Context<Self>) {
-        use assistants::Act;
         match pick {
             BotPick::Settings => self.open_assistant_sheet(Some(id.clone()), window, cx),
             BotPick::Suggestions => self.open_up_next(id, window, cx),
-            BotPick::Home => {
-                if self.focused_room(cx).is_some() {
-                    self.room_action(crate::chat_ui::assistant_room::Action::Close, window, cx);
-                }
-                match self.assistant_act(id.as_str(), cx) {
-                    Act::Back => { self.space_brought_back(cx); }
-                    act => { self.assistant_do(act, window, cx); }
-                }
-            }
-            BotPick::NewThread => {
-                let people = self.assistants.store.read();
-                if matches!(self.assistant_pulses(&people, cx).get(id), Some(Pulse::Waiting | Pulse::Working)) {
-                    return self.notice_error(tr!("Wait until the bot is idle and try again."), cx);
-                }
-                match self.assistant_act(id.as_str(), cx) {
-                    Act::Back => self.begin_conversation(self.tabs[self.active].focused, id, window, cx),
-                    Act::Front(pane) => self.assistant_add_chat(pane, id, window, cx),
-                    Act::Resume { binding, .. } => {
-                        if let Some(parent) = people.get(id).and_then(|bot| bot.bindings.iter().find(|b| b.id == binding)) {
-                            self.assistant_add_chat_from(&people, id, &parent.project, binding, window, cx);
-                        }
-                    }
-                    act => { self.assistant_do(act, window, cx); }
-                }
-            }
+            BotPick::Home => self.rail_home(id, window.mouse_position(), window, cx),
+            BotPick::NewThread => self.new_bot_thread(id, None, window.mouse_position(), window, cx),
         }
     }
 }

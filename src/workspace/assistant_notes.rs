@@ -2300,7 +2300,7 @@ impl Workspace {
                 .left_0()
                 .size_full()
                 .occlude()
-                .bg(theme.scrim)
+                .bg(super::assistant_sheet::sheet_scrim())
                 .track_focus(&card.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.assistant_notes_key(event, window, cx)))
                 // A click away leaves, and what was typed is not kept.
