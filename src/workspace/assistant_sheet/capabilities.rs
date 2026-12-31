@@ -216,7 +216,7 @@ impl Workspace {
     }
 }
 
-use crate::assistants::channels::{self, ChannelConfig, ChannelKind, ReplyPolicy, WhoCanAsk};
+use crate::assistants::channels::{self, ChannelConfig, ChannelEndpoint, ChannelKind, ReplyPolicy, WhoCanAsk};
 use crate::workspace::assistant_share::{can_poll, channel_name, poll_channels};
 use gpui_kit::component::Disableable as _;
 
@@ -242,6 +242,7 @@ struct ChannelEditor {
     label: Entity<Field>,
     variable: Entity<Field>,
     endpoint: Entity<Field>,
+    bearer: Entity<Field>,
     senders: Entity<TextareaState>,
     chats: Entity<TextareaState>,
     policy: ReplyPolicy,
@@ -257,7 +258,9 @@ pub(super) fn channel_fields(mut row: ChannelConfig, label: &str, variable: &str
     let optional = |text: &str| (!text.trim().is_empty()).then(|| text.trim().to_owned());
     row.label = label.trim().to_owned();
     row.token_env_var = optional(variable);
-    row.endpoint_url = optional(endpoint);
+    row.endpoint_url = optional(endpoint).map(|url| if row.kind == ChannelKind::Webhook {
+        ChannelEndpoint::Callback { callback_url: url, bearer_env_var: None }
+    } else { ChannelEndpoint::Url(url) });
     row.who_can_ask = WhoCanAsk { default_deny: true, allow_senders: identifiers(senders),
         allow_chats: identifiers(chats), reply_policy: policy };
     row.validate()?;
@@ -273,23 +276,50 @@ impl ChannelEditor {
         };
         let label = field(tr!("Label"), &row.label);
         let variable = field(tr!("Variable name only"), row.token_env_var.as_deref().unwrap_or_default());
-        let endpoint = field(tr!("Optional"), row.endpoint_url.as_deref().unwrap_or_default());
+        let url = if row.kind == ChannelKind::Webhook { row.callback().map(|(url, _)| url) }
+            else { row.endpoint_url.as_ref().map(ChannelEndpoint::url) };
+        let endpoint = field(tr!("Optional"), url.unwrap_or_default());
+        let bearer = field(tr!("Optional"), row.callback().and_then(|(_, name)| name).unwrap_or_default());
         let mut ids = |values: &[String]| {
             let area = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, 3)
                 .submit_on_enter(false).placeholder(tr!("IDs separated by commas or new lines")));
             area.update(cx, |input, cx| input.set_value(values.join(", "), window, cx));
             area
         };
-        Self { label, variable, endpoint, kind: row.kind, enabled: row.enabled, policy: row.who_can_ask.reply_policy,
+        Self { label, variable, endpoint, bearer, kind: row.kind, enabled: row.enabled, policy: row.who_can_ask.reply_policy,
             senders: ids(&row.who_can_ask.allow_senders), chats: ids(&row.who_can_ask.allow_chats), original: row }
+    }
+
+    fn select_kind(&mut self, kind: ChannelKind, window: &mut Window, cx: &mut Context<Workspace>) {
+        if self.kind != kind && (self.kind == ChannelKind::Webhook || kind == ChannelKind::Webhook) {
+            // Different services can use the same IDs for unrelated people.
+            self.enabled = false;
+            self.policy = ReplyPolicy::Ask;
+            for field in [&self.variable, &self.endpoint, &self.bearer] {
+                field.update(cx, |f, cx| f.clear(window, cx));
+            }
+            for area in [&self.senders, &self.chats] {
+                area.update(cx, |input, cx| input.set_value(String::new(), window, cx));
+            }
+        }
+        self.kind = kind;
     }
 
     fn config(&self, cx: &gpui_kit::App) -> Result<ChannelConfig, crate::assistants::Fault> {
         let mut row = self.original.clone();
         row.kind = self.kind;
-        row.enabled = self.enabled && self.kind != ChannelKind::Webhook;
-        channel_fields(row, self.label.read(cx).text(), self.variable.read(cx).text(), self.endpoint.read(cx).text(),
-            &self.senders.read(cx).value(), &self.chats.read(cx).value(), self.policy)
+        row.enabled = self.enabled;
+        let mut row = channel_fields(row, self.label.read(cx).text(), self.variable.read(cx).text(), self.endpoint.read(cx).text(),
+            &self.senders.read(cx).value(), &self.chats.read(cx).value(), self.policy)?;
+        let name = self.bearer.read(cx).text().trim();
+        if self.kind == ChannelKind::Webhook && !name.is_empty() {
+            let Some(ChannelEndpoint::Callback { bearer_env_var, .. }) = &mut row.endpoint_url else {
+                return Err(crate::assistants::Fault::Text(tr!("Check the server name, command or URL. Use variable names only.").into()));
+            };
+            *bearer_env_var = Some(name.to_owned());
+            row.validate()?;
+        }
+        Ok(row)
     }
 }
 
@@ -309,8 +339,9 @@ impl Sheet {
 
     pub(super) fn channel_tab(&self, backwards: bool, window: &mut Window, cx: &mut Context<Workspace>) {
         let Some(form) = &self.channels.editor else { return };
-        let fields = [form.label.read(cx).focus.clone(), form.variable.read(cx).focus.clone(), form.endpoint.read(cx).focus.clone(),
-            form.senders.focus_handle(cx), form.chats.focus_handle(cx)];
+        let mut fields = vec![form.label.read(cx).focus.clone(), form.variable.read(cx).focus.clone(), form.endpoint.read(cx).focus.clone()];
+        if form.kind == ChannelKind::Webhook { fields.push(form.bearer.read(cx).focus.clone()); }
+        fields.extend([form.senders.focus_handle(cx), form.chats.focus_handle(cx)]);
         let next = fields.iter().position(|f| f.is_focused(window)).map_or(0, |i|
             (i + if backwards { fields.len() - 1 } else { 1 }) % fields.len());
         window.focus(&fields[next], cx);
@@ -318,7 +349,7 @@ impl Sheet {
 
     pub(super) fn channel_type(&self, text: &str, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
         let Some(form) = &self.channels.editor else { return false };
-        for field in [&form.label, &form.variable, &form.endpoint] {
+        for field in [&form.label, &form.variable, &form.endpoint, &form.bearer] {
             if field.read(cx).focus.is_focused(window) {
                 field.update(cx, |f, cx| f.type_text(text, window, cx));
                 return true;
@@ -373,9 +404,6 @@ impl Workspace {
                 }
                 ChannelAction::Enable(id, on) => {
                     let Some(row) = rows.iter_mut().find(|row| row.id == id) else { return Ok(()) };
-                    if on && row.kind == ChannelKind::Webhook {
-                        return Err(crate::assistants::Fault::Text(tr!("Unavailable here").into()));
-                    }
                     row.enabled = on;
                 }
                 ChannelAction::Remove(id) => rows.retain(|row| row.id != id),
@@ -442,7 +470,6 @@ impl Workspace {
                 let id = row.id.clone();
                 let webhook = row.kind == ChannelKind::Webhook;
                 let toggle = Switch::new(SharedString::from(key.clone())).small().checked(row.enabled)
-                    .disabled(webhook && !row.enabled)
                     .accessibility_label(SharedString::from(row.label.clone()))
                     .on_click(cx.listener(move |this, on: &bool, window, cx| {
                         cx.stop_propagation();
@@ -451,7 +478,11 @@ impl Workspace {
                 let remove = row.id.clone();
                 let title = row.label.clone();
                 let policy = if row.who_can_ask.reply_policy == ReplyPolicy::Ask { tr!("Ask") } else { tr!("Auto") };
-                let detail = format!("{} · {}", channel_name(row.kind), if webhook { tr!("Unavailable here") } else { policy });
+                let detail = if webhook && row.callback().is_none() {
+                    format!("{} · {}", channel_name(row.kind), tr!("Messages"))
+                } else { format!("{} · {policy}", channel_name(row.kind)) };
+                let listen = (webhook && row.enabled).then(|| format!(
+                    "cursio assistant webhook listen --assistant {} --channel {} --port 8080", one.id, row.id));
                 let actions = div().flex().items_center().gap(px(design::SM))
                     .child(probe::named(div().child(toggle), move || key))
                     .child(self.notes_chip(format!("bot-channel-edit-{i}"), tr!("Edit"), cx,
@@ -459,6 +490,14 @@ impl Workspace {
                     .child(self.notes_chip(format!("bot-channel-remove-{i}"), tr!("Remove"), cx,
                         move |this, window, cx| this.change_channel(ChannelAction::Remove(remove.clone()), window, cx)));
                 items.push(anatomy::row(&theme, title, Some(detail), actions).into_any_element());
+                if let Some(command) = listen {
+                    let hint = command.clone();
+                    let copy = self.notes_chip(format!("bot-channel-copy-{i}"), tr!("Copy"), cx, move |this, _, cx| {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(command.clone()));
+                        this.say_here(tr!("Copied").to_string(), false, cx);
+                    });
+                    items.push(anatomy::row(&theme, tr!("Command"), Some(hint), copy).into_any_element());
+                }
             }
             if items.is_empty() {
                 content = content.child(anatomy::footnote(&theme, tr!("Both the sender and the group or DM must be listed.")));
@@ -479,24 +518,19 @@ impl Workspace {
         for (i, kind) in [ChannelKind::Telegram, ChannelKind::Slack, ChannelKind::Discord,
             ChannelKind::GitHub, ChannelKind::Linear, ChannelKind::Webhook].into_iter().enumerate() {
             let key = format!("bot-channel-kind-{i}");
-            if kind == ChannelKind::Webhook {
-                let status = format!("{} · {}", channel_name(kind), tr!("Unavailable here"));
-                kinds = kinds.child(probe::named(anatomy::sub(theme.text_dim).child(status), move || key));
-                continue;
-            }
             let chip = controls::chip(SharedString::from(key.clone()), channel_name(kind), theme).on(Tone::Floating)
-                .selected(form.kind == kind).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .selected(form.kind == kind).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     if let Some(form) = this.assistants.sheet.as_mut().and_then(|s| s.channels.editor.as_mut()) {
-                        form.kind = kind;
+                        form.select_kind(kind, window, cx);
                         cx.notify();
                     }
                 }));
             kinds = kinds.child(probe::named(chip, move || key));
         }
         let webhook = form.kind == ChannelKind::Webhook;
-        let toggle = Switch::new("bot-channel-enabled").small().checked(form.enabled && !webhook)
-            .disabled(webhook).accessibility_label(tr!("Enabled"))
+        let toggle = Switch::new("bot-channel-enabled").small().checked(form.enabled)
+            .accessibility_label(tr!("Enabled"))
             .on_click(cx.listener(|this, on: &bool, _, cx| {
                 cx.stop_propagation();
                 if let Some(form) = this.assistants.sheet.as_mut().and_then(|s| s.channels.editor.as_mut()) {
@@ -506,9 +540,24 @@ impl Workspace {
             }));
         let mut rows = vec![kinds.into_any_element(),
             anatomy::row(&theme, tr!("Enabled"), None, probe::named(div().child(toggle), || "bot-channel-enabled".into())).into_any_element()];
-        for (label, field, key) in [(tr!("Label"), &form.label, "bot-channel-label"),
-            (tr!("Token variable"), &form.variable, "bot-channel-variable"), (tr!("Endpoint URL"), &form.endpoint, "bot-channel-endpoint")] {
+        let mut fields = vec![(tr!("Label").to_owned(), &form.label, "bot-channel-label")];
+        if webhook {
+            fields.extend([
+                (format!("{} · {}", tr!("Messages"), tr!("Token variable")), &form.variable, "bot-channel-variable"),
+                (format!("{} · {}", tr!("Reply"), tr!("URL")), &form.endpoint, "bot-channel-endpoint"),
+                (format!("{} · {}", tr!("Reply"), tr!("Token variable")), &form.bearer, "bot-channel-bearer"),
+            ]);
+        } else {
+            fields.extend([(tr!("Token variable").to_owned(), &form.variable, "bot-channel-variable"),
+                (tr!("Endpoint URL").to_owned(), &form.endpoint, "bot-channel-endpoint")]);
+        }
+        for (label, field, key) in fields {
             rows.push(anatomy::field_row(&theme, label, div().flex_1().min_w_0().child(self.notes_well(field, key, window, cx))).into_any_element());
+        }
+        if webhook {
+            rows.push(anatomy::footnote(&theme, format!(
+                "cursio assistant webhook listen · POST http://127.0.0.1:8080/ · X-Cursio-Secret\n{} · HTTPS / http://127.0.0.1 · Bearer ({})",
+                tr!("Reply"), tr!("Optional"))).into_any_element());
         }
         rows.push(div().px(px(design::MD)).py(px(design::SM)).child(anatomy::row_title(&theme, tr!("Who can ask")))
             .child(anatomy::sub(theme.text_dim).child(tr!("Both the sender and the group or DM must be listed."))).into_any_element());
@@ -753,5 +802,48 @@ impl Workspace {
                 this.show_tab_menu("bot-add-skill", None, window.mouse_position(), popup, window, cx);
             });
         }).detach();
+    }
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+mod webhook_tests {
+    use super::*;
+    use crate::testkit::assistants::personal;
+    use crate::workspace::{assistants_tests::{scene, with}, profile_tab::NoProgramsOnPath};
+
+    #[gpui_kit::test]
+    fn webhook_setup_starts_disabled_and_keeps_rejected_credentials_editable(cx: &mut gpui_kit::TestAppContext) {
+        let _no_programs = NoProgramsOnPath::new();
+        let (opened, store) = scene(cx, "webhook-form", &[(98972, "one")]);
+        let (_guard, handle, ws, _clock) = opened;
+        let id = store.create(personal("Elm")).unwrap();
+        with(cx, handle, &ws, |ws, window, cx| {
+            ws.open_assistant_sheet(Some(id.clone()), window, cx);
+            ws.assistants.sheet.as_mut().unwrap().tab = Tab::Access;
+            ws.edit_channel(None, window, cx);
+            let form = ws.assistants.sheet.as_mut().unwrap().channels.editor.as_mut().unwrap();
+            form.enabled = true;
+            form.variable.update(cx, |field, cx| field.preset("OLD_TOKEN", window, cx));
+            form.select_kind(ChannelKind::Webhook, window, cx);
+            assert!(!form.enabled && form.variable.read(cx).text().is_empty());
+            for (field, text) in [(&form.label, "Office"), (&form.variable, "INBOUND"),
+                (&form.endpoint, "https://example.test/reply"), (&form.bearer, "INBOUND")] {
+                field.update(cx, |field, cx| field.preset(text, window, cx));
+            }
+            ws.change_channel(ChannelAction::Save, window, cx);
+            assert!(channels::read(store.inspect().get(&id).unwrap()).unwrap().is_empty());
+            let form = ws.assistants.sheet.as_ref().unwrap().channels.editor.as_ref().unwrap();
+            form.bearer.update(cx, |field, cx| field.preset("OUTBOUND", window, cx));
+            ws.change_channel(ChannelAction::Save, window, cx);
+            let row = channels::read(store.inspect().get(&id).unwrap()).unwrap().remove(0);
+            assert!(!row.enabled);
+            assert_eq!(row.callback(), Some(("https://example.test/reply", Some("OUTBOUND"))));
+            ws.change_channel(ChannelAction::Enable(row.id.clone(), true), window, cx);
+            let saved = channels::read(store.inspect().get(&id).unwrap()).unwrap().remove(0);
+            assert!(saved.enabled && !can_poll(&saved));
+            ws.edit_channel(Some(saved.clone()), window, cx);
+            let form = ws.assistants.sheet.as_ref().unwrap().channels.editor.as_ref().unwrap();
+            assert_eq!(form.config(cx).unwrap(), saved);
+        });
     }
 }

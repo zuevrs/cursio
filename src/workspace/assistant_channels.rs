@@ -25,19 +25,25 @@ fn current(store: &Store, id: &AssistantId, channel: &ChannelConfig) -> Result<(
 /// Paths are relative to the channel's fixed API base. None means GET.
 trait Http {
     fn request(&mut self, path: &str, body: Option<Value>) -> Result<Value, Fault>;
+
+    fn prepare_reply<'a>(&'a mut self, path: &'a str, body: Value)
+        -> Result<impl FnOnce() -> Result<Value, Fault> + 'a, Fault>
+    {
+        Ok(move || self.request(path, Some(body)))
+    }
 }
 
 struct Https<'a>(&'a ChannelConfig);
 
-fn credential(channel: &ChannelConfig) -> Result<String, Fault> {
-    let name = channel.token_env_var.as_deref().ok_or_else(unavailable)?;
-    std::env::var(name).ok().filter(|s| !s.is_empty() && s.len() <= 512
-        && s.bytes().all(|b| b.is_ascii_graphic() && !matches!(b, b'"' | b'\\'))).ok_or_else(unavailable)
-}
-
-// No caller-supplied host, token or body may become an argument to curl.
-fn curl_input(channel: &ChannelConfig, token: &str, path: &str, body: Option<Value>) -> Result<String, Fault> {
-    let base = channel.kind.endpoint().or(channel.endpoint_url.as_deref()).ok_or_else(unavailable)?;
+// Build the complete request before claiming a reply. Never give curl a
+// credential in argv or let an inbound secret become callback data.
+fn curl_input(channel: &ChannelConfig, lookup: impl Fn(&str) -> Option<String>, path: &str, body: Option<Value>)
+    -> Result<String, Fault>
+{
+    channel.validate()?;
+    let credential = |name: &str| lookup(name).filter(|s| channels::valid_channel_token(s)).ok_or_else(unavailable);
+    let token = credential(channel.token_env_var.as_deref().ok_or_else(unavailable)?)?;
+    let base = channel.kind.endpoint().or_else(|| channel.callback().map(|(url, _)| url)).ok_or_else(unavailable)?;
     let mut input = match channel.kind {
         ChannelKind::Telegram => {
             let (bot, key) = token.split_once(':').ok_or_else(unavailable)?;
@@ -46,8 +52,22 @@ fn curl_input(channel: &ChannelConfig, token: &str, path: &str, body: Option<Val
             { return Err(unavailable()) }
             format!("url = \"{base}/bot{token}{path}\"\n")
         }
-        // The shared secret authenticates inbound calls only.
-        ChannelKind::Webhook => format!("url = \"{base}\"\n"),
+        ChannelKind::Webhook => {
+            let (_, variable) = channel.callback().ok_or_else(unavailable)?;
+            let payload = body.as_ref().and_then(Value::as_object).ok_or_else(unavailable)?;
+            if !path.is_empty() || payload.values().any(|value| value.as_str().is_none_or(|s| s.contains(&token))) {
+                return Err(unavailable());
+            }
+            let mut input = format!("url = \"{base}\"\n");
+            if let Some(name) = variable {
+                let bearer = credential(name)?;
+                if !bearer.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~+/=".contains(&b)) {
+                    return Err(unavailable());
+                }
+                input.push_str(&format!("header = \"Authorization: Bearer {bearer}\"\n"));
+            }
+            input
+        }
         kind => {
             let header = match kind {
                 ChannelKind::Discord => format!("header = \"Authorization: Bot {token}\"\n"),
@@ -61,18 +81,30 @@ fn curl_input(channel: &ChannelConfig, token: &str, path: &str, body: Option<Val
         let data = serde_json::to_string(&body.to_string()).map_err(|_| unavailable())?;
         input.push_str(&format!("data = {data}\n"));
     }
+    if channel.kind == ChannelKind::Webhook && input.contains(&token) { return Err(unavailable()) }
     Ok(input)
 }
 
 impl Http for Https<'_> {
+    fn request(&mut self, path: &str, body: Option<Value>) -> Result<Value, Fault> {
+        self.send(curl_input(self.0, |name| std::env::var(name).ok(), path, body)?)
+    }
+
+    fn prepare_reply<'a>(&'a mut self, path: &'a str, body: Value)
+        -> Result<impl FnOnce() -> Result<Value, Fault> + 'a, Fault>
+    {
+        let input = curl_input(self.0, |name| std::env::var(name).ok(), path, Some(body))?;
+        Ok(move || self.send(input))
+    }
+}
+
+impl Https<'_> {
     #[cfg(test)]
-    fn request(&mut self, _: &str, _: Option<Value>) -> Result<Value, Fault> { Err(unavailable()) }
+    fn send(&self, _: String) -> Result<Value, Fault> { Err(unavailable()) }
 
     #[cfg(not(test))]
-    fn request(&mut self, path: &str, body: Option<Value>) -> Result<Value, Fault> {
+    fn send(&self, input: String) -> Result<Value, Fault> {
         use std::{io::{Read, Write}, process::Stdio};
-        let token = if self.0.kind == ChannelKind::Webhook { String::new() } else { credential(self.0)? };
-        let input = curl_input(self.0, &token, path, body)?;
         #[cfg(target_os = "macos")]
         let mut command = crate::os_exec::download_https();
         #[cfg(not(target_os = "macos"))]
@@ -88,8 +120,10 @@ impl Http for Https<'_> {
             command.env("SystemRoot", std::env::var("SystemRoot").unwrap_or_default());
             command
         };
-        if self.0.kind == ChannelKind::Webhook && self.0.endpoint_url.as_deref().is_some_and(|s| s.starts_with("http://")) {
-            command.args(["--proto", "=http", "--noproxy", "*"]);
+        if let Some((url, bearer)) = self.0.callback() {
+            command.env_remove(channels::WEBHOOK_HEADER_ENV);
+            if let Some(name) = bearer { command.env_remove(name); }
+            if url.starts_with("http://") { command.args(["--proto", "=http", "--noproxy", "*"]); }
         }
         let mut child = command.env_remove(self.0.token_env_var.as_deref().ok_or_else(unavailable)?)
             .args(["--fail", "--max-time", "20", "--header", "Content-Type: application/json",
@@ -171,8 +205,9 @@ fn reply_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, id
     };
     let uncertain = || Fault::Text(tr_f!("Delivery to {}{on} unconfirmed: {why}", channel.label,
         on = "", why = tr!("Needs attention")));
+    let send = client.prepare_reply(&path, payload)?;
     let claim = inbox.claim_reply(&item, text)?;
-    let response = client.request(&path, Some(payload)).map_err(|_| uncertain())?;
+    let response = send().map_err(|_| uncertain())?;
     // Only an explicit refusal can release a claim. A transport error, an
     // unexpected response or a lost local receipt leaves it in place.
     let refused = match channel.kind {
@@ -426,50 +461,6 @@ fn poll_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, cur
     Ok(())
 }
 
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WebhookMessage {
-    external_id: String,
-    sender: String,
-    chat_id: String,
-    text: String,
-}
-
-fn authenticated(expected: &str, supplied: &str) -> bool {
-    use sha2::{Digest, Sha256};
-    if expected.is_empty() || supplied.len() > 512 { return false }
-    let a = Sha256::digest(expected.as_bytes());
-    let b = Sha256::digest(supplied.as_bytes());
-    let mut diff = 0u8;
-    for (&left, &right) in a.iter().zip(b.iter()) {
-        diff |= std::hint::black_box(left ^ right);
-    }
-    diff == 0
-}
-
-fn webhook(channel: &ChannelConfig, inbox: &Inbox, header: &str, body: &[u8],
-    secret: impl FnOnce(&ChannelConfig) -> Result<String, Fault>) -> Result<Option<String>, Fault>
-{
-    channel.validate()?;
-    if channel.kind != ChannelKind::Webhook || !channel.enabled || body.len() > 2 * BODY_LIMIT { return Err(unavailable()) }
-    let secret = secret(channel)?;
-    if !authenticated(&secret, header) { return Err(unavailable()) }
-    let mut message: WebhookMessage = serde_json::from_slice(body).map_err(|_| unavailable())?;
-    if message.text.len() > BODY_LIMIT || message.text.trim().is_empty()
-        || [&message.external_id, &message.sender, &message.chat_id].iter().any(|id| id.contains(&secret)) {
-        return Err(unavailable());
-    }
-    message.text = message.text.replace(&secret, crate::report::GONE);
-    // enqueue applies the same default-deny policy, scrubbing and replay check.
-    inbox.enqueue(channel, &message.external_id, &message.sender, &message.chat_id, &message.text)
-}
-
-pub(in crate::workspace) fn verify_and_enqueue_webhook(channel: &ChannelConfig, inbox: &Inbox,
-    secret_header: &str, body_bytes: &[u8]) -> Result<Option<String>, Fault>
-{
-    webhook(channel, inbox, secret_header, body_bytes, credential)
-}
-
 // A second window must not send the same pending reply while the first
 // request is in flight. The inbox has its own, much shorter write lock.
 fn channel_turn(store: &Store, id: &AssistantId, channel: &ChannelConfig)
@@ -567,10 +558,6 @@ pub(in crate::workspace) fn send_channel_reply(store: &Store, id: &AssistantId, 
     message: &str, text: &str, approved: bool) -> Result<(), Fault>
 {
     let (_turn, _) = channel_turn(store, id, channel)?;
-    if channel.kind != ChannelKind::Webhook {
-        // Missing or malformed credentials fail locally, before taking a claim.
-        curl_input(channel, &credential(channel)?, "", None)?;
-    }
     reply_once(&mut Https(channel), channel, &Inbox::here(id), message, text, approved)
 }
 
@@ -640,7 +627,7 @@ impl Workspace {
 #[cfg(test)]
 mod telegram_tests {
     use super::*;
-    use crate::assistants::channels::WhoCanAsk;
+    use crate::assistants::channels::{ChannelEndpoint, WhoCanAsk};
 
     struct Fake(Vec<Value>, Vec<Value>);
     impl Http for Fake {
@@ -796,7 +783,7 @@ mod telegram_tests {
         assert_ne!(changed.id, old.id);
         let hook = configured(ChannelKind::Webhook);
         let mut other_hook = hook.clone();
-        other_hook.endpoint_url = Some("https://example.test/other".into());
+        other_hook.endpoint_url = Some(ChannelEndpoint::Callback { callback_url: "https://example.test/other".into(), bearer_env_var: None });
         other_hook.rotate_if_changed(&hook).unwrap();
         assert_ne!(other_hook.id, hook.id);
     }
@@ -860,7 +847,11 @@ mod telegram_tests {
         let mut config = channel();
         config.kind = kind;
         config.who_can_ask.allow_chats = vec!["80".into()];
-        if kind == ChannelKind::Webhook { config.endpoint_url = Some("https://example.test/receive".into()); }
+        if kind == ChannelKind::Webhook {
+            config.endpoint_url = Some(ChannelEndpoint::Callback {
+                callback_url: "https://example.test/receive".into(), bearer_env_var: None,
+            });
+        }
         config
     }
 
@@ -949,24 +940,50 @@ mod telegram_tests {
     }
 
     #[test]
-    fn webhook_verifies_the_whole_header_before_parsing_and_never_accepts_local_state() {
-        let config = configured(ChannelKind::Webhook);
+    fn webhook_replies_use_only_the_reviewed_destination_and_separate_bearer() {
+        struct Wire<'a>(&'a ChannelConfig, Vec<String>);
+        impl Http for Wire<'_> {
+            fn request(&mut self, _: &str, _: Option<Value>) -> Result<Value, Fault> { panic!("unprepared reply") }
+            fn prepare_reply<'a>(&'a mut self, path: &'a str, body: Value)
+                -> Result<impl FnOnce() -> Result<Value, Fault> + 'a, Fault>
+            {
+                let input = curl_input(self.0, |name| match name {
+                    "BOT_TOKEN" => Some("fake-shared".into()),
+                    "OUTBOUND" => Some("reply-only".into()),
+                    _ => None,
+                }, path, Some(body))?;
+                Ok(move || { self.1.push(input); Ok(Value::Null) })
+            }
+        }
+        let mut config = configured(ChannelKind::Webhook);
         let inbox = inbox();
+        let id = inbox.enqueue(&config, "e1", "7", "80", "question").unwrap().unwrap();
         let mut fake = Fake(vec![], vec![]);
         assert!(check(&mut fake, &config, &inbox, &mut Cursors::new()).is_err());
-        let body = br#"{"external_id":"a","sender":"7","chat_id":"80","text":"fake-shared token=canary"}"#;
-        let send = |header: &str, body: &[u8]| webhook(&config, &inbox, header, body, |_| Ok("fake-shared".into()));
-        for header in ["", "fake-share", "fake-shared ", "Fake-shared", "fake-shareD"] {
-            assert!(send(header, body).is_err());
+        config.endpoint_url = None;
+        assert!(!super::super::can_reply(&config));
+        assert!(reply_once(&mut fake, &config, &inbox, &id, "answer", true).is_err());
+        let url = "https://example.test/reply";
+        config.endpoint_url = Some(ChannelEndpoint::Url(url.into()));
+        assert!(!super::super::can_reply(&config));
+        for bearer in [None, Some("OUTBOUND".to_owned())] {
+            config.endpoint_url = Some(ChannelEndpoint::Callback { callback_url: url.into(), bearer_env_var: bearer.clone() });
+            let id = inbox.enqueue(&config, if bearer.is_some() { "e2" } else { "e3" }, "7", "80", "hi").unwrap().unwrap();
+            let mut wire = Wire(&config, vec![]);
+            assert!(reply_once(&mut wire, &config, &inbox, &id, "echo fake-shared", true).is_err());
+            assert!(wire.1.is_empty());
+            reply_once(&mut wire, &config, &inbox, &id, "answer", true).unwrap();
+            let input = &wire.1[0];
+            assert!(input.starts_with("url = \"https://example.test/reply\"\n"));
+            assert!(!input.contains("fake-shared") && input.contains("answer"));
+            assert_eq!(input.contains("Authorization: Bearer reply-only"), bearer.is_some());
+            assert_eq!(input.contains("header ="), bearer.is_some());
+            assert_eq!(inbox.read().unwrap().iter().find(|row| row.id == id).unwrap().status, Status::Replied);
         }
-        assert!(send("fake-shared", &vec![b' '; 2 * BODY_LIMIT + 1]).is_err());
-        assert!(send("fake-shared", br#"{"external_id":"a","sender":"7","chat_id":"80","text":"hi","status":"Replied"}"#).is_err());
-        assert!(send("fake-shared", br#"{"external_id":"a","sender":"8","chat_id":"80","text":"hi"}"#).unwrap().is_none());
-        assert_eq!(inbox.pending_count().unwrap(), 0);
-        assert!(send("fake-shared", body).unwrap().is_some());
-        assert!(send("fake-shared", body).unwrap().is_none());
-        let item = inbox.read().unwrap().remove(0);
-        assert!(!item.text.contains("canary") && !item.text.contains("fake-shared"));
+        for token in [None, Some("fake-shared"), Some("has\nnewline")] {
+            assert!(curl_input(&config, |name| if name == "BOT_TOKEN" { Some("fake-shared".into()) }
+                else { token.map(str::to_owned) }, "", Some(json!({"text":"test"}))).is_err());
+        }
     }
 
     #[test]
@@ -1009,7 +1026,7 @@ mod telegram_tests {
     fn curl_config_keeps_tokens_in_one_header_and_escapes_payloads() {
         for (kind, scheme) in [(ChannelKind::Slack, "Bearer "), (ChannelKind::Discord, "Bot "),
             (ChannelKind::GitHub, "Bearer "), (ChannelKind::Linear, "")] {
-            let input = curl_input(&configured(kind), "fake-value", "", Some(json!({"text":"test\"\nurl = fake"}))).unwrap();
+            let input = curl_input(&configured(kind), |_| Some("fake-value".into()), "", Some(json!({"text":"test\"\nurl = fake"}))).unwrap();
             assert_eq!(input.lines().count(), 3);
             assert_eq!(input.lines().next().unwrap(), format!("header = \"Authorization: {scheme}fake-value\""));
             assert_eq!(input.matches("fake-value").count(), 1);

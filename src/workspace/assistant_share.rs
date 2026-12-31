@@ -751,7 +751,7 @@ pub(super) fn can_poll(channel: &ChannelConfig) -> bool {
 
 /// Webhooks have a reviewed callback URL but no polling API.
 pub(super) fn can_reply(channel: &ChannelConfig) -> bool {
-    channel.enabled && (channel.kind != ChannelKind::Webhook || channel.endpoint_url.is_some())
+    channel.enabled && (channel.kind != ChannelKind::Webhook || channel.callback().is_some())
         && channel.validate().is_ok()
 }
 

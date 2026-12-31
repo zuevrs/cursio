@@ -9,6 +9,7 @@ use crate::open_door::{self, Asked, Door, Said};
 use std::io::Read;
 
 pub mod extra;
+mod webhook;
 
 /// What `--help` says.
 const HELP: &str = "cursio assistant hand --title <text> [--statement <text>|-] [--access read|edit] [--folder <dir>] [--file <path>]... [--passage <source>=<text>]... [--press <key>] [--assistant <id> --binding <id>] [--json]
@@ -22,6 +23,13 @@ cursio assistant status <task> [--assistant <id> --binding <id>] [--json]
 cursio assistant active|queued|memory --assistant <id> --binding <id> [--json]
     Inspect local tasks, queued message counts or memory review and journal counts for this Project.
     Memory uses the default review interval. Message text, paths and account names stay private.
+cursio assistant webhook receive --assistant <id> --channel <id> [--header <value>]
+    Read one JSON object from stdin (64 KiB maximum). Supply the shared secret with --header
+    or CURSIO_WEBHOOK_HEADER. Prefer the environment to keep it out of command history.
+cursio assistant webhook listen --assistant <id> --channel <id> --port <port>
+    Accept HTTP/1.1 POST / on 127.0.0.1 only, with Content-Length and X-Cursio-Secret.
+    Both commands require an enabled Webhook and JSON strings external_id, sender, chat_id and text.
+    Use a unique external_id per message. Repeated deliveries are acknowledged once stored.
 ";
 
 /// `cursio assistant ...`.
@@ -34,6 +42,7 @@ pub fn command(rest: &[String]) -> i32 {
         Some((verb, words)) => (verb.as_str(), words),
         None => ("--help", rest),
     };
+    if verb == "webhook" { return webhook::command(words) }
     let (words, target) = match targeted(words) {
         Ok(parsed) => parsed,
         Err(why) => {
@@ -51,7 +60,7 @@ pub fn command(rest: &[String]) -> i32 {
             0
         }
         other => {
-            eprintln!("cursio assistant: {other}? (hand, status, active, queued, memory, follow, stop, workspace, remember, offer_create, roster or ask_peer)");
+            eprintln!("cursio assistant: {other}? (hand, status, active, queued, memory, webhook, follow, stop, workspace, remember, offer_create, roster or ask_peer)");
             2
         }
     }
