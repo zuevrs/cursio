@@ -196,7 +196,7 @@ impl Workspace {
         // A panel is a card as a pane is (`one_surface.rs`): a line on all four sides and a round corner at all four corners, in either style and on a ground. In the Glass the line is the
         // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
         let outlined = self.card_has_outline();
-        let floating = self.files.fills && id == "files";
+        let floating = (self.files.fills || self.files.fill_glide.is_some()) && id == "files";
         div()
             .id(id)
             .when(floating, |card| card.occlude())
@@ -210,13 +210,19 @@ impl Workspace {
             .overflow_hidden()
             .flex()
             .flex_col()
-            // A panel is filled as a pane is and casts what a pane's card casts (`controls::card_lift`: Classic's soft shadow, none for the Glass of a Mac).
-            .shaped(Form::Control)
-            .bg(design::fill(&theme, Tone::Panel))
-            .shadow(controls::card_lift(&theme))
-            // The line round a panel is the design's one rim (`design::edge`: 7 per cent of the text mixed into the panel's own fill, one point inside the box) as the line round a pane is, where
-            // a card has one at all (`card_has_outline`). The Glass of a Mac had it and Classic had none (design65, his A949j: one rim, one look for the panes and both panels).
-            .when(outlined, |card| card.edge(&theme, Tone::Panel))
+            .when(floating, |card| {
+                // Floating over panes uses the solid sheet surface and far shadow so glass windows never bleed underlying panes through.
+                card.shaped(Form::Panel).sheet_tone(&theme).edge(&theme, Tone::Floating)
+            })
+            .when(!floating, |card| {
+                // A panel is filled as a pane is and casts what a pane's card casts (`controls::card_lift`: Classic's soft shadow, none for the Glass of a Mac).
+                card.shaped(Form::Control)
+                    .bg(design::fill(&theme, Tone::Panel))
+                    .shadow(controls::card_lift(&theme))
+                    // The line round a panel is the design's one rim (`design::edge`: 7 per cent of the text mixed into the panel's own fill, one point inside the box) as the line round a pane is, where
+                    // a card has one at all (`card_has_outline`). The Glass of a Mac had it and Classic had none (design65, his A949j: one rim, one look for the panes and both panels).
+                    .when(outlined, |card| card.edge(&theme, Tone::Panel))
+            })
     }
 
     /// The icon in the head that opens the search of the files: the field is the row under the head (`search_well`), and every key that opened the search before opens it now

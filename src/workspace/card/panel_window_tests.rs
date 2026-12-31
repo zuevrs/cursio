@@ -363,6 +363,34 @@ fn both_panels_have_the_one_rim_of_the_design_where_a_card_has_a_line(cx: &mut T
     }
 }
 
+/// Floating Files sits over panes rather than desktop glass, so it must stay opaque on every look instead of letting panes bleed through.
+#[gpui_kit::test]
+fn floating_files_sheet_uses_opaque_sheet_surface_on_glass_and_classic(cx: &mut TestAppContext) {
+    use gpui_kit::{Fill, Styled as _};
+    let project = Project::make("float-opaque");
+    for (name, style) in LOOKS {
+        if !readable(style) {
+            continue;
+        }
+        for light in [false, true] {
+            let (_guard, handle, view) = files_window(cx, style, light, 280.0, &project);
+            let dock = dock_of(cx, &view);
+            let (bg, shadows, theme) = view.update(cx, |ws, _| {
+                ws.files.fills = true;
+                let mut card = ws.dock_card("files", dock);
+                (card.style().background.clone(), card.style().box_shadow.clone().unwrap_or_default(), ws.theme)
+            });
+            let solid = crate::design::fill(&theme, crate::design::Tone::Floating);
+            let look = format!("{name} {}", if light { "light" } else { "dark" });
+            assert!((solid.a - 1.0).abs() < f32::EPSILON, "{look}: floating tone is solid");
+            assert_eq!(bg, Some(Fill::from(solid)), "{look}: floating Files uses the opaque floating surface");
+            let ring = crate::design::edge_ring(crate::design::edge(&theme, crate::design::Tone::Floating));
+            assert!(shadows.contains(&ring), "{look}: floating Files keeps the floating rim");
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
+}
+
 /// A folder with nothing in it says `Nothing here yet` in one faint line under the root row, with the one quiet action `New file`; the rest of the panel is blank (no picture, no box, no
 /// second sentence). The action makes a file: it opens the line a name is typed in.
 #[gpui_kit::test]
