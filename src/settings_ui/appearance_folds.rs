@@ -265,7 +265,7 @@ mod tests {
     fn a_setting_opens_the_fold_that_its_row_stands_in_and_no_other() {
         assert!(folds_set(&Config::default()).is_empty(), "nothing is set");
         assert_eq!(one(|c| c.agent_icons = crate::config::AgentIcons::Colour), [ICONS_ID]);
-        assert_eq!(one(|c| c.bot_icons = crate::config::AgentIcons::Colour), [ICONS_ID]);
+        assert_eq!(one(|c| c.bot_icons = crate::config::AgentIcons::Plain), [ICONS_ID]);
         assert_eq!(one(|c| c.tabs_fill = !c.tabs_fill), [TABS_ID]);
         assert_eq!(one(|c| c.sidebar_text_size = Some(15)), [SIDEBAR_ID]);
         assert_eq!(one(|c| c.pane_head = crate::config::PaneHeadShows::Hidden), [WINDOW_ID]);
