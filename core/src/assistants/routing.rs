@@ -81,6 +81,10 @@ pub fn decide(raw: &str, candidates: &[Candidate<'_>]) -> RouteDecision {
         } else if best.as_ref() != Some(&rank) { continue }
         winners.insert(candidate.owner.clone());
     }
+    decision(winners)
+}
+
+fn decision(mut winners: BTreeSet<AssistantId>) -> RouteDecision {
     match winners.len() {
         0 => RouteDecision::None,
         1 => RouteDecision::Matched(winners.pop_first().unwrap()),
@@ -109,15 +113,78 @@ fn permits(one: &Assistant, project: &ProjectId, path: &str, paused: bool) -> bo
 }
 
 pub fn for_project<'a>(project: &ProjectId, path: &str, people: impl Iterator<Item = &'a Assistant>) -> RouteDecision {
-    let Some(path) = relative(path).filter(|p| !p.contains(['*', '?'])) else { return RouteDecision::None };
-    let eligible = people.filter(|one| permits(one, project, &path, crate::assistant_availability::paused(one.id.as_str())));
-    ranked(eligible, &path)
+    route_paths(people, project, &[path])
 }
 
-fn ranked<'a>(eligible: impl Iterator<Item = &'a Assistant>, path: &str) -> RouteDecision {
-    let rows = eligible.filter_map(|one| Some((&one.id, one.bot_settings().ok()?.route_paths))).collect::<Vec<_>>();
+/// Rank each distinct file separately. A tie on one file can be resolved by
+/// another, but split ownership needs a choice even if one folder has more files.
+pub fn route_paths<'a>(assistants: impl IntoIterator<Item = &'a Assistant>, project: &ProjectId, paths: &[&str]) -> RouteDecision {
+    let active = assistants.into_iter().filter(|one| !crate::assistant_availability::paused(one.id.as_str()));
+    ranked_paths(active, project, paths)
+}
+
+fn ranked_paths<'a>(assistants: impl Iterator<Item = &'a Assistant>, project: &ProjectId, paths: &[&str]) -> RouteDecision {
+    let Some(paths) = paths.iter().map(|raw| relative(raw).filter(|p| !p.contains(['*', '?'])))
+        .collect::<Option<BTreeSet<_>>>() else { return RouteDecision::None };
+    if paths.is_empty() { return RouteDecision::None }
+    let rows = assistants.filter(|one| paths.iter().all(|path| permits(one, project, path, false)))
+        .filter_map(|one| Some((&one.id, one.bot_settings().ok()?.route_paths))).collect::<Vec<_>>();
     let candidates = rows.iter().map(|(owner, paths)| Candidate { owner, paths: Some(paths) }).collect::<Vec<_>>();
-    decide(path, &candidates)
+    let mut any = BTreeSet::new();
+    let mut common = BTreeSet::new();
+    for path in paths {
+        let winners = match decide(&path, &candidates) {
+            RouteDecision::None => return RouteDecision::None,
+            RouteDecision::Matched(id) => vec![id],
+            RouteDecision::Ambiguous(ids) => ids,
+        };
+        if any.is_empty() { common.extend(winners.iter().cloned()); }
+        else { common.retain(|id| winners.contains(id)); }
+        any.extend(winners);
+    }
+    decision(if common.is_empty() { any } else { common })
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeerFailure { Missing, Paused, Project, Ambiguous, InvalidPath, NoOwner, SelfRequest }
+
+fn named(one: &Assistant, raw: &str) -> bool {
+    match AssistantId::parse(raw) {
+        Some(id) => one.id == id,
+        None => super::names::key(&one.name) == super::names::typed_key(raw),
+    }
+}
+
+/// Diagnose a directed request only after authorizing the sender. Never
+/// disclose names, folders or bindings belonging to a different Project.
+pub fn directed<'a>(people: &'a [Assistant], sender: &AssistantId, project: &ProjectId, root: &Path,
+    name: Option<&str>, path: Option<&str>) -> Result<&'a Assistant, PeerFailure>
+{
+    use PeerFailure::*;
+    let here = |one: &Assistant| one.host.is_empty() && one.allowed.iter().any(|a| &a.project == project)
+        && one.check_use("", root).is_ok_and(|at| &at.project == project);
+    if let (Some(raw), None) = (name, path) {
+        let matches = people.iter().filter(|one| one.is_active() && named(one, raw));
+        let mut found = matches.clone().filter(|one| here(one));
+        let Some(one) = found.next() else {
+            return Err(if matches.count() == 0 { Missing } else { Project })
+        };
+        if found.next().is_some() { return Err(Ambiguous) }
+        if &one.id == sender { return Err(SelfRequest) }
+        if crate::assistant_availability::paused(one.id.as_str()) { return Err(Paused) }
+        return Ok(one)
+    }
+    let (None, Some(path)) = (name, path) else { return Err(InvalidPath) };
+    if relative(path).is_none_or(|p| p.contains(['*', '?'])) { return Err(InvalidPath) }
+    let (paused, active): (Vec<_>, Vec<_>) = people.iter().filter(|one| &one.id != sender && one.is_active() && here(one))
+        .partition(|one| crate::assistant_availability::paused(one.id.as_str()));
+    match ranked_paths(active.iter().copied(), project, &[path]) {
+        RouteDecision::Matched(id) => active.into_iter().find(|one| one.id == id).ok_or(Missing),
+        RouteDecision::Ambiguous(_) => Err(Ambiguous),
+        // Paused owners can explain an unavailable route, never receive it.
+        RouteDecision::None if ranked_paths(paused.into_iter(), project, &[path]) != RouteDecision::None => Err(Paused),
+        RouteDecision::None => Err(NoOwner),
+    }
 }
 
 pub fn save_paths(store: &super::store::Store, opened: &Assistant, paths: Vec<String>) -> Result<(), super::Fault> {
@@ -133,11 +200,7 @@ pub fn peer<'a>(eligible: &[&'a super::record::Assistant], name: Option<&str>, p
     -> Option<&'a super::record::Assistant>
 {
     if let (Some(raw), None) = (name, path) {
-        if let Some(id) = AssistantId::parse(raw) {
-            return eligible.iter().copied().find(|one| one.id == id)
-        }
-        let key = super::names::typed_key(raw);
-        let mut found = eligible.iter().copied().filter(|one| super::names::key(&one.name) == key);
+        let mut found = eligible.iter().copied().filter(|one| named(one, raw));
         let one = found.next()?;
         return found.next().is_none().then_some(one)
     }
@@ -217,8 +280,8 @@ mod tests {
         save_paths(&store, one, vec!["core/src/".into(), "docs/*.md".into()]).unwrap();
         let snap = store.inspect();
         let mut one = snap.get(&id).unwrap().clone();
-        assert_eq!(ranked([&one].into_iter(), "core/src/test.rs"), RouteDecision::Matched(id.clone()));
-        assert_eq!(ranked([&one].into_iter(), "core/srcx/test.rs"), RouteDecision::None);
+        assert_eq!(route_paths([&one], &place.project, &["core/src/test.rs"]), RouteDecision::Matched(id.clone()));
+        assert_eq!(route_paths([&one], &place.project, &["core/srcx/test.rs"]), RouteDecision::None);
         assert!(save_paths(&store, &one, vec!["../other".into()]).is_err());
         assert_eq!(store.inspect().get(&id), Some(&one));
         assert!(fit("docs", "docs/nested/page.md").is_some());
@@ -232,5 +295,50 @@ mod tests {
         }
         one.archived = Some(2);
         assert!(!permits(&one, &place.project, "core/src/file", false));
+    }
+
+    #[test]
+    fn multi_path_routing_requires_a_common_winner_and_live_access() {
+        use crate::assistants::fixtures::{personal, place, store_at};
+        let file = place("route-many");
+        let store = store_at(&file);
+        let root = file.parent().unwrap().join("project");
+        std::fs::create_dir(&root).unwrap();
+        let add = |name, pattern: &str| {
+            let id = store.create(personal(name)).unwrap();
+            let project = store.allow_folder(&id, 1, &root).unwrap().project;
+            save_paths(&store, store.inspect().get(&id).unwrap(), vec![pattern.into(), "shared/**".into()]).unwrap();
+            (id, project)
+        };
+        let (a, project) = add("Frontend", "web/**");
+        let (b, _) = add("Backend", "api/**");
+        let snap = store.inspect();
+        let choose = |paths: &[&str]| route_paths(snap.active(), &project, paths);
+        let mut both = vec![a.clone(), b.clone()];
+        both.sort();
+        assert_eq!(choose(&["shared/a", "web/a"]), RouteDecision::Matched(a.clone()));
+        assert_eq!(choose(&["api/a", "web/a", "./web/a"]), RouteDecision::Ambiguous(both.clone()));
+        assert_eq!(choose(&["shared/a", "shared/b"]), RouteDecision::Ambiguous(both));
+        for paths in [&[][..], &["web/a", "../api/a"], &["web/a", "other"]] {
+            assert_eq!(choose(paths), RouteDecision::None);
+        }
+        let other = ProjectId::of("", &root.join("other"));
+        assert_eq!(route_paths(snap.active(), &other, &["api/a"]), RouteDecision::None);
+        let target = |name, path| directed(snap.all(), &a, &project, &root, name, path).map(|one| one.id.clone());
+        assert_eq!(target(Some("Backend"), None), Ok(b.clone()));
+        assert_eq!(target(Some("Frontend"), None), Err(PeerFailure::SelfRequest));
+        assert_eq!(target(Some("missing"), None), Err(PeerFailure::Missing));
+        assert_eq!(target(None, Some("../api/a")), Err(PeerFailure::InvalidPath));
+        assert_eq!(directed(snap.all(), &a, &other, &root, Some("Backend"), None).err(), Some(PeerFailure::Project));
+        let sender = AssistantId::fresh(|_| false).unwrap();
+        assert_eq!(directed(snap.all(), &sender, &project, &root, None, Some("shared/a")).err(), Some(PeerFailure::Ambiguous));
+        crate::assistant_availability::save(&crate::assistant_availability::folder(), b.as_str(), true).unwrap();
+        assert_eq!(target(Some("Backend"), None), Err(PeerFailure::Paused));
+        assert_eq!(target(None, Some("api/a")), Err(PeerFailure::Paused));
+        assert_eq!(choose(&["shared/a"]), RouteDecision::Matched(a));
+        crate::assistant_availability::save(&crate::assistant_availability::folder(), b.as_str(), false).unwrap();
+        let mut archived = snap.get(&b).unwrap().clone();
+        archived.archived = Some(2);
+        assert_eq!(route_paths([&archived], &project, &["api/a"]), RouteDecision::None);
     }
 }

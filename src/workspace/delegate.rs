@@ -615,6 +615,9 @@ struct Conversation {
 struct RequestGroup {
     turn: String,
     budget: Budget,
+    sender: Option<(AssistantId, Caller)>,
+    // A brief is only for the current window. Never retain it with receipts.
+    scope: String,
 }
 
 struct ToolWatch {
@@ -666,7 +669,7 @@ pub(super) struct Delegate {
     pub(super) stores: Stores,
     run: String,
     extras: HashMap<String, Extra>,
-    peer_requests: Vec<(Caller, OperationId, String)>,
+    opening_peer: bool,
     seen: RefCell<Seen>,
     pub(super) task_revision: std::cell::Cell<u64>,
     /// A yes that was given by a person just now and could become a rule, by the Thread of the assistant.
@@ -717,7 +720,7 @@ impl Delegate {
             stores: Stores::here(people),
             run: crate::assistant_tasks::id::run_token(),
             extras: HashMap::new(),
-            peer_requests: Vec::new(),
+            opening_peer: false,
             seen: RefCell::default(),
             task_revision: std::cell::Cell::new(0),
             keeps: Vec::new(),
@@ -1071,35 +1074,27 @@ impl Workspace {
         let grants = self.delegate.stores.grants.read();
         let tasks = self.delegate.stores.tasks.read();
         let mut made: HashMap<PaneId, Delegation> = HashMap::new();
-        for (sender, id, scope) in self.delegate.peer_requests.iter().rev() {
-            let Some(parent) = self.delegate_parent_from(sender, &people, cx) else { continue };
-            let Some(mut task) = tasks.get(id) else { continue };
-            for _ in 0..32 {
-                let Some(next) = task.replaced_by.as_ref().and_then(|id| tasks.get(id)) else { break };
-                if next.caller != task.caller || next.owner != task.owner || next.project != task.project { break }
-                task = next;
-            }
+        for task in tasks.all().iter().rev().filter(|task| task.replaced_by.is_none()
+            && self.delegate.requests.get(&task.id).is_some_and(|group| group.sender.is_some())).take(64)
+        {
+            let group = &self.delegate.requests[&task.id];
+            let Some((source, sender)) = &group.sender else { continue };
+            let Some(parent) = self.caller_pane(&people, source, &task.project, sender, cx) else { continue };
             let Some(peer) = people.get(&task.owner).filter(|one| one.is_active()) else { continue };
-            if task.replaced_by.is_some() || !super::assistant_space::source_is_current(&people, &task.owner, &task.project, &task.caller)
-                || !self.tie_of_pane(parent, &people, cx).is_some_and(|tie| tie.project == task.project) { continue }
+            if !task.host.is_empty() || !task.account.is_empty()
+                || !people.sole_holder_of(&task.caller.thread).is_some_and(|(owner, binding)|
+                    crate::assistant_tasks::recover::supervised_by(task, &owner.id, binding)
+                    && people.binding_for_use(&owner.id, &binding.id, &binding.who, &task.project).is_ok())
+                || !peer.check_use("", std::path::Path::new(&task.folder)).is_ok_and(|at| at.project == task.project) { continue }
             let roster = made.entry(parent).or_default();
             let worker = self.live_peer(&tasks, task, cx);
             let health = self.worker_health(task, worker, cx);
-            let shown = match health {
-                WorkerHealth::NotStarted | WorkerHealth::Disconnected | WorkerHealth::Stopped =>
-                    format!("{} · {scope}", health_words(&health)),
-                _ => scope.clone(),
-            };
+            let state = recap::peer_delivery(task.phase, task.outcome, &task.delivery, &peer.name)
+                .unwrap_or_else(|| health_words(&health));
+            let shown = if group.scope.is_empty() { state } else { format!("{state} · {}", group.scope) };
             roster.add_peer(task, &peer.name, &shown);
             if health != WorkerHealth::Working {
                 roster.set_peer_step(task.id.as_str(), &health_words(&health));
-            } else if task.phase == Phase::Running && let Some(pane) = worker
-                && let Some(log) = self.panes.get(&pane).and_then(|pane| pane.terminal.read(cx).chat())
-                && let Some(working) = &log.working
-                && let Some(step) = log.progress().and_then(|plan| plan.doing)
-                    .or_else(|| log.doing().act_words()).or_else(|| working.doing.clone())
-            {
-                roster.set_peer_step(task.id.as_str(), &step);
             }
         }
         // A grouped delivery keeps its individually addressable worker rows.
@@ -1400,6 +1395,9 @@ impl Workspace {
             Some(at) => format!("{}:{source}:{}:{at}", self.delegate.run, log.map_or(0, |log| log.replays)),
             None => format!("press:{base}"),
         };
+        // The fallback press can contain user text. Only keep an opaque turn key.
+        let turn = crate::sha256::hex(turn.as_bytes());
+        let sender = if source == pane { None } else { Some(self.delegate_caller(source, cx)?) };
         let people = self.delegate.stores.people.inspect();
         let parallel = people.get(&owner).and_then(|one| one.other.get("max_parallel_tasks"))
             .map_or(8, |n| n.as_u64().unwrap_or_default() as usize);
@@ -1450,9 +1448,11 @@ impl Workspace {
             let waiting = OperationId::try_from(op.clone()).ok().and_then(|id| self.delegate.stores.tasks.read().get(&id).map(|task| matches!(task.phase, Phase::Proposed | Phase::Waiting))).unwrap_or(true);
             return Ok(if waiting { Proposed::Asked { op } } else { Proposed::Begun { op } });
         }
-        self.remember_request(pane, &op, cx);
         if let Some(id) = OperationId::parse(&op) {
-            self.delegate.requests.insert(id, RequestGroup { turn, budget });
+            let scope = if sender.is_some() {
+                crate::graphemes::head(&crate::report::redact(&extra.statement), 240).to_owned()
+            } else { String::new() };
+            self.remember_request(id, RequestGroup { turn, budget, sender, scope }, cx);
         }
         self.delegate_watch(window, cx);
         self.delegate.extras.insert(op.clone(), extra);
@@ -1675,7 +1675,7 @@ impl Workspace {
                 if made.fresh && let (Some(prior), Some(next)) = (OperationId::parse(old), OperationId::parse(&made.operation)) {
                     if self.delegate.stores.tasks.change(|book, _| book.link_preview(&prior, &next)).is_ok()
                         && let Some(group) = self.delegate.requests.remove(&prior)
-                    { self.delegate.requests.insert(next, group); }
+                    { self.remember_request(next, group, cx); }
                 }
                 self.delegate_settle(&mut extra, &made.operation);
                 self.delegate.extras.remove(old);
@@ -2659,6 +2659,7 @@ impl Workspace {
             return;
         }
         let tasks = self.delegate.stores.tasks.read();
+        if !self.delegate.restored { self.restore_requests(&tasks, cx); }
         let mut watch = tasks.all().iter().any(|task| task.phase == Phase::Waiting);
         if !known {
             let child = tasks.child_of_thread("", provider, &session).is_some();
@@ -2880,7 +2881,12 @@ impl Workspace {
                 terminal.update(cx, |terminal, cx| terminal.chat_put(row, cx));
             }
         }
+        let tasks = self.notice_tasks();
         for job in held {
+            if let Some(task) = tasks.get(&job.task).filter(|task| task.caller == job.to
+                && task.id.report_key(task.round) == job.key && matches!(task.delivery, Delivery::Delivered { .. })) {
+                self.queue_recap(task, &tasks, true);
+            }
             let (state, said) = row_words(job.kind, &job.text, job.cut);
             if standing.contains(&job.key) {
                 let _ = self.delegate_tell_here(&job, cx);
@@ -3128,38 +3134,120 @@ impl Starter for DirectStop {
     }
 }
 
+fn peer_failure(why: crate::assistants::routing::PeerFailure) -> String {
+    use crate::assistants::routing::PeerFailure::*;
+    let choose = tr!("Choose an assistant from the list");
+    match why {
+        Missing => format!("{} · {choose}", tr!("There is no such assistant: it may have been let go of")),
+        Paused => format!("{} · {}", tr!("This assistant is paused"), tr!("Resume bot")),
+        Project => format!("{} · {choose}", tr!("The assistant is not allowed in that Project")),
+        Ambiguous => tr!("Several assistants match. Mention one to choose.").to_owned(),
+        InvalidPath => tr!("Use paths relative to the Project.").to_owned(),
+        NoOwner => format!("{} · {choose}", tr!("No matches")),
+        SelfRequest => format!("{} · {choose}", tr!("This Thread")),
+    }
+}
+
 impl Workspace {
+    /// Opening a peer is a separate user action. Never carry the brief into
+    /// the new Thread or retry a proposal under a newly created binding.
+    fn offer_peer_thread(&mut self, pane: PaneId, live: &crate::assistant_hand::Scope,
+        peer: &crate::assistants::record::Assistant, window: &mut Window, cx: &mut Context<Self>) -> String
+    {
+        use gpui_kit::{PromptButton, PromptLevel};
+        let title = tr_f!("Open {name}", name = crate::report::redact(&peer.name));
+        let detail = tr!("Open the assistant’s Thread and try again");
+        if !self.delegate.opening_peer && self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane) {
+            let answer = window.prompt(PromptLevel::Info, &title, Some(detail),
+                &[PromptButton::cancel(tr!("Dismiss")), PromptButton::new(tr!("Open Thread"))], cx);
+            self.delegate.opening_peer = true;
+            let (source, id, revision) = (live.clone(), peer.id.clone(), peer.revision);
+            cx.spawn_in(window, async move |this, cx| {
+                let open = matches!(answer.await, Ok(1));
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.delegate.opening_peer = false;
+                    if !open { return }
+                    let people = this.delegate.stores.people.inspect();
+                    if this.hand_scope(pane, cx).as_ref() != Some(&source)
+                        || crate::assistant_availability::paused(id.as_str())
+                        || !people.get(&id).is_some_and(|one| one.is_active() && one.revision == revision
+                            && one.host.is_empty() && one.bound_folder(&source.project).is_some())
+                    {
+                        this.say_here_error(tr!("The Project changed. Choose the assistant again.").into(), cx);
+                        return;
+                    }
+                    let act = this.assistant_act_in(id.as_str(), Some(&source.project), cx);
+                    this.assistant_do(act, window, cx);
+                });
+            }).detach();
+        }
+        format!("{title} · {detail}")
+    }
+
     pub(crate) fn answer_assistant_extra(&mut self, body: &str, window: &mut Window, cx: &mut Context<Self>) -> String {
         use crate::assistant_cmd::extra::{Action, Envelope};
         use crate::assistant_memory::store::Memory;
         use super::assistant_offer_card::Card;
         let denied = tr!("This task is unavailable");
+        let mut directed = None;
         let result = (|| -> Result<serde_json::Value, String> {
             let envelope: Envelope = serde_json::from_str(body).map_err(|_| denied)?;
-            let live = self.hand_scope(envelope.pane, cx).ok_or(denied)?;
+            let live = self.hand_scope(envelope.pane, cx).ok_or(tr!("Open the assistant’s Thread again"))?;
             let (owner, caller) = self.delegate_caller(envelope.pane, cx)?;
-            if owner != live.assistant { return Err(denied.into()) }
+            if owner != live.assistant { return Err(tr!("This request belongs to another assistant or Thread").into()) }
             let stores = self.delegate.stores.clone();
             let run = self.delegate.run.clone();
             let place = self.delegate_where(&owner);
             let cover = crate::assistant_grants::authority::Covering { grants: &stores.grants, people: &stores.people };
             let memory = Memory::here();
-            let mut answer = if matches!(envelope.action, Action::AskPeer { .. }) {
+            let mut answer = if let Action::AskPeer { peer, path, brief, press } = &envelope.action {
+                let people = stores.people.inspect();
+                let root = envelope.authorize(&live, &caller, &people).map_err(|why| {
+                    if why == "assistant unavailable in this Thread" { tr!("Open the assistant’s Thread again").to_owned() }
+                    else { why }
+                })?;
+                directed = Some(envelope.pane);
+                // Pin the unique Project owner before asking the dispatcher to
+                // check the roster, binding, retry key and chain again.
+                let one = crate::assistants::routing::directed(people.all(), &owner, &live.project, &root,
+                    peer.as_deref(), path.as_deref()).map_err(peer_failure)?;
+                let resolved = Envelope { pane: envelope.pane, target: envelope.target.clone(), action: Action::AskPeer {
+                    peer: Some(one.id.to_string()), path: None, brief: brief.clone(), press: press.clone(),
+                } };
+                let Some(binding) = people.binding_of(&one.id, Part::Talks, &live.project)
+                    .filter(|binding| binding.conversation.is_some()) else {
+                    return Err(self.offer_peer_thread(envelope.pane, &live, one, window, cx));
+                };
                 let door = Dispatcher::new(&stores.tasks, &stores.people, &Idle, &Idle, &run).granting(&cover);
-                let peer = envelope.ask_peer(&live, &caller, &door)?;
-                let pane = self.delegate_pane_of(&peer.thread, &peer.agent, cx).ok_or(denied)?;
-                let scope = self.hand_scope(pane, cx).ok_or(denied)?;
+                let peer = resolved.ask_peer(&live, &caller, &door).map_err(|why| {
+                    if why == "assistant unavailable in this Thread" { tr!("Review the current tasks and try again").to_owned() }
+                    else { why }
+                })?;
+                let changed = tr!("The Project changed. Choose the assistant again.");
+                if peer.target.assistant != one.id || peer.target.binding != binding.id || peer.root != root {
+                    return Err(changed.into())
+                }
+                let Some(pane) = self.delegate_pane_of(&peer.thread, &peer.agent, cx) else {
+                    return Err(self.offer_peer_thread(envelope.pane, &live, one, window, cx));
+                };
+                let scope = self.hand_scope(pane, cx).ok_or(tr!("Open the assistant’s Thread again"))?;
                 let (_, recipient) = self.delegate_caller(pane, cx)?;
-                if scope.project != live.project || !scope.offered.iter().any(|name| name == "assistant_hand") {
-                    return Err(denied.into())
+                if scope.project != live.project || scope.assistant != one.id {
+                    return Err(changed.into())
+                }
+                if !["assistant_hand", "assistant_ask_peer"].iter().all(|tool| scope.offered.iter().any(|name| name == *tool)) {
+                    return Err(format!("{} · {} · {}", tr!("Hand over"), tr!("Unavailable here"),
+                        tr!("Open Settings from the assistant’s sidebar menu")))
                 }
                 // Validate both ends of the handoff. Only the peer's own bound
                 // Thread can host its approval card and receive the result.
                 let check = Envelope { pane, target: peer.target, action: envelope.action.clone() };
-                if check.authorize(&scope, &recipient, &stores.people.inspect())? != peer.root {
-                    return Err(denied.into())
+                let current = stores.people.inspect();
+                if check.authorize(&scope, &recipient, &current).map_err(|_| changed)? != peer.root
+                    || envelope.authorize(&live, &caller, &current).map_err(|_| changed)? != peer.root
+                    || current.get(&one.id) != Some(one) {
+                    return Err(changed.into())
                 }
-                let brief = crate::report::redact(&peer.brief);
                 let proposal = Proposal {
                     title: tr_f!("from {from}", from = peer.sender),
                     statement: peer.brief, passages: Vec::new(), files: Vec::new(),
@@ -3170,14 +3258,8 @@ impl Workspace {
                     Proposed::Asked { op } => (op, "awaiting_user"),
                     Proposed::Begun { op } => (op, "submitted"),
                 };
-                if let Some(id) = OperationId::parse(&task) {
-                    let requests = &mut self.delegate.peer_requests;
-                    requests.retain(|(_, prior, _)| prior != &id);
-                    requests.push((caller.clone(), id, crate::graphemes::head(&brief, 240).to_owned()));
-                    if requests.len() > 64 { requests.remove(0); }
-                    if let Some(chat) = self.panes.get(&envelope.pane).and_then(|p| p.chat.as_ref()) {
-                        chat.update(cx, |_, cx| cx.notify());
-                    }
+                if let Some(chat) = self.panes.get(&envelope.pane).and_then(|p| p.chat.as_ref()) {
+                    chat.update(cx, |_, cx| cx.notify());
                 }
                 serde_json::json!({"peer":scope.assistant,"task":task,"state":state})
             } else if matches!(envelope.action, Action::Stop { .. }) {
@@ -3208,8 +3290,12 @@ impl Workspace {
             if let Action::Follow { task, .. } | Action::Stop { task } = &envelope.action
                 && let Some(op) = stores.tasks.read().get(task)
             {
-                if let Some(route) = self.route_task_path(op) {
-                    answer["route"] = serde_json::json!(route);
+                use crate::assistants::routing::RouteDecision;
+                match self.route_task_paths(op) {
+                    Some(RouteDecision::Matched(owner)) => answer["route"] = serde_json::json!(owner),
+                    Some(RouteDecision::Ambiguous(ids)) => answer["route_ambiguity"] = serde_json::json!(ids),
+                    Some(RouteDecision::None) => answer["route_unavailable"] = serde_json::json!(true),
+                    None => {}
                 }
                 if matches!(envelope.action, Action::Follow { .. }) { self.wake_worker(op, window, cx); }
                 else { self.settle_single_request(op, window, cx); }
@@ -3218,23 +3304,26 @@ impl Workspace {
             cx.notify();
             Ok(answer)
         })();
+        if let (Some(pane), Err(why)) = (directed, &result) {
+            self.say_error(pane, tr_f!("Nothing is handed over: {why}", why = crate::report::redact(why)), cx);
+        }
         serde_json::to_string(&result).unwrap_or_else(|_| String::from(r#"{"Err":"invalid_response"}"#)) + "\n"
     }
 
     /// Keep a bound call on its original Thread. File ownership is a hint only.
-    fn route_task_path(&self, task: &crate::assistant_tasks::record::Operation) -> Option<AssistantId> {
-        use crate::assistants::routing::{for_project, RouteDecision};
+    fn route_task_paths(&self, task: &Operation) -> Option<crate::assistants::routing::RouteDecision> {
         let grants = self.delegate.stores.grants.read();
         let grant = grants.grant(&GrantId::parse(task.grant.as_deref()?)?)?;
         if grant.operation != task.id || grant.project != task.project || grant.owner != task.owner { return None }
-        let path = grant.shown.as_ref().and_then(|preview| preview.files().first()).map(|file| file.path.as_str())
-            .or_else(|| self.delegate.extras.get(task.id.as_str())?.items.iter()
-                .find(|item| !item.out && matches!(item.kind, DelegateKind::File)).map(|item| item.label.as_str()))?;
+        let paths = if let Some(preview) = &grant.shown {
+            preview.files().iter().map(|file| file.path.as_str()).collect::<Vec<_>>()
+        } else {
+            self.delegate.extras.get(task.id.as_str())?.items.iter()
+                .filter(|item| !item.out && matches!(item.kind, DelegateKind::File)).map(|item| item.label.as_str()).collect()
+        };
+        if paths.is_empty() { return None }
         let people = self.delegate.stores.people.read();
-        match for_project(&task.project, path, people.active()) {
-            RouteDecision::Matched(owner) => Some(owner),
-            _ => None,
-        }
+        Some(crate::assistants::routing::route_paths(people.active(), &task.project, &paths))
     }
 }
 
