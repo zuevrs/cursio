@@ -498,6 +498,12 @@ fn open_thread_rechecks_the_attempt_and_jumps_only_to_the_verified_worker(cx: &m
         ws.delegate_event(MAIN, DelegateAct::Approve { key: offer.key.clone(), op: op.clone(), digest: offer.digest.clone() }, window, cx);
     });
     settle(cx, handle);
+    with(cx, handle, &ws, |ws, window, cx| {
+        if let Some(grant) = ws.delegation_of(MAIN, cx).keep.as_ref().map(|k| k.grant.clone()) {
+            ws.delegate_event(MAIN, DelegateAct::SkipKeep { grant }, window, cx);
+        }
+    });
+    settle(cx, handle);
     settle(cx, handle);
     with(cx, handle, &ws, |ws, window, cx| {
         let task = ws.delegate_tasks_for_test().pop().unwrap();
