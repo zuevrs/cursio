@@ -36,12 +36,8 @@ pub(in crate::chat_ui) use breakdown::{Breakdown, breakdown_of, caption_of, coun
 pub(in crate::chat_ui) use palette::{Hue, hues};
 pub(in crate::chat_ui) use ui::TrayUi;
 
-/// How wide the tray is at least and at most.
-const TRAY_MIN: f32 = 320.0;
-const TRAY_MAX: f32 = 360.0;
-/// How wide the body of the tray is: the most that the menu is wide, less what the menu keeps at each side of a row (4 for itself and 8 for the row). The body is this wide whatever its lines say, so that a
-/// line that is longer wraps inside it; a body that was as wide as its longest line was wider than the menu, which cuts what is outside it, and a link there was drawn and could not be pressed.
-const TRAY_BODY: f32 = TRAY_MAX - 24.0;
+/// The menu and its single card have the same outer width.
+const TRAY_WIDTH: f32 = 256.0;
 /// How high the bar is: a groove as thin as a hairline of the card's own, with the used part of it filled and both ends round.
 const BAR: f32 = 4.0;
 /// How wide the hairline is that marks where the agent compacts by itself, and how far it stands out of the bar above and below.
@@ -406,7 +402,7 @@ fn digits() -> gpui_kit::FontFeatures {
 /// something is never narrower than a dot, so that the bar does not read as nothing. Where the agent compacts by itself (`tick`, a share of the window) a hairline crosses the groove there: a
 /// shape that no colour has to tell, so that it reads in either theme, and the line under the bar says its number. The report of an agent that said only totals draws the same bar.
 pub(in crate::chat_ui) fn bar(filled: f32, tick: Option<f32>, ink: gpui_kit::Hsla, theme: Theme) -> Div {
-    let track = div().relative().w_full().h(px(BAR)).flex().shaped(Form::Round).bg(theme.pill_hover);
+    let track = div().relative().w_full().h(px(BAR)).flex().shaped(Form::Round).bg(design::wash(&theme));
     let fill = div().h_full().shaped(Form::Round).bg(ink).w(relative(filled)).when(filled > 0.0, |this| this.min_w(px(BAR)));
     let mut track = track.child(named(fill, || "chat-usage-used".to_string()));
     if let Some(tick) = tick {
@@ -427,46 +423,57 @@ pub(in crate::chat_ui) struct Doors {
     pub menu: WeakEntity<PopupMenu>,
 }
 
-/// The tray as one frame draws it, `tray` in the look that `theme` is: the title with its links, the two figures, the bar, then the legend or the line that says why there is none, and the foot. A
-/// folded tray stops under the bar.
-fn drawn(tray: &Tray, tone: RingTone, theme: Theme, doors: &Doors, window: &mut Window, cx: &mut App) -> Div {
+/// The tray has its own warning thresholds. The small ring in the composer keeps its earlier warning.
+fn bar_tone(filled: f32) -> RingTone {
+    if filled >= 0.92 { RingTone::Danger } else if filled >= 0.80 { RingTone::Warn } else { RingTone::Calm }
+}
+
+/// The menu supplies the shadow and dismissal. Extend the card to its edges so there is only one surface.
+fn drawn(tray: &Tray, theme: Theme, doors: &Doors, window: &mut Window, cx: &mut App) -> Div {
     let ui = &doors.ui;
-    // What the buttons are NOW: the Thread writes it at every frame (`Live`), and the body is drawn at every frame that the tray is open.
     let Buttons { compact, parts: door, look } = doors.buttons.get();
-    let mut card = div().w(px(TRAY_BODY)).flex().flex_col().gap(px(10.0)).py(px(4.0)).text_color(theme.text).child(legend::header(tray, theme, ui, doors));
-    if let Some(figures) = legend::figures(tray, theme) {
-        card = card.child(figures);
-    }
+    // PopupMenu pads the list by a quarter rem and the item by eight unscaled points on either side.
+    let inset = window.rem_size() / 4.0;
+    let mut card = div().flex_none().w(px(TRAY_WIDTH)).mx(-(inset + gpui_kit::px(8.0))).my(-inset)
+        .flex().flex_col().rounded_by(Form::Card.around(2.0)).bg(theme.overlay)
+        .border_1().border_color(theme.card_border.opacity(0.5)).px(px(14.0)).py(px(12.0))
+        .text_color(theme.text).child(legend::header(tray, theme, ui, doors));
     let colours = tray.parts.as_ref().map(|parts| legend::colours_of(&parts.legs, &theme));
     let active = tray.parts.as_ref().and_then(|parts| legend::active_part(parts, ui, window));
-    match (&tray.parts, &colours) {
-        (Some(parts), Some(colours)) => card = card.child(legend::parts_bar(parts, colours, active.as_deref(), tray.tick, theme, ui, doors)),
-        _ => {
-            if let Some(filled) = tray.filled {
-                card = card.child(bar(filled, tray.tick, ring_ink(tone, theme), theme));
-            }
-        }
+    let progress = match (&tray.parts, &colours) {
+        (Some(parts), Some(colours)) => Some(legend::parts_bar(parts, colours, active.as_deref(), tray.tick, theme, ui, doors)),
+        _ => tray.filled.map(|filled| {
+            let ink = match bar_tone(filled) {
+                RingTone::Calm => theme.text_dim,
+                RingTone::Warn => theme.warn,
+                RingTone::Danger => theme.danger,
+            };
+            bar(filled, tray.tick, ink, theme)
+        }),
+    };
+    if let Some(progress) = progress {
+        card = card.child(progress.mt(px(8.0)));
     }
     if ui.folded() {
         return card;
     }
+    let mut details = div().flex().flex_col().gap(px(6.0)).mt(px(10.0));
     if let Some(note) = &tray.note {
-        card = card.child(div().text_size(px(12.5)).text_color(dim(theme)).child(SharedString::from(note.clone())));
+        details = details.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(note.clone())));
     }
     match (&tray.parts, &colours) {
         (Some(parts), Some(colours)) => {
-            card = card.child(legend::legend(parts, colours, active.as_deref(), theme, ui, doors, cx));
-            card = card.child(legend::caption_line(&parts.caption, door, look, theme, doors));
+            details = details.child(legend::legend(parts, colours, active.as_deref(), theme, ui, doors, cx));
+            details = details.child(legend::caption_line(&parts.caption, door, look, theme, doors));
         }
         _ => {
-            if let Some(gap) = tray.gap {
-                card = card.child(legend::gap_line(gap, door, theme, doors));
+            if let Some(gap) = tray.gap.filter(|gap| !gap.is_only_a_link()) {
+                details = details.child(legend::gap_line(gap, theme));
             }
         }
     }
-    if !tray.rows.is_empty() || tray.cache.is_some() || compact != Compact::No {
-        card = card.child(div().w_full().h(px(1.0)).bg(crate::design::line(&theme, Tone::Floating))).child(legend::foot(tray, compact, theme, doors));
-    }
+    card = card.child(details.child(legend::metrics(tray, theme)))
+        .child(legend::actions(tray.gap, compact, theme, doors, cx));
     // A button that waits says what for, in words under it: a tip that needs the pointer to rest on a button that does not answer is a button that looks broken. It says what stands in the way
     // (`Blocker`), the same words as the palette's row, and not that something does.
     let waits = match (compact, door) {
@@ -475,27 +482,27 @@ fn drawn(tray: &Tray, tone: RingTone, theme: Theme, doors: &Doors, window: &mut 
     };
     // `Compacting…` says itself in the row that is there, and is not said twice.
     if let Some(blocker) = waits.filter(|_| compact != Compact::Busy) {
-        card = card.child(named(div().text_size(px(11.5)).text_color(dim(theme)).child(blocker.reason().at(Spot::Tray)), || "chat-usage-why".to_string()));
+        card = card.child(named(div().mt(px(6.0)).text_size(px(11.5)).text_color(dim(theme)).child(blocker.reason().at(Spot::Tray)), || "chat-usage-why".to_string()));
     }
     card
 }
 
 /// The body of a tray that is made already, drawn in the look as it is on each frame (`live`).
 #[cfg(test)]
-pub(in crate::chat_ui) fn body(tray: Tray, tone: RingTone, live: LiveTheme, doors: Doors) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    move |window, cx| drawn(&tray, tone, live.get(), &doors, window, cx)
+pub(in crate::chat_ui) fn body(tray: Tray, _tone: RingTone, live: LiveTheme, doors: Doors) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    move |window, cx| drawn(&tray, live.get(), &doors, window, cx)
 }
 
 /// The body of the tray that the ring opens: made at every frame from what it was opened with (the agent's totals, the last turn's cache, the point) and what the Thread knows now (the buttons,
 /// the parts), so that an answer to a look that comes while it is open is drawn in it.
-fn whole(usage: chat::Usage, turn: Option<Request>, point: Option<u64>, tone: RingTone, live: LiveTheme, doors: Doors) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+fn whole(usage: chat::Usage, turn: Option<Request>, point: Option<u64>, live: LiveTheme, doors: Doors) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     move |window, cx| {
         let Buttons { parts: door, look, .. } = doors.buttons.get();
         let tray = {
             let reading = doors.seen.borrow();
             tray_with(&usage, turn.as_ref(), point, Seeing { held: reading.held.as_ref(), who: &reading.who, door, look })
         };
-        drawn(&tray, tone, live.get(), &doors, window, cx)
+        drawn(&tray, live.get(), &doors, window, cx)
     }
 }
 
@@ -514,12 +521,12 @@ pub(in crate::chat_ui) fn usage_menu(
     view: WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _, cx| {
-        let tone = usage.percent().map_or(RingTone::Calm, ring_tone);
         // A tray that opens has nothing pointed at.
         ui.clear();
         let doors = Doors { buttons: buttons.clone(), seen: seen.clone(), ui: ui.clone(), view: view.clone(), menu: cx.entity().downgrade() };
         // One disabled item holds the whole tray: it is drawn at every frame that the menu is open, and its buttons answer the pointer themselves.
-        menu.min_w(px(TRAY_MIN)).max_w(px(TRAY_MAX)).item(crate::controls::menu_item(whole(usage.clone(), turn.clone(), point, tone, live.clone(), doors)).disabled(true))
+        menu.min_w(px(TRAY_WIDTH)).max_w(px(TRAY_WIDTH))
+            .item(crate::controls::menu_item(whole(usage.clone(), turn.clone(), point, live.clone(), doors)).disabled(true))
     }
 }
 

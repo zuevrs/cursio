@@ -41,13 +41,14 @@ use std::rc::Rc;
 use std::time::Instant;
 
 /// How tall a row of the strips under the list is, and the room kept over the first one so that a strip does not touch the last row of the list. The strips of the assistants and of the standing agents are
-/// as tall as this; the row of the limits is as tall as its piece (`PIECE`).
+/// as tall as this; the quota row has its own height.
 pub(super) const LINE: f32 = 22.0;
 pub(super) const TOP: f32 = 4.0;
-/// How tall the row of the limits is: a piece is as tall as the row and, at rest, as wide as it is tall, a disc (the agent's mark in its thin ring).
-pub(super) const PIECE: f32 = 24.0;
-/// How far apart two pieces of a row stand: the room between their hover fills.
-const GAP: f32 = design::XS;
+const ROW: f32 = 26.0;
+const SIDE: f32 = FOOT_SIDE + design::XS;
+pub(super) const PIECE: f32 = controls::ICON_BUTTON;
+/// Leave eight points between visible rings. The pointer targets extend into that space.
+const GAP: f32 = design::SM - (PIECE - RING_BOX);
 /// The size of the words of a piece: the size of the small words of the list's rows.
 pub(super) const WORDS: f32 = 11.5;
 /// Centre the ring within the full pointer target.
@@ -136,7 +137,7 @@ pub(super) fn here_for(who: &str, lines: &[Line], mine: Option<&(String, bool)>)
 
 /// How tall the strip is for `rows` rows of it: nothing where there are none.
 pub(super) fn height(rows: usize) -> f32 {
-    if rows == 0 { 0.0 } else { TOP + rows as f32 * PIECE }
+    rows as f32 * ROW
 }
 
 /// How many of the pieces of the strip stand in its one row, where the row has `room` points and the pieces are `widths` wide with `GAP` between them: all of them where they fit, and else as many as fit
@@ -357,7 +358,7 @@ impl Workspace {
         }
         let left = limits::showing_left();
         let widths: Vec<f32> = lines.iter().map(|line| piece_width(line, left, window)).collect();
-        vec![fit(&widths, column - 2.0 * FOOT_SIDE)]
+        vec![fit(&widths, column - 2.0 * SIDE)]
     }
 
     /// The strip over the foot: a piece for each of the first of `lines` that the row has room for (`rows`, from `list_limit_rows`), the chip of `+N` for the others, and after them, in a column `column` points
@@ -375,7 +376,7 @@ impl Workspace {
         // What the row is, measured once in each frame and the same whatever is lit: how wide the group of pieces is, how wide the widest words are that a lit piece would bring, and so whether there is room for them.
         let widths: Vec<f32> = lines[..shown].iter().map(|line| piece_width(line, left, window)).collect();
         let most = lines[..shown].iter().filter(|line| !keeps_figure(line)).map(|line| headline_width(line, left, window)).fold(0.0_f32, f32::max);
-        let reveals = room_to_reveal(column - 2.0 * FOOT_SIDE, group_width(&widths, shown < lines.len()), most);
+        let reveals = room_to_reveal(column - 2.0 * SIDE, group_width(&widths, shown < lines.len()), most);
 
         // Which piece is lit, and how much of its words shows.
         let stops: Vec<gpui_kit::FocusHandle> = lines[..shown].iter().map(|line| kept.borrow_mut().stop(line.who, cx)).collect();
@@ -398,8 +399,7 @@ impl Workspace {
             .map(|(line, level)| div().absolute().top_0().left_0().h(px(PIECE)).flex().items_center().opacity(*level).child(self.limits_words(line, left)).into_any_element())
             .collect();
         let free = reveals.then(|| div().flex_1().min_w_0().h(px(PIECE)).ml(px(REVEAL_GAP)).relative().overflow_hidden().children(words));
-        let row = div().flex_none().w_full().h(px(PIECE)).flex().items_center().child(group).children(free);
-        let strip = div().flex_none().w_full().px(px(FOOT_SIDE)).pt(px(TOP)).flex().flex_col().child(row);
+        let strip = div().flex_none().w_full().h(px(ROW)).px(px(SIDE)).flex().items_center().child(group).children(free);
         Some(probe::named(strip, || "side-limits".to_string()).into_any_element())
     }
 
@@ -801,7 +801,7 @@ mod tests {
 
     #[test]
     fn the_strip_is_as_tall_as_its_rows_and_the_figure_says_used_or_left_as_the_bars_do() {
-        assert_eq!(height(2), height(1) + PIECE);
+        assert_eq!(height(2), height(1) + ROW);
         assert_eq!(limits_card::figure(62, false), "62%");
         assert_eq!(limits_card::figure(62, true), "38% left");
         assert_eq!(limits_card::figure(100, true), "0% left");
@@ -831,7 +831,7 @@ mod tests {
         assert_eq!(piece_width_of(true, 30.0) - piece_width_of(true, 20.0), 10.0, "and nothing else of it depends on the words");
         // The six agents whose plans can be read, none of them going: they stand together in the narrowest column the list has, and no chip is needed.
         let six = [PIECE; 6];
-        assert_eq!(fit(&six, crate::sidebar::LEAST - 2.0 * FOOT_SIDE), 6);
+        assert_eq!(fit(&six, crate::sidebar::LEAST - 2.0 * SIDE), 6);
     }
 
     #[test]

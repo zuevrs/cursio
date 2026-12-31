@@ -1446,8 +1446,7 @@ impl Workspace {
     fn find_sign(&self, id: PaneId, group: SharedString, menu_open: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         probe::named(
-            controls::icon_button(("pane-find", id), assets::SEARCH, theme)
-                .chrome()
+            super::sidebar::header_action(("pane-find", id), assets::SEARCH, theme)
                 .shown_with(group)
                 .when(!menu_open, |btn| btn.tip(tr!(FIND_WORDS), keys_or("find", "\u{2318}F")))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2111,8 +2110,7 @@ impl Workspace {
             let door_group = if self.window_menu_is_live() { SharedString::from(controls::NO_GROUP) } else { buttons.clone() };
             let (asking, update, unseen) = (self.runs_asking(), self.update_mark_count() > 0, self.notices_unseen());
             let door = probe::named(
-                controls::icon_button(("bar-more", id), assets::LIST, theme)
-                    .chrome()
+                super::sidebar::header_action(("bar-more", id), assets::LIST, theme)
                     .shown_with(door_group.clone())
                     .opens_list(menu_open)
                     // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it. A run that needs the person is named first, as its dot is (`window_door_dot`).
@@ -2138,9 +2136,8 @@ impl Workspace {
             }
         });
         let files_door = (files_door || after_close).then(|| {
-            // In one-row mode the first header carries the window toggle. Respect hidden chrome.
-            let group = if after_close || (!self.top_row_concealed() && self.tab_shows_thread()) { controls::NO_GROUP.into() } else { buttons.clone() };
-            let door = self.files_door(id, group, menu_open, cx);
+            // Files belongs to the window and stays visible independently of the secondary actions.
+            let door = self.files_door(id, controls::NO_GROUP.into(), menu_open, cx);
             #[cfg(feature = "offscreen")]
             let door = self.files_probes(div().relative().flex_none().child(door), cx).into_any_element();
             door
@@ -2154,8 +2151,7 @@ impl Workspace {
         let inspector = bot.as_ref().filter(|_| inspector_width > 0.0).map(|_| {
             let open = self.assistants.sheet.is_some() || self.assistants.notes.card.is_some();
             let key = crate::keymap::live::chord_or("⌘I", "ctrl-i");
-            let button = controls::icon_button(("pane-inspector", id), assets::SLIDERS_HORIZONTAL, theme)
-                .chrome().boxed(inspector_width).selected(open)
+            let button = super::sidebar::header_action(("pane-inspector", id), assets::SLIDERS_HORIZONTAL, theme).boxed(inspector_width).selected(open)
                 .when(!menu_open, |button| button.tip(tr!("Bot settings"), Some(key)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -2172,7 +2168,6 @@ impl Workspace {
                 let tools = tools.when(!live_media, |tools| tools_at_rest(tools, &head_group));
                 probe::named(tools, move || format!("pane-tools-rest-{id}"))
             })
-            .children(files_door)
             .children(window_door)
             .children(to_tab_button)
             .children(find_sign)
@@ -2184,8 +2179,7 @@ impl Workspace {
             })
             .when(split_right_on, |this| {
                 this.child(probe::named(
-                    controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
-                        .chrome()
+                    super::sidebar::header_action(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .shown_with(buttons.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Split right"), None, tip_keys("split-right", "\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2199,8 +2193,7 @@ impl Workspace {
             })
             .when(split_down_on, |this| {
                 this.child(probe::named(
-                    controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
-                        .chrome()
+                    super::sidebar::header_action(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .shown_with(buttons.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Split down"), None, tip_keys("split-down", "\u{21e7}\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2214,8 +2207,7 @@ impl Workspace {
             })
             .when(float_on && zoom.is_some(), |this| {
                 this.child(probe::named(
-                    controls::icon_button(("pane-float", id), assets::PIP, theme)
-                        .chrome()
+                    super::sidebar::header_action(("pane-float", id), assets::PIP, theme)
                         .shown_with(buttons.clone())
                         .disabled(float_why.is_some())
                         .when(!menu_open, |btn| match float_why {
@@ -2234,8 +2226,7 @@ impl Workspace {
             })
             .when(rename_on, |this| {
                 this.child(probe::named(
-                    controls::icon_button(("pane-rename", id), assets::PENCIL, theme)
-                        .chrome()
+                    super::sidebar::header_action(("pane-rename", id), assets::PENCIL, theme)
                         .shown_with(buttons.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Rename pane"), None, None, theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2248,8 +2239,7 @@ impl Workspace {
             })
             .when(reset_on, |this| {
                 this.child(probe::named(
-                    controls::icon_button(("pane-reset", id), assets::UNDO, theme)
-                        .chrome()
+                    super::sidebar::header_action(("pane-reset", id), assets::UNDO, theme)
                         .shown_with(buttons.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Reset terminal"), None, None, theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2266,8 +2256,7 @@ impl Workspace {
             .children(share_button.map(|button| thread_tool(button, share == Some(true))))
             .children(inspector.map(|button| thread_tool(button.into_any_element(), false)))
             .child(probe::named(
-                controls::icon_button(("pane-move", id), assets::MORE, theme)
-                    .chrome()
+                super::sidebar::header_action(("pane-move", id), assets::MORE, theme)
                     // The `...` of a pane that has a problem in the list of the notices stays where it is without the pointer, and wears a quiet dot (`notices_list.rs`).
                     .when(unseen_notices == 0, |btn| btn.shown_with(buttons.clone()))
                     .when(unseen_notices > 0, |btn| {
@@ -2297,8 +2286,7 @@ impl Workspace {
                 self.board_close(cx)
             } else {
                 probe::named(
-                    controls::icon_button(("pane-close", id), assets::CLOSE, theme)
-                        .chrome()
+                    super::sidebar::header_action(("pane-close", id), assets::CLOSE, theme)
                         .shown_with(buttons.clone())
                         // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
                         .when(!menu_open, |btn| btn.tip(tr!("Close pane"), keys_or("close-pane", "\u{2318}W")))
@@ -2770,6 +2758,7 @@ impl Workspace {
                 with_head(
                     div()
                         .id(("pane-head-line", id))
+                        .h_full()
                         .flex_1()
                         .min_w_0()
                         .flex()
@@ -2843,6 +2832,7 @@ impl Workspace {
                     }))
                     // Window doors remain visible when the pane tools dim or stop following the pointer.
                     .gap(px(design::rhythm::BETWEEN_BUTTONS))
+                    .children(files_door)
                     .child(controls)
                     .children(end_files.map(|door| div().flex_none()
                         .ml(px(design::rhythm::BETWEEN_GROUPS - design::rhythm::BETWEEN_BUTTONS)).child(door)))
@@ -2899,9 +2889,11 @@ impl Workspace {
         // Glass Threads keep their slot. A local hover can light the head even when there
         // is no sliding row. The same still-pointer rule guards the controls and their veil.
         let pointer = window.mouse_position();
+        let edge = super::one_row::PANE_EDGE;
+        let head_top = head_rect.y + edge;
         let hovered = !top_room.released && self.heads_still.lights(id) && window.is_window_hovered()
-            && pointer.x >= px(head_rect.x) && pointer.x < px(head_rect.right() - under_group)
-            && pointer.y >= px(head_rect.y) && pointer.y < px(head_rect.y + head_style.height);
+            && pointer.x >= px(head_rect.x + edge) && pointer.x < px(head_rect.right() - edge - under_group)
+            && pointer.y >= px(head_top) && pointer.y < px(head_top + head_style.height);
         let head_shown = if head_hidden || in_row.is_some() {
             0.0
         } else if head_asks || (hovered && !row_is_in) {

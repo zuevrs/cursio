@@ -145,16 +145,24 @@ fn count_width(count: usize) -> f32 {
     crate::rail::words_width(&count.to_string(), f64::from(COUNT_SIZE)).ceil() as f32
 }
 
-/// The footer always shows one vendor and the total. Drop padding before crowding the other controls.
+const FOOT_ICON: f32 = 13.0;
+const FOOT_GAP: f32 = 3.0;
+const FOOT_PAD: f32 = 2.0;
+
+/// The filter keeps a full control slot even with a smaller face. Leave the Board its widest badge.
 pub(super) fn foot_shown(count: usize, column: f32, board_count: bool) -> Shown {
-    let kept = 2.0 * super::sidebar::FOOT_SIDE + 3.0 * controls::CONTROL + 3.0 * design::rhythm::BETWEEN_BUTTONS
-        + if board_count { super::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
-    if chip_width(count, Shown::Footer) <= column - kept { Shown::Footer } else { Shown::Dot }
+    let kept = 2.0 * super::sidebar::FOOT_SIDE + 2.0 * controls::CONTROL + controls::ICON_BUTTON
+        + 3.0 * design::rhythm::BETWEEN_BUTTONS + if board_count { super::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
+    let limit = if column < 230.0 { 2 } else { MOST_MARKS };
+    (1..=limit.min(count)).rev().map(Shown::Footer)
+        .find(|shown| chip_width(count, *shown) <= column - kept)
+        .unwrap_or(Shown::Footer(1))
 }
 
-#[cfg(test)]
-pub(super) fn foot_dot(count: usize, column: f32, board_count: bool) -> bool {
-    foot_shown(count, column, board_count) == Shown::Dot
+/// Size the chip to the actual preview even when the app is one of the offers.
+pub(super) fn footer_form(rows: &[Newer], column: f32, board_count: bool) -> Shown {
+    let limit = marks_drawn(rows.len(), foot_shown(rows.len(), column, board_count));
+    Shown::Footer(footer_rows(rows, limit).len())
 }
 
 /// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the first mark alone or the chip of marks and words (`chip_width`, a gap after
@@ -172,7 +180,8 @@ pub(super) fn mark_room_of(count: usize, shown: Shown) -> f32 {
 /// room is left for more, a picture of what is newer is what stays, never none.
 pub(super) fn marks_drawn(count: usize, shown: Shown) -> usize {
     match shown {
-        Shown::Dot | Shown::Footer => count.min(1),
+        Shown::Dot => count.min(1),
+        Shown::Footer(limit) => count.min(limit),
         Shown::Count => count.min(MOST_MARKS).saturating_sub(1).max(1).min(count),
         _ => count.min(MOST_MARKS),
     }
@@ -182,7 +191,7 @@ pub(super) fn marks_drawn(count: usize, shown: Shown) -> usize {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Shown {
     Dot,
-    Footer,
+    Footer(usize),
     Count,
     Word,
 }
@@ -192,7 +201,7 @@ pub(super) enum Shown {
 pub(super) fn tail_text(count: usize, shown: Shown) -> String {
     match shown {
         Shown::Word => tr_f!("Update ({count})", count = count),
-        Shown::Count | Shown::Footer => count.to_string(),
+        Shown::Count | Shown::Footer(_) => count.to_string(),
         Shown::Dot => String::new(),
     }
 }
@@ -214,10 +223,11 @@ pub(super) fn chip_width(count: usize, shown: Shown) -> f32 {
     if shown == Shown::Dot {
         return crate::design::rhythm::CONTROL;
     }
-    if shown == Shown::Footer {
-        return controls::ICON_SMALL + design::XS + count_width(count) + 2.0 * design::XS;
-    }
     let drawn = marks_drawn(count, shown);
+    if let Shown::Footer(_) = shown {
+        let icons = FOOT_ICON * drawn as f32 + FOOT_GAP * drawn.saturating_sub(1) as f32;
+        return icons + design::XS + count_width(count) + 2.0 * FOOT_PAD;
+    }
     CHIP_PAD + MARK_SIZE + (drawn - 1) as f32 * MARK_STEP + controls::SM + tail_room(count, shown) + CHIP_PAD
 }
 
@@ -742,21 +752,29 @@ impl Notice {
     }
 }
 
-/// Prefer agents over the app's arrow. An app-only update still has its own mark.
-fn footer_rows(rows: &[Newer], limit: usize) -> &[Newer] {
-    // The app, when present, is always the first row.
-    let agents = match rows {
-        [first, rest @ ..] if first.action.agent().is_none() && !rest.is_empty() => rest,
-        _ => rows,
-    };
-    &agents[..agents.len().min(limit)]
+/// Preview each logo once, in offer order. The app arrow stands alone when no agent has an update.
+fn footer_rows(rows: &[Newer], limit: usize) -> Vec<&Newer> {
+    let mut offers: Vec<&Newer> = Vec::with_capacity(limit);
+    for row in rows {
+        if offers.len() == limit {
+            break;
+        }
+        if row.action.agent().is_some() && !offers.iter().any(|other| footer_icon(other) == footer_icon(row)) {
+            offers.push(row);
+        }
+    }
+    if offers.is_empty() && limit > 0 {
+        offers.extend(rows.first());
+    }
+    offers
 }
 
-/// A single agent mark or the app update arrow. The tooltip keeps the vendor list.
+fn footer_icon(row: &Newer) -> &'static str {
+    row.action.agent().and_then(crate::mark::auto_logo).unwrap_or(assets::ARROW_DOWN)
+}
+
 fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
-    let title = row.action.agent().unwrap_or(row.name.as_str());
-    let icon = crate::mark::auto_logo(title).unwrap_or(assets::ARROW_DOWN);
-    div().flex_none().size(px(controls::ICON_SMALL)).child(glyph(icon, controls::ICON_SMALL, theme.text_dim))
+    div().flex_none().size(px(FOOT_ICON)).child(glyph(footer_icon(row), FOOT_ICON, theme.text_dim))
 }
 
 fn bar_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
@@ -1100,12 +1118,15 @@ impl Workspace {
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
         let button = controls::lit_on(button, ElementId::from("update-mark"), open, if pill { form.corner() } else { Form::Control.corner() }, Tone::Ground, &theme, window, cx);
         let button = if !in_bar {
-            let first = &footer_rows(rows, 1)[0];
-            let marks = probe::named(row_mark(first, theme), || format!("update-mark-{}", first.action.key()));
+            let marks = div().flex_none().flex().items_center().gap(px(FOOT_GAP))
+                .children(footer_rows(rows, marks_drawn(count, shown)).into_iter().map(|row| {
+                    let key = row.action.key();
+                    probe::named(row_mark(row, theme), move || format!("update-mark-{key}"))
+                }));
             let total = div().flex_none().whitespace_nowrap().font_features(card_kit::tabular())
                 .text_size(px(COUNT_SIZE)).font_weight(crate::theme::medium()).text_color(theme.text_dim)
                 .child(count.to_string());
-            let mark = button.gap(px(if alone { SIGN_GAP } else { design::XS }))
+            let mark = button.gap(px(design::XS))
                 .child(probe::named(marks, || "update-mark-sign".to_string()))
                 .child(probe::named(total, || "update-mark-count".to_string()));
             probe::named(mark, || "side-update-list".to_string())
@@ -1949,7 +1970,7 @@ mod room_tests {
         assert_eq!(mark_room_of(3, Shown::Dot), MARK_DOT_ROOM);
     }
 
-    // The footer now previews the first agent only and counts all offers, including the app.
+    // Preview distinct agents while the total still includes the app and repeated offers.
     #[test]
     fn the_footer_prefers_agents_and_falls_back_to_the_app() {
         let row = |action| Newer { name: String::new(), installed: String::new(), newest: String::new(), action };
@@ -1958,8 +1979,11 @@ mod room_tests {
         let shown = foot_shown(offers.len(), crate::sidebar::WIDTH, false);
         let keys = |rows: &[Newer]| footer_rows(rows, marks_drawn(rows.len(), shown)).iter()
             .map(|row| row.action.key()).collect::<Vec<_>>();
-        assert_eq!(keys(&offers), ["claude"]);
-        assert_eq!(keys(&offers[1..]), ["claude"]);
+        assert_eq!(keys(&offers), ["claude", "codex", "gemini"]);
+        assert_eq!(keys(&offers[1..]), ["claude", "codex", "gemini"]);
+        let repeated = [offers[1].clone(), offers[1].clone(), offers[2].clone(), offers[3].clone()];
+        assert_eq!(keys(&repeated), ["claude", "codex", "gemini"]);
+        assert_eq!(marks_drawn(2, footer_form(&offers[..2], crate::sidebar::WIDTH, false)), 1);
         assert_eq!(keys(&offers[..2]), ["claude"]);
         assert_eq!(keys(&offers[..1]), ["app"]);
         assert!(keys(&[]).is_empty());

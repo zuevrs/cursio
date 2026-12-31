@@ -97,7 +97,7 @@ pub(super) fn parts_bar(parts: &Breakdown, colours: &[gpui_kit::Hsla], active: O
     let mut track = div().relative().w_full().h(px(BAR)).flex().gap(px(1.0)).child(named(used, || "chat-usage-used".to_string()));
     let room = parts.track.saturating_sub(parts.used);
     if room > 0 {
-        track = track.child(div().h_full().flex_basis(px(0.0)).flex_grow(room as f32).flex_shrink(1.0).shaped(Form::Round).bg(theme.pill_hover));
+        track = track.child(div().h_full().flex_basis(px(0.0)).flex_grow(room as f32).flex_shrink(1.0).shaped(Form::Round).bg(design::wash(&theme)));
     }
     if let Some(tick) = tick {
         let mark = div().absolute().top(px(-TICK_OVER)).left(relative(tick.clamp(0.0, 1.0))).w(px(TICK)).h(px(BAR + 2.0 * TICK_OVER)).bg(theme.text.opacity(0.55));
@@ -178,18 +178,17 @@ pub(super) fn legend(parts: &Breakdown, colours: &[gpui_kit::Hsla], active: Opti
 }
 
 /// Keep the library button's focus, disabled state and command tip. Its content has its own text size.
-fn link(probe: &'static str, words: &'static str, ready: bool, tip: &'static str, theme: Theme, press: impl Fn(&mut Window, &mut App) + 'static, doors: &Doors, close: bool) -> Div {
+fn link(probe: &'static str, words: &'static str, ready: bool, tip: &'static str, theme: Theme, style: ButtonCustomVariant, press: impl Fn(&mut Window, &mut App) + 'static, doors: &Doors, close: bool) -> Div {
     let menu = doors.menu.clone();
-    let label = div().text_size(px(12.0)).whitespace_nowrap().child(words)
+    let label = div().text_size(px(12.0)).font_weight(crate::theme::medium()).whitespace_nowrap().child(words)
         .when(ready, |label| label.group_hover(probe, |style| style.text_color(theme.text)));
-    let button = widgets::button(probe, "", widgets::Kind::Quiet, theme)
+    let button = Button::new(probe).custom(style).with_size(Size::XSmall)
         .accessibility_label(words)
         .disabled(!ready)
         .when(ready && !tip.is_empty(), |this| this.tooltip(tip))
         .h(px(22.0))
-        .px(px(4.0))
-        .text_size(px(12.0))
-        .text_color(dim(theme))
+        .px(px(6.0)).py(px(3.0)).shaped(Form::Chip)
+        .when(ready, |button| button.cursor_pointer())
         .child(label)
         .on_click(move |_, window, cx| {
             if close {
@@ -197,7 +196,11 @@ fn link(probe: &'static str, words: &'static str, ready: bool, tip: &'static str
             }
             press(window, cx);
         });
-    named(div().group(probe).flex_none().child(button), move || probe.to_string())
+    let hit = div().id((probe, 0)).shaped(Form::Chip)
+        .when(ready, |hit| crate::controls::fade_fill(hit, design::wash(&theme)))
+        .when(!ready, |hit| hit.opacity(0.45))
+        .child(button);
+    named(div().group(probe).flex_none().child(hit), move || probe.to_string())
 }
 
 /// The tray shares localised sentences with the report. Remove only the frame around the value.
@@ -207,17 +210,17 @@ fn value_in<'a>(words: &'a str, pattern: &str, slot: &str) -> &'a str {
 }
 
 pub(super) fn header(tray: &Tray, theme: Theme, ui: &TrayUi, doors: &Doors) -> Div {
-    let title = named(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Context")), || "chat-usage-title".to_string());
+    let title = named(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(tr!("Context")), || "chat-usage-title".to_string());
     let percent = tray.full.as_deref().map(|full| {
         let value = value_in(full, tr!("{percent} full"), "{percent}");
-        let text = div().font_family(crate::os_fonts::default_mono()).font_features(digits()).text_size(px(12.0)).text_color(dim(theme))
+        let text = div().font_features(digits()).font_weight(crate::theme::medium()).text_size(px(12.0)).text_color(theme.text_dim)
             .child(SharedString::from(value.to_owned()));
         named(text, || "chat-usage-full".to_string())
     });
     let (folded, fold_ui, menu) = (ui.folded(), ui.clone(), doors.menu.clone());
     let fold = named(
         crate::controls::icon_button("chat-usage-fold", if folded { assets::PLUS } else { assets::MINUS }, theme)
-            .on(Tone::Floating)
+            .on(Tone::Floating).boxed(20.0).icon_size(crate::controls::ICON_SMALL).lifted()
             .tip(if folded { tr!("Show details") } else { tr!("Hide details") }, None)
             .on_click(move |_: &ClickEvent, _, cx: &mut App| {
                 fold_ui.fold(!fold_ui.folded());
@@ -225,27 +228,12 @@ pub(super) fn header(tray: &Tray, theme: Theme, ui: &TrayUi, doors: &Doors) -> D
             }),
         || "chat-usage-fold".to_string(),
     );
-    let head = div().w_full().flex().items_center().gap(px(6.0)).child(title).child(div().flex_1()).children(percent).child(fold);
-    // The parent omits the entire foot when there are no secondary figures or compact command.
-    // Keep the count and report reachable even for an agent that supplied a single total.
-    if !folded && tray.rows.is_empty() && tray.cache.is_none() && doors.buttons.get().compact == Compact::No {
-        return div().w_full().flex().flex_col().gap(px(6.0)).child(head).child(foot(tray, Compact::No, theme, doors));
-    }
-    head
-}
-
-/// Counts without a bar stand on their own. Otherwise Used belongs with the figures below the bar.
-pub(super) fn figures(tray: &Tray, theme: Theme) -> Option<Div> {
-    if count_stands_alone(tray) { used_row(tray, theme) } else { None }
-}
-
-fn count_stands_alone(tray: &Tray) -> bool {
-    tray.filled.is_none() && tray.parts.is_none() && (!tray.rows.is_empty() || tray.cache.is_some())
+    div().w_full().flex().items_center().gap(px(6.0)).child(title).child(div().flex_1()).children(percent).child(fold)
 }
 
 fn metric(key: &'static str, label: &'static str, value: String, theme: Theme) -> Div {
     let label = div().flex_none().text_color(theme.text_dim).child(label);
-    let value = div().flex_1().min_w_0().text_right().font_features(digits()).text_color(theme.text).child(SharedString::from(value));
+    let value = div().flex_1().min_w_0().text_right().font_weight(crate::theme::medium()).font_features(digits()).text_color(theme.text).child(SharedString::from(value));
     let row = div().w_full().flex().items_start().gap(px(12.0)).text_size(px(12.0)).child(label).child(value);
     named(row, move || key.to_string())
 }
@@ -268,12 +256,9 @@ fn last_turn(cache: &str) -> String {
     }).collect::<Vec<_>>().join(" · ")
 }
 
-pub(super) fn foot(tray: &Tray, compact: Compact, theme: Theme, doors: &Doors) -> Div {
+pub(super) fn metrics(tray: &Tray, theme: Theme) -> Div {
     let row = |probe: &str| tray.rows.iter().find(|row| row.probe == probe);
-    let mut grid = div().w_full().flex().flex_col().gap(px(4.0));
-    if !count_stands_alone(tray) {
-        grid = grid.children(used_row(tray, theme));
-    }
+    let mut grid = div().w_full().flex().flex_col().gap(px(6.0)).children(used_row(tray, theme));
     if let Some(left) = row("chat-usage-left") {
         // The shared Left key is a direction in Russian.
         let label = if crate::i18n::english() { tr!("Left") } else { tr!("Remaining") };
@@ -295,42 +280,42 @@ pub(super) fn foot(tray: &Tray, compact: Compact, theme: Theme, doors: &Doors) -
     if let Some(cache) = &tray.cache {
         grid = grid.child(metric("chat-usage-turn", tr!("Last turn"), last_turn(cache), theme));
     }
-    grid.child(actions(tray.gap, compact, theme, doors))
+    grid
 }
 
 /// Asking for parts stays in the tray. Opening the report or sending the compact command leaves it.
-fn actions(gap: Option<Gap>, compact: Compact, theme: Theme, doors: &Doors) -> Div {
+pub(super) fn actions(gap: Option<Gap>, compact: Compact, theme: Theme, doors: &Doors, cx: &App) -> Div {
     let Buttons { parts, look, .. } = doors.buttons.get();
-    let mut line = div().w_full().flex().items_center().mt(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim);
+    let style = ButtonCustomVariant::new(cx).foreground(theme.text_dim).active(design::press(&theme));
+    // Keep the commands whole if a translation or the busy label needs a second line.
+    let mut line = div().w_full().flex().flex_wrap().items_center().mt(px(8.0)).pt(px(8.0))
+        .border_t_1().border_color(theme.card_border.opacity(0.35));
     if let Parts::Row { wait } = parts && look != Look::Asking {
         let view = doors.view.clone();
         let label = if look == Look::Failed { Gap::Failed.ask().unwrap_or(tr!("Breakdown")) } else { tr!("Breakdown") };
-        let ask = link("chat-usage-parts", label, wait.is_none(), "/context", theme,
+        let ask = link("chat-usage-parts", label, wait.is_none(), "/context", theme, style,
             move |_, cx| drop(view.update(cx, |this, cx| this.press_context_parts(cx))), doors, false);
         let ask = if gap.is_some_and(Gap::is_only_a_link) { named(ask, || "chat-usage-gap".to_string()) } else { ask };
-        line = line.child(ask).child("·");
+        line = line.child(ask);
     }
     let view = doors.view.clone();
-    let report = link("chat-usage-report", tr!("Report"), true, "", theme,
+    let report = link("chat-usage-report", tr!("Report"), true, "", theme, style,
         move |window, cx| drop(view.update(cx, |this, cx| this.open_context_report(None, window, cx))), doors, true);
-    line = line.child(report).child(div().flex_1());
+    line = line.child(report);
     match compact {
         Compact::No => line,
         Compact::Row { wait, word } => {
             let view = doors.view.clone();
             let slash = if word == "compress" { "/compress" } else { "/compact" };
             let press = move |_: &mut Window, cx: &mut App| drop(view.update(cx, |this, cx| this.press_compact(word, cx)));
-            line.child(link("chat-usage-compact", tr!("Compact…"), wait.is_none(), slash, theme, press, doors, true))
+            line.child(link("chat-usage-compact", tr!("Compact…"), wait.is_none(), slash, theme, style, press, doors, true).ml_auto())
         }
-        Compact::Busy => line.child(link("chat-usage-compact", tr!("Compacting…"), false, "", theme, |_, _| {}, doors, false)),
+        Compact::Busy => line.child(link("chat-usage-compact", tr!("Compacting…"), false, "", theme, style, |_, _| {}, doors, false).ml_auto()),
     }
 }
 
 /// A first request needs no explanation above the footer. Keep progress and errors visible.
-pub(super) fn gap_line(gap: Gap, _: Parts, theme: Theme, _: &Doors) -> Div {
-    if gap.is_only_a_link() {
-        return div().hidden();
-    }
+pub(super) fn gap_line(gap: Gap, theme: Theme) -> Div {
     let words = div().text_size(px(12.0)).text_color(dim(theme)).child(SharedString::from(gap.words()));
     let line = div().w_full().child(named(words, || "chat-usage-gap-words".to_string()));
     named(line, || "chat-usage-gap".to_string())

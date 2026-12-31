@@ -226,9 +226,41 @@ fn the_chip_of_five_agents_stands_inside_a_window_from_480_points_with_the_clock
     assert!(over.is_empty(), "{over:#?}");
 }
 
-// More room now changes only padding. The first vendor represents all offers at every width.
+/// The preview can change with the sidebar, but the same press must still open every offer.
+#[gpui_kit::test]
+fn the_sidebar_preview_keeps_the_total_clear_and_opens_the_full_list(cx: &mut TestAppContext) {
+    use gpui_kit::AppContext as _;
+    let (_guard, handle, workspace, _) = open(cx, 1000.0, "side-preview", record(NEWEST, five()), true);
+    for width in [220.0, 230.0, 280.0] {
+        workspace.update(cx, |ws, cx| {
+            ws.config.tabs = crate::config::TabsLayout::Vertical;
+            ws.sidebar.width = Some(width);
+            cx.notify();
+        });
+        let seen = boxes(cx, handle);
+        let chip = seen["side-update-list"];
+        let mut edge = chip[0];
+        let mut keys = vec!["update-mark-claude", "update-mark-codex"];
+        assert_eq!(drawn(&seen, "update-mark-gemini"), width >= 230.0);
+        if width >= 230.0 {
+            keys.push("update-mark-gemini");
+        }
+        keys.push("update-mark-count");
+        for name in keys {
+            let item = seen[name];
+            assert!(item[0] >= edge - 0.5, "{name} overlaps its neighbour at {width}");
+            edge = item[0] + item[2];
+        }
+        assert!(edge <= chip[0] + chip[2] + 0.5, "the total stays in the chip");
+    }
+    click(cx, handle, "", "side-update-list");
+    let list = boxes(cx, handle);
+    assert!(drawn(&list, "update-list-row-app") && drawn(&list, "update-list-row-cursor"));
+}
+
+// The preview grows from two vendors to three as room allows. The total always covers every offer.
 #[test]
-fn the_footer_keeps_the_first_vendor_at_every_width() {
+fn the_footer_adds_vendors_as_the_column_grows_without_losing_the_total() {
     for board_count in [false, true] {
         for count in 1..=12 {
             let mut previous = 0;
@@ -236,10 +268,13 @@ fn the_footer_keeps_the_first_vendor_at_every_width() {
                 let shown = update_notice::foot_shown(count, column, board_count);
                 let drawn = update_notice::marks_drawn(count, shown);
                 assert!(drawn >= previous && drawn <= count);
-                assert_eq!(shown == Shown::Dot, update_notice::foot_dot(count, column, board_count));
+                assert_eq!(update_notice::tail_text(count, shown), count.to_string());
+                if (220.0..230.0).contains(&column) {
+                    assert_eq!(drawn, count.min(2));
+                }
                 previous = drawn;
             }
-            assert_eq!(previous, 1);
+            assert_eq!(previous, count.min(3));
         }
     }
 }

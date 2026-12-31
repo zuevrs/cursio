@@ -72,20 +72,20 @@ fn glass_veil(theme: Theme, band: f32) -> gpui_kit::Div {
 const HEAD_ICON: f32 = fan::MARK;
 const HEAD_ICON_GAP: f32 = fan::GAP;
 
-/// Keep the same line of controls below the larger Project gap.
-pub(super) const HEADING: f32 = 33.0;
-/// How much of a heading is left clear over its word, which sits in the line under it.
-pub(super) const HEADING_TOP: f32 = 14.0;
+/// Centre the entire hover target on the pane title, including the Bots heading.
+pub(super) const HEADING: f32 = design::PANE_HEAD_COMFORTABLE.height;
+pub(super) const HEADING_TOP: f32 = 0.0;
 pub(super) const HEAD_BUTTON: f32 = fan::MARK;
 
-/// Keep the face on the row grid while giving the pointer the full control target.
-pub(super) fn head_button(id: impl Into<gpui_kit::ElementId>, icon: &'static str, theme: Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let id = id.into();
-    let group = SharedString::from(format!("{id}-box"));
-    let face = div().id("head-face").size(px(HEAD_BUTTON)).flex_none().flex().items_center().justify_center()
-        .text_color(theme.text_faint).lit(&theme, Lit::IconButton)
-        .child(glyph(icon, controls::ICON_SMALL, theme.text_faint).group_hover(group.clone(), move |s| s.text_color(theme.text)));
-    controls::own_press(controls::hit_box(id, (HEAD_BUTTON, HEAD_BUTTON)).group(group).role(gpui_kit::Role::Button).cursor_pointer().child(face))
+/// Both headers use the same pointer target, corner and animated wash.
+pub(super) fn header_action(id: impl Into<gpui_kit::ElementId>, icon: &'static str, theme: Theme) -> controls::IconButton {
+    controls::icon_button(id, icon, theme).chrome().boxed(controls::ICON_BUTTON).lifted()
+}
+
+/// Keep the smaller sidebar glyph on the row grid without shrinking its hit target.
+pub(super) fn head_button(id: impl Into<gpui_kit::ElementId>, icon: &'static str, theme: Theme) -> controls::IconButton {
+    let button = header_action(id, icon, theme).icon_size(controls::ICON_SMALL).role(gpui_kit::Role::Button);
+    controls::own_press(button.m(px((HEAD_BUTTON - controls::ICON_BUTTON) / 2.0)))
 }
 
 const MACHINE: f32 = HEADING;
@@ -151,18 +151,19 @@ pub(super) fn cutout_ring(side: f32, theme: Theme) -> gpui_kit::Div {
 
 /// How wide the edge is that is taken to make the column wider or narrower.
 const EDGE: f32 = 6.0;
-/// How tall the foot of the column is (the filter's funnel and the way to a new tab), and how much room the list of the tabs keeps under its last row.
-pub(super) const FOOT: f32 = controls::CONTROL + design::SM;
+/// The toolbar, its padding and the separator. Quota rings reserve their own row when present.
+const FOOT_PAD: f32 = 6.0;
+pub(super) const FOOT: f32 = 1.0 + 2.0 * FOOT_PAD + controls::CONTROL;
 /// What the foot keeps clear at each side of its row.
 pub(super) const FOOT_SIDE: f32 = SIDE;
 /// How far the Board's count stands from the funnel in the foot (his A858, R6), and how wide its button is at the least: a number of one or two digits is a button of that width, and
 /// `99+` is a little wider.
-pub(super) const FUNNEL_COUNT_GAP: f32 = 2.0;
+pub(super) const FUNNEL_COUNT_GAP: f32 = design::XS;
 pub(super) const FUNNEL_COUNT_LEAST: f32 = 20.0;
 /// Reserve the widest count, its urgent dot and the gap beside the funnel.
 pub(super) const FUNNEL_COUNT_ROOM: f32 = FUNNEL_COUNT_GAP + 32.0 + design::XS + 6.0;
 /// The menu sits two points above the controls, including the margin below them.
-pub(super) const FOOT_MENU_RISE: f32 = FOOT + 2.0;
+pub(super) const FOOT_MENU_RISE: f32 = FOOT_PAD + controls::CONTROL + 2.0;
 pub(super) const LIST_END: f32 = 20.0;
 /// What the list lets for the one block that it says when no tab is listed (the eye is on and nothing is going on). The block is 32 points of
 /// its sentence with nothing under it, and 52 with `NO_AGENT_FILLS` under it on one line (68 on two: the words have the column's width less 64
@@ -2904,7 +2905,10 @@ impl Workspace {
         // The drawer's head and a list at the right edge are not that row.
         // The rule is the window's (`chrome.applies`) and not the list's own place, so that a list that is going (drawn in the frames of its fold, when the window is already one row) keeps the stack that it had.
         let head_shown = (!in_drawer && !at_right && self.sidebar.chrome.applies() && !crate::caption::windows_window()).then(|| self.sidebar.chrome.shown());
-        let head_h = head_shown.map_or(bar_row(), |_| design::list_rest().min(bar_row()));
+        // The tree supplies its own top inset. Reserve only the rest, even as the title controls fade in.
+        let head_h = head_shown.map_or(bar_row(), |_| {
+            (super::one_surface::head_middle() - HEADING / 2.0 - list_limits::TOP).max(0.0)
+        });
         let column = (f32::from(viewport.height) - head_h - FOOT - list_limits::height(limit_rows.len()) - standing_strip::height(standing_lines.len()) - if apart && head_shown.is_none() { CHIP_ROW } else { 0.0 }).max(0.0);
         self.reserve_branches(column);
         let whole = bar_row() + if apart { CHIP_ROW } else { 0.0 };
@@ -3557,11 +3561,11 @@ impl Workspace {
         // The layout button is gone from the head (fix417, his A852; its doors are the palette, the View menu and the `tabs` setting). The filter is no choice (design36,
         // his A735 and A762): its funnel is the first button of the foot, drawn whenever the list is (the drawer of a list that hides itself has the same foot), and a
         // list that is not shown has no filter to switch, so the bar's one menu has no line for it. There is no news dot on it: the rows carry the news.
-        // The funnel of the filter (`side-eye`), as Rex has it at the left of the foot row: the same 28 point round-rect as the head's buttons, lit with the neutral fill
+        // The funnel of the filter (`side-eye`), as Rex has it at the left of the foot row: a compact control, lit with the neutral fill
         // of the list while the list is only what the agents do (the accent is for the press, not for a state). A left press turns the filter, a right press opens the
         // menu of the order and of what the list keeps.
         let funnel = probe::named(
-            controls::bar_button("side-eye", assets::FILTER, theme)
+            header_action("side-eye", assets::FILTER, theme).on(Tone::Ground)
                 .selected(activity)
                 // No tip over the menu of the eye while it is open.
                 .when(self.sidebar.menu.is_none(), |btn| {
@@ -3652,7 +3656,7 @@ impl Workspace {
         // The way to a new tab, at the right of the foot row (it stood at the left until the funnel took that place, design36: Rex has its two new-tab buttons at the right).
         // A new tab that the person hid has no plus in the foot, as the strip and the capsule have none (`chrome_buttons::offered` lists it for the list too): its key and the palette's line stay.
         let plus = (!self.config.bar_buttons().has("new-tab")).then(|| probe::named(
-            controls::bar_button("new-tab", assets::PLUS, theme)
+            header_action("new-tab", assets::PLUS, theme).on(Tone::Ground)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |btn| {
                     btn.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
@@ -3691,12 +3695,12 @@ impl Workspace {
                 })),
             || "new-tab".to_string(),
         ));
-        // The foot is one row of the list's own ground: the filter's funnel at the left and the plus at the right, in the 28 point round-rects of the head.
+        // The foot is one row of the list's own ground: the filter's funnel at the left and the plus at the right, in the same controls as the head.
         // The one menu stands between the funnel and the plus while the list is in the layout (`chrome_buttons::plan`, his A858: Rex's foot has its menu there); the funnel is at
         // the left end of the row and the group at the right.
         let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
         // All updates share one footer button and one popover.
-        let update_shown = update_notice::foot_shown(self.update_mark_count(), width, board_count);
+        let update_shown = update_notice::footer_form(self.update_rows(), width, board_count);
         let update = if doors.update == Some(chrome_buttons::Home::Foot) { self.render_update_mark(update_shown, false, window, cx) } else { None };
         // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
         let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
@@ -3709,7 +3713,7 @@ impl Workspace {
         let right_widths: Vec<f32> = [
             update.as_ref().map(|_| update_notice::chip_width(self.update_mark_count(), update_shown)),
             more.as_ref().map(|_| controls::CONTROL),
-            plus.as_ref().map(|_| controls::CONTROL),
+            plus.as_ref().map(|_| controls::ICON_BUTTON),
         ]
         .into_iter()
         .flatten()
@@ -3720,10 +3724,9 @@ impl Workspace {
         // the room that they took.
         let steps_aside = foot_filter::takes_the_row(self.foot_wanted(window, cx), room);
         self.sidebar.foot_room.set(if steps_aside { foot_filter::field_room(width, 0.0, board_count) } else { room });
-        let foot = div()
+        let toolbar = div()
             .flex_none()
-            .h(px(FOOT))
-            .pb(px(design::SM))
+            .h(px(controls::CONTROL))
             .px(px(FOOT_SIDE))
             .flex()
             // `reversed` (`list_buttons`): the row is turned round and so are the two groups in it, the plus first and the funnel last.
@@ -3736,6 +3739,10 @@ impl Workspace {
             .when(!steps_aside, |foot| {
                 foot.child(div().flex().flex_none().when(reversed, |this| this.flex_row_reverse()).items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).children(plus))
             });
+        let foot = div().flex_none().flex().flex_col().py(px(FOOT_PAD))
+            .border_t_1().border_color(theme.card_border.opacity(0.35))
+            .children(limits)
+            .child(toolbar);
         let scrolling = probe::named(
             div()
                 .id("side-list")
@@ -3850,7 +3857,6 @@ impl Workspace {
                 .child(scrolling)
                 .children(plugin_note)
                 .children(standing)
-                .children(limits)
                 .child(foot)
                 .child(edge)
                 .children(over),

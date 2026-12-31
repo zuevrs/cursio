@@ -7,6 +7,14 @@ fn usage(used: u64, size: u64, cost: Option<f64>) -> chat::Usage {
     chat::Usage { used, size, cost: cost.map(|amount| chat::Cost { amount, currency: "USD".into() }) }
 }
 
+#[test]
+fn the_tray_warns_at_four_fifths_and_escalates_at_ninety_two_percent() {
+    for (used, expected) in [(799, RingTone::Calm), (800, RingTone::Warn), (919, RingTone::Warn), (920, RingTone::Danger)] {
+        let tray = tray_of(&usage(used, 1000, None), None);
+        assert_eq!(bar_tone(tray.filled.unwrap()), expected);
+    }
+}
+
 /// The two figures over the bar as the tray says them, each as the test says it: how full the window is (where the agent said enough for a share) and the count against the window.
 fn figures(percent: &str, used: &str, size: &str) -> (Option<String>, Option<String>) {
     (Some(tr_f!("{percent} full", percent = percent)), Some(tr_f!("{approx}{used} / {size} tokens", approx = "", used = used, size = size)))
