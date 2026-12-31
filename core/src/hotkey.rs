@@ -391,11 +391,36 @@ pub fn reports_release() -> bool {
     !crate::os_words::windows_keys()
 }
 
-/// Whether the key that talks in a spoken conversation (`[voice] key`) is one that the system holds for the program from any app. A Mac holds it (`Shell::register_shortcuts`). A PC holds four
-/// keys of the program (`shell/place.rs`: the window, the inbox, the next waiting agent and the quick entry) and none that talks, so what a PC says of how to talk names the button of the strip
-/// and no key that would do nothing. A test draws the system as a Mac does.
+/// Only advertise a PC shortcut after RegisterHotKey accepted it.
+#[cfg(windows)]
+static TALK_REGISTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(windows)]
+pub fn talk_registered(held: bool) {
+    TALK_REGISTERED.store(held, std::sync::atomic::Ordering::Release);
+}
+
 pub fn holds_the_talk_key() -> bool {
-    !crate::os_words::windows_keys()
+    if !crate::os_words::windows_keys() { return true }
+    #[cfg(windows)]
+    return TALK_REGISTERED.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(windows))]
+    false
+}
+
+/// Carbon may miss the last event if a modifier is released first. Read only
+/// the registered chord while its press is live, independent of keyboard layout.
+#[cfg(target_os = "macos")]
+pub fn still_held(key: Hotkey) -> bool {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
+        fn CGEventSourceFlagsState(state: i32) -> u64;
+    }
+    // SAFETY: combined session state (0) takes a virtual key code and returns values only.
+    let (down, flags) = unsafe { (CGEventSourceKeyState(0, key.code as u16), CGEventSourceFlagsState(0)) };
+    down && [(SHIFT, 17), (CTRL, 18), (ALT, 19), (CMD, 20)].into_iter()
+        .all(|(bit, shift)| key.modifiers & bit == 0 || flags & (1_u64 << shift) != 0)
 }
 
 /// Which of the shortcuts Cursio has registered is meant. The system is told
@@ -428,10 +453,11 @@ pub enum Slot {
     Capture = 16,
     /// The quick terminal: ONE terminal in a panel over any app (`[quick_terminal]`).
     QuickTerminal = 17,
+    ShareAndTalk = 18,
 }
 
 /// Every slot, in the order of their numbers: what a registration list and a test can walk through.
-pub const SLOTS: [Slot; 17] = [
+pub const SLOTS: [Slot; 18] = [
     Slot::Window,
     Slot::Voice,
     Slot::Rail,
@@ -449,6 +475,7 @@ pub const SLOTS: [Slot; 17] = [
     Slot::Tile9,
     Slot::Capture,
     Slot::QuickTerminal,
+    Slot::ShareAndTalk,
 ];
 
 #[cfg(any(not(windows), test))]
@@ -671,9 +698,9 @@ mod tests {
     }
 
     #[test]
-    fn a_pc_holds_no_key_for_talking_and_a_mac_does() {
+    fn a_pc_without_a_registration_advertises_no_talk_key() {
         assert!(holds_the_talk_key(), "a test draws the system as a Mac does, which holds the key of dictation");
-        assert!(!crate::testkit::pc_keys::as_a_pc(holds_the_talk_key), "a PC holds four keys of the program, none of which talks (`shell/place.rs`)");
+        assert!(!crate::testkit::pc_keys::as_a_pc(holds_the_talk_key), "no system registration in this test");
         assert!(holds_the_talk_key(), "and what a test says of a PC goes back with it");
     }
 
@@ -776,12 +803,14 @@ mod tests {
         let numbers: Vec<usize> = SLOTS.iter().map(|slot| *slot as usize).collect();
         // Mended to the NEW fact (b2604): the key that takes a picture of the window in front comes after the nine of the tiles, one slot of its own, so the ninth tile's is no longer the last.
         // Mended to the NEW fact (the quick terminal): its key comes after the capture's, one slot of its own, so the capture's is no longer the last.
-        assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+        // Share & Talk has its own slot after Quick Terminal.
+        assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
         assert_eq!(Slot::QuickEntry as usize, 6, "the quick-entry bar's key is the last of the window's six");
         assert_eq!(Slot::Tile1 as usize, 7, "the tiles' keys begin right after them");
-        assert_eq!(Slot::Tile9 as usize, SLOTS.len() - 2, "and the ninth is the last of the tiles");
-        assert_eq!(Slot::Capture as usize, SLOTS.len() - 1, "and the key of the capture of the window in front comes after them");
-        assert_eq!(Slot::QuickTerminal as usize, SLOTS.len(), "and the key of the quick terminal is the last of all");
+        assert_eq!(Slot::Tile9 as usize, SLOTS.len() - 3, "and the ninth is the last of the tiles");
+        assert_eq!(Slot::Capture as usize, SLOTS.len() - 2, "and the key of the capture of the window in front comes after them");
+        assert_eq!(Slot::QuickTerminal as usize, SLOTS.len() - 1);
+        assert_eq!(Slot::ShareAndTalk as usize, SLOTS.len());
         for number in 1..=9 {
             assert_eq!(Slot::tile(number).map(|slot| slot as usize), Some(6 + number), "the key of tile {number} has the slot after the one of tile {}", number - 1);
         }

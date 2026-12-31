@@ -25,7 +25,65 @@ pub mod again;
 pub mod cleanup;
 pub mod keep;
 
-/// A key held for this long was held to talk; for less, it was tapped.
+/// The one physical shortcut in flight. A late release can only finish the
+/// original talk, even if a call arrived or the recognizer ended meanwhile.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Owner {
+    Call,
+    Dictation(u64),
+    Retired,
+}
+
+#[derive(Default)]
+pub(crate) struct TalkKey {
+    held: Option<Owner>,
+}
+
+impl TalkKey {
+    pub(crate) fn down(&mut self, owner: Owner) -> bool {
+        if self.held.is_some() { return false }
+        self.held = Some(owner);
+        true
+    }
+
+    /// Device loss or cancellation ends ownership. Keep suppressing repeats
+    /// until this physical key is released.
+    pub(crate) fn retire(&mut self, id: u64) {
+        if self.held == Some(Owner::Dictation(id)) { self.held = Some(Owner::Retired); }
+    }
+
+    pub(crate) fn release(&mut self) -> Option<Owner> { self.held.take() }
+
+    pub(crate) fn active(&self) -> bool { self.held.is_some() }
+}
+
+// Voice also receives synthetic taps from the menu and the recording strip.
+// Pass the physical gesture and cached settings only through the synchronous
+// press dispatch. A permission prompt may consume it without opening a talk.
+pub(crate) struct Shortcut {
+    mode: Mode,
+    options: TranscriptOptions,
+}
+
+thread_local! {
+    static SHORTCUT: std::cell::RefCell<Option<Shortcut>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Shortcut {
+    pub(crate) fn new(voice: &crate::config::VoiceConfig, reports_release: bool) -> Self {
+        let mode = if reports_release { voice.mode } else { Mode::Toggle };
+        Self { mode, options: TranscriptOptions::from_voice(voice) }
+    }
+
+    pub(crate) fn press<R>(self, press: impl FnOnce() -> R) -> R {
+        let previous = SHORTCUT.replace(Some(self));
+        let result = press();
+        SHORTCUT.set(previous);
+        result
+    }
+}
+
+/// The legacy synthetic tap gesture. A physical Hold has no minimum duration.
 pub const HOLD: Duration = Duration::from_millis(400);
 /// Without the key held, this long without a new word is the end of it.
 pub const PAUSE: Duration = Duration::from_millis(2500);
@@ -176,6 +234,7 @@ pub struct Dictation {
     gesture: HoldOrToggle,
     transcript: TranscriptOptions,
     mode: Mode,
+    shortcut: Option<Mode>,
     draft_only: bool,
     phase: Phase,
     /// How long the last words are waited for after the audio has ended: `FINISH`, or `FINISH_PHRASES` for the talk that a recognizer of phrases hears.
@@ -194,7 +253,7 @@ pub fn tidy(words: &str) -> String {
 
 impl Dictation {
     pub fn new(mode: Mode) -> Dictation {
-        Dictation { gesture: HoldOrToggle::default(), transcript: TranscriptOptions::default(), mode, draft_only: false, phase: Phase::Idle, finish_wait: FINISH }
+        Dictation { gesture: HoldOrToggle::default(), transcript: TranscriptOptions::default(), mode, shortcut: None, draft_only: false, phase: Phase::Idle, finish_wait: FINISH }
     }
 
     /// How long the last words are waited for after the audio has ended, from the next time it does: the recognizer that hears the talk that is about to begin says how long it takes.
@@ -230,12 +289,16 @@ impl Dictation {
     pub fn step(&mut self, input: Input, now: Instant) -> Vec<Effect> {
         match (input, &mut self.phase) {
             (Input::Down, Phase::Idle) => {
+                self.shortcut = SHORTCUT.take().map(|shortcut| {
+                    self.transcript = shortcut.options;
+                    shortcut.mode
+                });
                 #[cfg(not(test))]
-                {
+                if self.shortcut.is_none() {
                     self.transcript = TranscriptOptions::from_voice(&crate::config::Config::load().0.voice);
-                    FILLER_LANGUAGE.set(self.transcript.filler_language.clone());
                 }
-                if self.mode == Mode::Auto {
+                FILLER_LANGUAGE.set(self.transcript.filler_language.clone());
+                if self.shortcut.unwrap_or(self.mode) == Mode::Auto {
                     self.gesture.reset();
                     let _ = self.gesture.down(now);
                 }
@@ -248,7 +311,8 @@ impl Dictation {
                 };
                 vec![Effect::Listen, Effect::Show(Caption::Listening(String::new()))]
             }
-            (Input::Down, Phase::Listening { held, .. }) if self.mode == Mode::Auto => {
+            (Input::Down, Phase::Listening { .. }) if self.shortcut == Some(Mode::Hold) && SHORTCUT.with(|s| s.borrow().is_some()) => Vec::new(),
+            (Input::Down, Phase::Listening { held, .. }) if self.shortcut.unwrap_or(self.mode) == Mode::Auto => {
                 let _ = self.gesture.down(now);
                 *held = true;
                 Vec::new()
@@ -261,8 +325,8 @@ impl Dictation {
             (Input::Up, Phase::Listening { since, held, text, .. }) if *held => {
                 *held = false;
                 let elapsed = now.saturating_duration_since(*since);
-                if (self.mode == Mode::Hold && elapsed >= HOLD)
-                    || (self.mode == Mode::Auto && self.gesture.up(now) == Some(Recording::Stop)) {
+                if self.shortcut == Some(Mode::Hold) || (self.shortcut.is_none() && self.mode == Mode::Hold && elapsed >= HOLD)
+                    || (self.shortcut.unwrap_or(self.mode) == Mode::Auto && self.gesture.up(now) == Some(Recording::Stop)) {
                     let text = std::mem::take(text);
                     self.finish(text, now)
                 } else {
@@ -358,6 +422,44 @@ impl Dictation {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_press_survives_repeat_and_releases_once_on_loss_or_up() {
+        let mut key = TalkKey::default();
+        for owner in [Owner::Dictation(1), Owner::Call, Owner::Dictation(2)] {
+            assert!(key.down(owner));
+            assert!(!key.down(Owner::Call));
+            assert_eq!(key.release(), Some(owner));
+            assert_eq!(key.release(), None);
+            assert!(!key.active());
+        }
+        assert!(key.down(Owner::Dictation(3)));
+        key.retire(3);
+        assert!(!key.down(Owner::Dictation(4)));
+        assert_eq!(key.release(), Some(Owner::Retired));
+        assert!(key.down(Owner::Dictation(4)));
+        key.retire(3);
+        assert_eq!(key.release(), Some(Owner::Dictation(4)));
+    }
+
+    #[test]
+    fn physical_hold_finishes_even_a_short_press_and_windows_can_toggle() {
+        let voice = crate::config::VoiceConfig::default();
+        let now = Instant::now();
+        for release in [true, false] {
+            let mut d = Dictation::new(Mode::Hold);
+            let down = |d: &mut Dictation| Shortcut::new(&voice, release).press(|| d.step(Input::Down, now));
+            assert!(down(&mut d).contains(&Effect::Listen));
+            if release {
+                assert!(down(&mut d).is_empty());
+                assert!(d.step(Input::Up, now).contains(&Effect::Stop));
+            } else {
+                assert!(down(&mut d).contains(&Effect::Stop));
+            }
+            assert!(d.step(Input::Up, now).is_empty());
+            assert!(!d.listening());
+        }
+    }
 
     #[test]
     fn auto_ignores_repeat_and_resets_after_cancellation() {

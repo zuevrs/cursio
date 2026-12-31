@@ -65,6 +65,10 @@ impl Machine {
         }
         if self.watch.is_some() && self.sound.route == Route::Speakers && sound.route == Route::Speakers
             && sound.processing != Processing::On && self.shut.is_none()
+            // The PC opens WASAPI asynchronously. Allow only the initial measurement
+            // to wait for readback. Once verified, losing it retires the watch.
+            && !(self.cfg.platform == Platform::Windows && sound.processing == Processing::Unknown
+                && self.sound.processing == Processing::Unknown)
         {
             // No readback from a running input, or processing went away. Never reopen on every tick.
             self.shut = Some(Limit::Speakers);
@@ -85,7 +89,8 @@ impl Machine {
             // new watch can establish whether its own echo control is running.
             && (self.sound.processing == Processing::Unknown || (self.watch.is_none()
                 && self.cfg.platform == Platform::Mac && self.sound.processing == Processing::Off))
-            && self.shut.is_none() && self.cfg.proven.contains(&(self.cfg.platform, Way::Cancelled))
+            && self.shut.is_none() && (self.cfg.proven.contains(&(self.cfg.platform, Way::Cancelled))
+                || (self.cfg.platform == Platform::Windows && self.cfg.proven.contains(&(Platform::Windows, Way::ActiveCancellationOnly))))
     }
 
     pub(super) fn sync_watch(&mut self, now: Instant, fx: &mut Vec<Effect>) {
@@ -109,6 +114,11 @@ impl Machine {
                 let starting = starting || matches!(fx.last(), Some(Effect::Realtime(_)));
                 if self.cfg.platform == Platform::Mac && self.sound.route == Route::Speakers && !starting {
                     return;
+                }
+                // Readback from an ordinary capture cannot authorize the next
+                // Windows watch. The driver reports that watch's own stream.
+                if self.cfg.platform == Platform::Windows && self.sound.route == Route::Speakers {
+                    self.sound.processing = Processing::Unknown;
                 }
                 self.captures += 1;
                 let id = CaptureId::new(self.call, self.captures);

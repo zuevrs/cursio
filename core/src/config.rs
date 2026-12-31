@@ -1881,6 +1881,8 @@ pub struct HotkeyConfig {
     pub enabled: bool,
     /// Modifiers and a key, joined by dashes: `ctrl-alt-w`, `cmd-shift-space`.
     pub key: String,
+    /// An independent global shortcut for the Share & Talk confirmation, empty until assigned.
+    pub share_and_talk: String,
     pub style: SummonStyle,
     /// How much of the screen's height the dropdown takes.
     pub height: f32,
@@ -1897,6 +1899,7 @@ impl Default for HotkeyConfig {
         HotkeyConfig {
             enabled: KEYS_FROM_ANY_PROGRAM_AT_START,
             key: SHOW_KEY.to_string(),
+            share_and_talk: String::new(),
             style: SummonStyle::Window,
             height: 0.5,
             hide_on_blur: None,

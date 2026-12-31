@@ -533,6 +533,12 @@ pub struct Shell {
     #[cfg(target_os = "macos")]
     voice_hotkey: Option<Hotkey>,
     voice_problem: Option<String>,
+    share_problem: Option<String>,
+    talk_key: crate::dictation::TalkKey,
+    #[cfg(target_os = "macos")]
+    key_watch: Option<Task<()>>,
+    #[cfg(target_os = "macos")]
+    _share_registration: Option<hotkey::Registration>,
     /// The key that brings the card of the agent that wants the user most.
     #[cfg(target_os = "macos")]
     inbox_hotkey: Option<Hotkey>,
@@ -869,6 +875,12 @@ impl Shell {
             #[cfg(target_os = "macos")]
             voice_hotkey: None,
             voice_problem: None,
+            share_problem: None,
+            talk_key: Default::default(),
+            #[cfg(target_os = "macos")]
+            key_watch: None,
+            #[cfg(target_os = "macos")]
+            _share_registration: None,
             #[cfg(target_os = "macos")]
             inbox_hotkey: None,
             inbox_problem: None,
@@ -2302,6 +2314,9 @@ impl Shell {
     fn apply_config(&mut self, new: Config, window: &mut Window, cx: &mut Context<Self>) {
         let mut new = new;
         new.font.settle_for(crate::termfont::installed(cx));
+        if new.voice.key != self.config.voice.key || new.voice.mode != self.config.voice.mode || !new.voice.enabled {
+            self.release_talk_key(window, cx);
+        }
         let old = std::mem::replace(&mut self.config, new.clone());
         // The check beside Secure Keyboard Entry in the Cursio menu is the key's own.
         crate::app::show_secure_keyboard_entry_checked(new.secure_keyboard_entry, cx);
@@ -2558,6 +2573,7 @@ impl Shell {
         let new = &self.config;
         let changed = new.hotkey.enabled != old.hotkey.enabled
             || new.hotkey.key != old.hotkey.key
+            || new.hotkey.share_and_talk != old.hotkey.share_and_talk
             || new.voice.enabled != old.voice.enabled
             || new.voice.key != old.voice.key
             || new.rail.key != old.rail.key
@@ -2988,6 +3004,8 @@ impl Shell {
         self.give_back_tile_keys();
         self._registration = None;
         self._voice_registration = None;
+        self._share_registration = None;
+        self.share_problem = None;
         self._inbox_registration = None;
         self._region_registration = None;
         self._waiting_registration = None;
@@ -3122,6 +3140,13 @@ impl Shell {
                 }
             }
         }
+        let share = self.config.hotkey.share_and_talk.trim();
+        if !share.is_empty() {
+            match hotkey::parse(share).and_then(|key| hotkey::register(hotkey::Slot::ShareAndTalk, key, summon::share_and_talk_key)) {
+                Ok(registration) => self._share_registration = Some(registration),
+                Err(error) => self.share_problem = Some(tr_f!("{name}: {} is not available: {error}", share, name = tr!("Share & Talk"), error = error)),
+            }
+        }
         // The keys of the tiles come last: a key that a person gave to something else is theirs, and the tile that it was is shown without it.
         self.keep_tile_keys(self.tiles_with_keys());
     }
@@ -3131,6 +3156,7 @@ impl Shell {
         [
             &self.hotkey_problem,
             &self.voice_problem,
+            &self.share_problem,
             &self.inbox_problem,
             &self.region_problem,
             &self.capture_problem,
@@ -3205,10 +3231,19 @@ impl Shell {
             Command::ToggleFullscreen => {
                 self.set_over_fullscreen(!self.over_fullscreen, window, cx);
             }
-            #[cfg(any(not(windows), test))]
-            Command::VoiceDown => self.voice_key(true, window, cx),
-            #[cfg(any(not(windows), test))]
-            Command::VoiceUp => self.voice_key(false, window, cx),
+            Command::VoiceDown => self.press_talk_key(window, cx),
+            Command::VoiceUp => self.release_talk_key(window, cx),
+            Command::ShareAndTalk => {
+                if self.shortcuts_paused { return }
+                // Snapshot before show() changes the system's foreground app.
+                if self.welcome.is_none() && self.config.voice.enabled && !self.call_blocks_draft(cx)
+                    && !self.voice.has_the_microphone() && let Some(workspace) = self.workspace()
+                    && crate::summon::offer_share(workspace.read(cx), cx)
+                {
+                    cx.refresh_windows();
+                }
+                self.show(window, cx);
+            }
             // From the menu: a tap, which listens until it is done or told.
             Command::Dictate => {
                 if self.call_refuses_dictation(cx) {
@@ -3496,6 +3531,7 @@ impl Shell {
         self.tell_presence(window, cx);
         // The versions of the agents are read again when the window comes back after a minute away: an update or a copy may have changed the programs meanwhile.
         let active = window.is_window_active();
+        if !active { self.release_talk_key(window, cx); }
         self.local().update(cx, |workspace, cx| workspace.window_front(active, cx));
         // A spoken conversation is not heard behind the person's back: it stands still while the window is not the one in front.
         self.call_focus(window, cx);
@@ -5400,6 +5436,52 @@ impl Shell {
 
     // ---- dictation -----------------------------------------------------------
 
+    fn press_talk_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dictation::Owner;
+        if self.shortcuts_paused || !self.config.voice.enabled || self.talk_key.active() { return }
+        let call = self.call_owns_the_key();
+        let release = hotkey::reports_release();
+        if call {
+            self.call_hotkey(true, window, cx);
+        } else {
+            let shortcut = crate::dictation::Shortcut::new(&self.config.voice, release);
+            shortcut.press(|| self.voice_key(true, window, cx));
+        }
+        if !release { return }
+        self.talk_key.down(if call { Owner::Call } else { Owner::Dictation(self.voice.talks()) });
+        #[cfg(target_os = "macos")]
+        if !self.scripted && let Some(key) = self.voice_hotkey {
+            self.key_watch = Some(cx.spawn_in(window, async move |this, cx| {
+                let mut last = SystemTime::now();
+                loop {
+                    cx.background_executor().timer(Duration::from_millis(32)).await;
+                    let reset = !matches!(last.elapsed(), Ok(gap) if gap <= Duration::from_secs(2));
+                    last = SystemTime::now();
+                    let held = !reset && hotkey::still_held(key);
+                    if !matches!(this.update_in(cx, |this, window, cx| {
+                        if held && !this.shortcuts_paused && this.voice_hotkey == Some(key) { return true }
+                        this.release_talk_key(window, cx);
+                        false
+                    }), Ok(true)) { break }
+                }
+            }));
+        }
+    }
+
+    fn release_talk_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::dictation::Owner;
+        #[cfg(target_os = "macos")]
+        { self.key_watch = None; }
+        match self.talk_key.release() {
+            Some(Owner::Call) if self.call_owns_the_key() => self.call_hotkey(false, window, cx),
+            Some(Owner::Dictation(id)) if self.voice.talks() == id && self.voice.listening() => {
+                let typed = self.voice.released(Instant::now());
+                self.voice_moved(typed, window, cx);
+            }
+            _ => {}
+        }
+    }
+
     /// The dictation key went down, or came up.
     pub fn voice_key(&mut self, down: bool, window: &mut Window, cx: &mut Context<Self>) {
         // While a spoken conversation is going on the key is its: what is held is the person's turn to talk, and dictation is not begun beside it.
@@ -5476,6 +5558,7 @@ impl Shell {
     /// time for as long as it is going on.
     fn voice_moved(&mut self, typed: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.voice.has_the_microphone() {
+            self.talk_key.retire(self.voice.talks());
             self.dictation_input = None;
         }
         if let Some(words) = typed {
@@ -5515,6 +5598,7 @@ impl Shell {
             self.type_dictated(&words, window, cx);
         }
         if !self.voice.has_the_microphone() {
+            self.talk_key.retire(self.voice.talks());
             self.dictation_input = None;
         }
         // The sound of a failed talk that is held lives for two minutes, and for as long as the place of its words does (`dictation_retry.rs`).

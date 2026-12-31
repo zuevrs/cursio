@@ -2,6 +2,7 @@
 //! shortcut and the menu bar icon ask for, and where the drop-down window
 //! goes.
 
+use crate::screen::attended_ui as share;
 use futures::channel::mpsc::UnboundedSender;
 use std::sync::Mutex;
 
@@ -26,9 +27,7 @@ pub enum Command {
     #[cfg(any(not(windows), test))]
     ToggleFullscreen,
     /// The dictation key went down, or came up.
-    #[cfg(any(not(windows), test))]
     VoiceDown,
-    #[cfg(any(not(windows), test))]
     VoiceUp,
     /// Start dictating, or finish, from the menu.
     Dictate,
@@ -67,6 +66,7 @@ pub enum Command {
     ServerStatus,
     /// `Retry` in the strip over a Thread's field after a dictation failed and its sound was kept: the sound is heard again, on this computer only (`dictation::keep`).
     DictateRetry,
+    ShareAndTalk,
 }
 
 impl Command {
@@ -98,6 +98,7 @@ impl Command {
             Command::ToggleQuickTerminal => 20,
             Command::ServerStatus => 21,
             Command::DictateRetry => 22,
+            Command::ShareAndTalk => 23,
         }
     }
 
@@ -126,6 +127,7 @@ impl Command {
             20 => Command::ToggleQuickTerminal,
             21 => Command::ServerStatus,
             22 => Command::DictateRetry,
+            23 => Command::ShareAndTalk,
             tag if (TILE_TAGS + 1..=TILE_TAGS + 9).contains(&tag) => Command::Tile((tag - TILE_TAGS) as u8),
             _ => return None,
         })
@@ -158,10 +160,100 @@ pub fn shortcut(down: bool) {
 }
 
 /// The shortcut for dictation went down, or came up.
-#[cfg(any(not(windows), test))]
-#[cfg(unix)]
 pub fn dictation_key(down: bool) {
     send(if down { Command::VoiceDown } else { Command::VoiceUp });
+}
+
+pub fn share_and_talk_key(down: bool) {
+    if down { send(Command::ShareAndTalk); }
+}
+
+/// Select only. The Thread's existing preview checks the recipient again
+/// and asks for Share, Share & Talk or Cancel before starting anything.
+pub(crate) fn offer_share(workspace: &crate::workspace::Workspace, cx: &gpui_kit::App) -> bool {
+    if !share::connected() || !crate::voice::call::is_supported()
+        || !share::with(|ui| matches!(ui.step(), share::Step::Idle | share::Step::Ended(_)))
+    {
+        return false;
+    }
+    let Some(owner) = workspace.focused_thread_name() else { return false };
+    let Some(chat) = workspace.front_panes().into_iter()
+        .filter(|(machine, pane)| machine.is_none() && workspace.voice_pane_in_front(*pane))
+        .filter_map(|(_, pane)| workspace.voice_chat_to_stop(pane))
+        .find(|chat| crate::screen::attended::thread_name(chat.entity_id().as_u64()) == owner)
+    else { return false };
+    let Some(vendor) = chat.read(cx).attended_agent(cx).and_then(crate::vendors::by_key) else { return false };
+    let Some((source, listed)) = foreground() else { return false };
+    let scope = share::Scope::Window { id: source.id, app: source.app, title: source.title };
+    let agent = vendor.spec().display_name.to_string();
+    if !share::with(|ui| preview(ui, &owner, agent, &scope)) { return false }
+    share::chosen(&owner, &scope, Some(listed));
+    true
+}
+
+fn preview(ui: &mut share::Ui, owner: &str, agent: String, scope: &share::Scope) -> bool {
+    // Recheck under the same lock as the choice. A repeat cannot replace
+    // another preview, stop a live lease or change the selected recipient.
+    if scope.is_display() || !matches!(ui.step(), share::Step::Idle | share::Step::Ended(_)) { return false }
+    let recipient = share::Recipient { agent, computer: None };
+    ui.choose(owner, recipient, scope.clone(), share::Asked::Person).is_ok()
+}
+
+#[cfg(not(all(windows, not(test))))]
+fn foreground() -> Option<(crate::screen::Window, crate::screen::Program)> {
+    let eyes = crate::window_capture::eyes_of_the_run();
+    let front = eyes.front()?;
+    if front.is_cursio() || !eyes.may_record() { return None }
+    let window = crate::window_capture::choices(&*eyes, usize::MAX).into_iter().find(|window| front.owns(window))?;
+    let started = eyes.began(window.pid);
+    #[cfg(target_os = "macos")]
+    if started.is_none() { return None }
+    let program = crate::screen::Program { pid: window.pid, started };
+    Some((window, program))
+}
+
+#[cfg(all(windows, not(test)))]
+fn foreground() -> Option<(crate::screen::Window, crate::screen::Program)> {
+    use windows::Win32::Foundation::{HWND, RECT};
+    use windows::Win32::UI::HiDpi::GetDpiForWindow;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowDisplayAffinity, GetWindowTextW, GetWindowThreadProcessId};
+
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmGetWindowAttribute(hwnd: HWND, attribute: u32, value: *mut RECT, size: u32) -> i32;
+    }
+    const DWMWA_EXTENDED_FRAME_BOUNDS: u32 = 9;
+    // SAFETY: read the current foreground handle and its caption into a bounded buffer.
+    // The chooser supplies a ticket bound to process creation time, never a raw HWND.
+    let hwnd = unsafe { GetForegroundWindow() };
+    let mut pid = 0;
+    if hwnd.is_invalid() || unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) } == 0 || pid == std::process::id() {
+        return None;
+    }
+    // Match the exact frame used for the ticket. A protected or omitted window
+    // must not silently select a sibling with the same caption.
+    let mut frame = RECT::default();
+    let mut affinity = 0;
+    let dpi = unsafe { GetDpiForWindow(hwnd) };
+    if dpi == 0 || unsafe { GetWindowDisplayAffinity(hwnd, &mut affinity) }.is_err() || affinity != 0
+        || unsafe { DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &mut frame, size_of::<RECT>() as u32) } != 0
+    { return None }
+    let scale = f64::from(dpi) / 96.0;
+    let mut title = [0u16; 512];
+    let length = unsafe { GetWindowTextW(hwnd, &mut title) };
+    if length <= 0 { return None }
+    let title = String::from_utf16(&title[..length as usize]).ok()?;
+    let offered = crate::screen::attended_win::offered(256);
+    let mut matches = offered.windows.into_iter().filter(|w| {
+        w.pid == pid as i32 && w.title == title.trim()
+            && w.x == f64::from(frame.left) / scale && w.y == f64::from(frame.top) / scale
+            && w.width == (f64::from(frame.right) - f64::from(frame.left)) / scale
+            && w.height == (f64::from(frame.bottom) - f64::from(frame.top)) / scale
+    });
+    let window = matches.next()?;
+    if matches.next().is_some() || unsafe { GetForegroundWindow() } != hwnd { return None }
+    let program = crate::screen::Program { pid: window.pid, started: None };
+    Some((window, program))
 }
 
 /// The shortcut for the inbox went down, or came up.
@@ -424,6 +516,23 @@ mod tests {
     }
 
     #[test]
+    fn share_shortcut_only_previews_the_original_window_once() {
+        let mut ui = share::Ui::new();
+        let original = share::Scope::Window { id: 21, app: "Editor".into(), title: "Draft".into() };
+        let other = share::Scope::Window { id: 22, app: "Editor".into(), title: "Next".into() };
+        assert!(preview(&mut ui, "one", "Codex".into(), &original));
+        let stamp = ui.control_stamp();
+        assert!(!preview(&mut ui, "one", "Codex".into(), &other));
+        assert!(!preview(&mut ui, "two", "Codex".into(), &other));
+        assert_eq!(stamp, ui.control_stamp());
+        assert!(matches!(ui.step(), share::Step::Preview(p) if p.scope == original && p.reach == share::Reach::Look));
+        assert!(ui.live().is_none());
+        let _ = ui.intend(share::Intent::Cancel);
+        assert!(ui.live().is_none());
+        assert!(preview(&mut ui, "two", "Codex".into(), &other));
+    }
+
+    #[test]
     fn menu_items_carry_the_command_as_a_number() {
         for command in [
             Command::Toggle,
@@ -450,6 +559,7 @@ mod tests {
             Command::ToggleQuickTerminal,
             Command::ServerStatus,
             Command::DictateRetry,
+            Command::ShareAndTalk,
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
@@ -462,7 +572,9 @@ mod tests {
         // Mac's server stands): it took 21, and 22 is the first now. Mended again (the strip of a failed dictation whose sound is held): `Retry` took 22, and 23 is the first now.
         assert_eq!((Command::ToggleQuickTerminal.tag(), Command::ServerStatus.tag()), (20, 21));
         assert_eq!(Command::DictateRetry.tag(), 22);
-        assert_eq!(Command::from_tag(23), None);
+        // The global Share & Talk entry uses 23.
+        assert_eq!(Command::ShareAndTalk.tag(), 23);
+        assert_eq!(Command::from_tag(24), None);
         // The tiles' keys have their own numbers, 101 to 109, and no tenth.
         assert_eq!((Command::Tile(1).tag(), Command::Tile(9).tag()), (101, 109));
         assert_eq!((Command::from_tag(100), Command::from_tag(110)), (None, None));

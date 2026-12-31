@@ -21,6 +21,7 @@ use std::time::Duration;
 
 pub struct WindowsInput {
     mic: WindowsMic,
+    readback: Option<Box<dyn Fn(bool) -> Processing + Send + Sync>>,
     /// The captures that are open, each with its claim on the microphone of the program.
     held: Vec<(CaptureId, MicHold)>,
     /// How many microphones of dictation and of the trial of Settings are open now: the program's own count, which a test swaps for the one that it wants.
@@ -48,13 +49,14 @@ impl WindowsInput {
     /// The microphone and recognizers of this PC's own Windows.
     #[cfg(windows)]
     pub fn system() -> WindowsInput {
-        WindowsInput { mic: WindowsMic::system(), held: Vec::new(), dictating: listening_for_dictation }
+        let (mic, read) = WindowsMic::observed();
+        WindowsInput { mic, readback: Some(Box::new(read)), held: Vec::new(), dictating: listening_for_dictation }
     }
 
     /// The input over a port of a test, in a program where nothing dictates.
     #[cfg(test)]
     pub fn over(mic: WindowsMic) -> WindowsInput {
-        WindowsInput { mic, held: Vec::new(), dictating: || 0 }
+        WindowsInput { mic, readback: None, held: Vec::new(), dictating: || 0 }
     }
 
     /// The same, in a program where `count` microphones of dictation are open.
@@ -103,8 +105,8 @@ impl Microphone for WindowsInput {
     }
 
     fn processing(&self) -> Processing {
-        // No verified AEC. Off also prevents opening a speaker watch just to probe it.
-        Processing::Off
+        let watching = self.held.iter().any(|(id, _)| self.mic.is_watching(*id));
+        self.readback.as_ref().map_or(Processing::Unknown, |read| read(watching))
     }
 
     fn watch(&mut self, id: CaptureId) -> Result<(), String> {
@@ -123,6 +125,16 @@ impl Microphone for WindowsInput {
 
     fn adopt(&mut self, watch: CaptureId, id: CaptureId, preroll: Duration, language: &str, on_device: bool) -> Result<(), String> {
         let watching = self.mic.is_watching(watch);
+        // Recheck before any buffered audio reaches recognition. The last
+        // batch of levels may have raced a route or effects change.
+        #[cfg(windows)]
+        if watching && self.readback.is_some() {
+            use crate::voice::turns::{Routes, SystemRoutes};
+            if !self.processing().permits_watch(SystemRoutes.route()) {
+                self.unwatch(watch);
+                return Err(crate::speech::windows::Trouble::DeviceLost.say());
+            }
+        }
         if let Err(why) = self.mic.adopt(watch, id, preroll, language, on_device) {
             if watching { self.let_go(watch); }
             return Err(why);
@@ -193,9 +205,20 @@ mod interruptions {
     use std::time::Instant;
 
     #[test]
-    fn only_headphones_and_headsets_allow_speech_over_playback() {
+    fn losing_the_live_effect_immediately_closes_the_speaker_path() {
+        let mut mic = WindowsInput::over(WindowsMic::with(Fake::english()));
+        for state in [Processing::Unknown, Processing::On, Processing::Off, Processing::On, Processing::Unknown] {
+            mic.readback = Some(Box::new(move |_| state));
+            let sound = Sound { route: Route::Speakers, watch: mic.can_watch(), processing: mic.processing() };
+            assert_eq!(decide(Platform::Windows, true, true, &sound, PROVEN).is_ok(), state == Processing::On);
+        }
+    }
+
+    #[test]
+    fn without_live_evidence_only_headphones_and_headsets_allow_speech_over_playback() {
         let mic = WindowsInput::over(WindowsMic::with(Fake::english()));
-        assert_eq!(mic.processing(), Processing::Off);
+        // An unopened stream has no effect readback.
+        assert_eq!(mic.processing(), Processing::Unknown);
         for factor in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, u32::MAX] {
             let sound = Sound { route: WindowsInput::output_route(factor), watch: mic.can_watch(), processing: mic.processing() };
             assert_eq!(decide(Platform::Windows, true, true, &sound, PROVEN).is_ok(), matches!(factor, 3 | 5));

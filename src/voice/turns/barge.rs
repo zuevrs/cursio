@@ -66,6 +66,22 @@ pub enum Processing {
     On,
 }
 
+#[cfg(any(windows, test))]
+impl Processing {
+    /// An enabled effect on an unbound or changed render route is inconclusive.
+    pub(crate) fn windows_aec(effect: Option<bool>, bound: bool) -> Self {
+        match (effect, bound) {
+            (Some(true), true) => Self::On,
+            (Some(false), _) => Self::Off,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub(crate) fn permits_watch(self, route: Route) -> bool {
+        matches!(route, Route::Headphones | Route::Headset) || (route == Route::Speakers && self == Self::On)
+    }
+}
+
 /// The sound path at one moment, with whether the microphone can be watched at all.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Sound {
@@ -85,8 +101,8 @@ pub enum Way {
     /// One device is both where the voice goes and where the microphone is (`Route::Headset`): a headset keeps the voice out and a speakerphone does not, and the system does not say which, so what
     /// was tried on wired headphones is no proof of it.
     Headset,
-    /// Policy only. Accept an already processed capture without granting the speaker probe
-    /// that Machine::can_measure_processing opens for Way::Cancelled.
+    /// Windows may measure the stream during startup. Only active cancellation
+    /// on the verified speaker route can authorize an interruption.
     ActiveCancellationOnly,
 }
 
@@ -172,7 +188,8 @@ pub fn decide(platform: Platform, asked: bool, hands_free: bool, sound: &Sound, 
     let open: Vec<Way> = [
         sound.route.isolated().then_some(Way::Isolated),
         (sound.route == Route::Headset).then_some(Way::Headset),
-        (sound.processing == Processing::On).then_some(Way::Cancelled),
+        (sound.processing == Processing::On && (platform != Platform::Windows || sound.route == Route::Speakers))
+            .then_some(Way::Cancelled),
     ]
     .into_iter()
     .flatten()
@@ -217,12 +234,28 @@ mod tests {
             for (route, way) in [(Route::Headphones, Way::Isolated), (Route::Headset, Way::Headset)] {
                 assert_eq!(decide(platform, true, true, &sound(route, Processing::Off), PROVEN), Ok(way));
             }
-            for route in [Route::Unknown, Route::Other, Route::Speakers] {
-                // Both platforms now admit cancellation confirmed by the live capture.
-                assert_eq!(decide(platform, true, true, &sound(route, Processing::On), PROVEN), Ok(Way::Cancelled));
+            assert_eq!(decide(platform, true, true, &sound(Route::Speakers, Processing::On), PROVEN), Ok(Way::Cancelled));
+            // Windows readback only establishes a known render route.
+            for route in [Route::Unknown, Route::Other] {
+                assert_eq!(decide(platform, true, true, &sound(route, Processing::On), PROVEN).is_ok(), platform == Platform::Mac);
             }
         }
         assert!(!offered(Platform::Other, PROVEN));
+    }
+
+    #[test]
+    fn windows_requires_both_the_effect_and_its_render_reference() {
+        for (effect, bound, expected) in [
+            (None, false, Processing::Unknown), (None, true, Processing::Unknown),
+            (Some(false), true, Processing::Off), (Some(true), false, Processing::Unknown),
+            (Some(true), true, Processing::On),
+        ] {
+            let state = Processing::windows_aec(effect, bound);
+            assert_eq!(state, expected);
+            for route in [Route::Speakers, Route::Unknown, Route::Other, Route::Headphones, Route::Headset] {
+                assert_eq!(state.permits_watch(route), decide(Platform::Windows, true, true, &sound(route, state), PROVEN).is_ok());
+            }
+        }
     }
 
     #[test]
