@@ -610,7 +610,7 @@ mod model {
 
     /// The callback runs between receipt of the actual POST and its response.
     /// A zero status holds the connection until the client's deadline.
-    fn serve<T>(code: u16, content: Value, received: impl FnOnce(Value) + Send, run: impl FnOnce() -> T) -> T {
+    fn serve<T>(code: u16, content: Value, received: impl FnOnce(Value) + std::marker::Send, run: impl FnOnce() -> T) -> T {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         std::thread::scope(|scope| {
