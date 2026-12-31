@@ -267,7 +267,17 @@ fn a_go_on_that_was_pressed_with_the_pause_while_the_yes_was_made_lets_the_lease
     assert!(scene.press(ui::Intent::Resume));
     run_all(&scene.queue);
 
-    assert_eq!((scene.held(), scene.shown()), (None, None), "the person's last press was a go on");
+    // The queued Resume belongs to the old lease. It cannot authorize the replacement.
+    assert_eq!((scene.held(), scene.shown()), (Some(Pause::Person), Some(ui::PauseWhy::Person)));
+    assert_eq!(scene.kinds(), ["Lent", "Ended", "Lent", "Held"]);
+    assert!(scene.platform_holds_what_it_armed());
+    assert!(scene.machine.said().iter().all(|line| line != "allow_resume" && line != "call resume"));
+
+    // Only a new press on the replacement may release the platform and both pause indicators.
+    assert!(scene.press(ui::Intent::Resume));
+    run_all(&scene.queue);
+    assert_eq!((scene.held(), scene.shown()), (None, None));
+    assert_eq!(scene.machine.said().iter().filter(|line| *line == "allow_resume").count(), 1);
     assert_eq!(scene.kinds(), ["Lent", "Ended", "Lent", "Held", "Resumed"]);
 }
 
@@ -277,11 +287,16 @@ fn a_stop_that_was_pressed_after_a_pause_while_the_yes_was_made_leaves_nothing_l
     scene.look();
     scene.lets_it_work();
     assert!(scene.press(ui::Intent::Pause));
+    let before_stop = scene.machine.said().len();
     assert!(scene.press(ui::Intent::Stop));
+    // Stop revokes input synchronously, before any queued work can run.
+    assert!(scene.machine.said()[before_stop..].iter().any(|line| line == "revoke"));
     run_all(&scene.queue);
 
-    assert_eq!(scene.live.controller().lease_of(THREAD), None, "the yes was taken back as soon as it was made");
+    assert_eq!(scene.live.controller().lease_of(THREAD), None);
     let step = scene.strip.0.locked().step().clone();
     assert!(matches!(&step, ui::Step::Ended(ended) if ended.why == ui::EndWhy::Person), "{step:?}");
-    assert_eq!(scene.kinds(), ["Lent", "Ended", "Lent", "Ended"], "the lease that was made was not held back, it was taken back");
+    // Stop fences the queued upgrade. Only the original lease was armed, held and ended.
+    assert_eq!(scene.machine.said().iter().filter(|line| line.starts_with("arm ")).count(), 1);
+    assert_eq!(scene.kinds(), ["Lent", "Held", "Ended"]);
 }

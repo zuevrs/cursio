@@ -114,6 +114,11 @@ impl Told {
         self.strip.apply(ui::Event::Granted { frame: None });
     }
 
+    fn intend_resume(&mut self) {
+        // Only a local Resume press authorizes its acknowledgment to clear the current pause.
+        assert_eq!(self.strip.intend(ui::Intent::Resume), Some(ui::Request::Resume));
+    }
+
     fn hear(&mut self, event: &attended::Event) {
         tell(&mut self.strip, &mut self.asks, event);
     }
@@ -280,7 +285,11 @@ fn a_pause_drops_the_ring_and_nothing_rung_while_it_holds_comes_back_when_it_end
     // A point that was on its way when the person's hands came back is not rung.
     told.hear(&pointed(THREAD, &cancel));
     assert_eq!(told.ring(), None);
+    // A late acknowledgment alone must leave the new hold in place.
+    told.hear(&resumed(THREAD));
+    assert_eq!((told.ring(), told.paused()), (None, Some(ui::PauseWhy::Typing)));
     // Going on rings nothing: the agent looks again before it points.
+    told.intend_resume();
     told.hear(&resumed(THREAD));
     assert_eq!((told.ring(), told.paused()), (None, None));
     told.hear(&pointed(THREAD, &cancel));
@@ -396,6 +405,12 @@ impl Joined {
         };
         let said = if allow { self.rig.controller.approve(&thread, &id) } else { self.rig.controller.decline(&thread, &id) };
         said.expect("the answer is taken");
+    }
+
+    fn resume(&self) {
+        // Release the strip lock before the controller calls its subscriber.
+        self.told.locked().intend_resume();
+        self.rig.controller.resume(THREAD).expect("the person goes on");
     }
 
     fn paused(&self) -> Option<ui::PauseWhy> {
@@ -545,7 +560,7 @@ fn a_pause_drops_the_ring_and_neither_a_late_point_nor_going_on_brings_it_back_a
     assert_eq!((late["ok"].clone(), code(&late)), (json!(false), "paused"), "{late}");
     assert_eq!(joined.ring(), None);
 
-    joined.rig.controller.resume(THREAD).expect("the person goes on");
+    joined.resume();
     assert_eq!((joined.paused(), joined.ring()), (None, None));
     let frame = joined.look();
     assert_eq!(joined.show(&frame, "Delete")["ok"], true);
@@ -578,7 +593,7 @@ fn a_lease_for_looking_points_and_rings_but_never_presses_and_asks_the_person_on
 
 #[test]
 fn a_press_the_person_said_yes_to_still_goes_through_the_guard_and_is_done_once() {
-    let (joined, eyes) = Joined::guarded(Fake::new("Fixture"), Authority::Do);
+    let (mut joined, eyes) = Joined::guarded(Fake::new("Fixture"), Authority::Do);
     let frame = joined.look();
 
     // What cannot be taken back is asked about, and nothing is pressed until it is answered.
@@ -595,8 +610,24 @@ fn a_press_the_person_said_yes_to_still_goes_through_the_guard_and_is_done_once(
     assert_eq!((denied["ok"].clone(), code(&denied)), (json!(false), "denied"), "{denied}");
     assert!(joined.rig.fake.clicks().is_empty());
 
-    // Back at this Thread the guard lets the press through, once: the next is asked about again.
+    // Acting while another Thread is selected revokes the grant. Returning cannot restore its approval.
     *eyes.thread.locked() = Some(THREAD.to_string());
+    let retired = joined.click(&frame, "Delete");
+    assert_eq!((retired["ok"].clone(), code(&retired)), (json!(false), "revoked"), "{retired}");
+    assert!(joined.rig.fake.clicks().is_empty());
+
+    // A new grant and look require a separate approval before exactly one Delete.
+    let old = joined.grant.lease.clone();
+    joined.grant = joined.rig.grant(THREAD, Authority::Do);
+    assert_ne!(joined.grant.lease, old);
+    let frame = joined.look();
+    let waits = joined.click(&frame, "Delete");
+    assert_eq!(code(&waits), "needs_approval", "{waits}");
+    let fresh = joined.asked().expect("a new Delete question");
+    assert_ne!(fresh.id, asked.id);
+    assert_eq!((fresh.kind, fresh.target.label.as_str()), (ui::AskKind::Risky(ui::Risk::Delete), "Delete"));
+    joined.answers(true);
+    assert!(joined.rig.fake.clicks().is_empty());
     assert_eq!(joined.click(&frame, "Delete")["ok"], true);
     assert_eq!(joined.rig.fake.clicks(), vec!["Delete".to_string()]);
     assert_eq!((joined.ring(), joined.asked()), (None, None));
@@ -631,7 +662,7 @@ fn a_share_from_its_yes_to_its_stop_rings_and_clears_in_the_order_the_controller
     note("press done", &joined);
     joined.rig.ask(&Asker::new(THREAD, Caller::Person), json!({ "v": 1, "op": "pause" }));
     note("pause", &joined);
-    joined.rig.controller.resume(THREAD).expect("goes on");
+    joined.resume();
     note("go on", &joined);
     joined.rig.controller.signal(Signal::Stop);
     note("stop", &joined);
@@ -868,6 +899,8 @@ fn the_bridge_rings_what_the_controller_told_on_its_own_strip_and_what_is_told_o
 #[test]
 fn a_point_is_asked_of_the_platform_as_a_point_and_a_press_only_once_the_guard_and_the_person_have_said_yes() {
     let scene = guarded();
+    // The next press can ask again only after a complete observation of the previous one.
+    scene.open.live.look_after_steps();
     scene.bridge.request(scene.share());
 
     // A lease for looking points, and is refused a press before the platform is asked for it.
@@ -897,7 +930,10 @@ fn a_point_is_asked_of_the_platform_as_a_point_and_a_press_only_once_the_guard_a
 
     // The press is asked of the platform when the agent asks again, once the guard has let it through: and the next one is asked about again.
     let (done, was_error) = scene.press("Save");
+    // A readable, unchanged Save allows checking the goal without claiming a change.
     assert!(!was_error, "{done}");
+    assert_eq!(done["evidence"]["next"], "check_goal", "{done}");
+    assert_eq!(done["effect"], "unchanged", "{done}");
     assert_eq!(scene.given("act"), 1);
     let (again, _) = scene.press("Save");
     assert_eq!(again["ok"], false, "{again}");

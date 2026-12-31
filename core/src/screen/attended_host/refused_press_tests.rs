@@ -45,6 +45,8 @@ fn covered_window() -> Window {
     let agent = Arc::new(AgentAdapter::standing_in(Arc::new(Attended::new())));
     let policy: Arc<dyn Adapter> = Arc::new(|_: &Value| Response::yes("allowed").to_value());
     let live = Live::open(Consent::when(true), Some(policy), machine.clone(), agent).expect("it opens");
+    // Observe the eventual authorized press just as the station does.
+    live.look_after_steps();
     live.thread_began(THREAD, "claude", &initialize(), true).expect("the Thread is bound");
     live.share(THREAD, 7, Authority::Do, 60_000).expect("the person's yes is taken");
     Window { live, machine, covered, _alone: alone }
@@ -85,6 +87,9 @@ fn after_a_refused_named_press_a_look_and_a_press_by_selector_are_held_until_the
     ears.agent_works(false);
     assert_eq!(ears.typed("I want you to save the file"), Hearing::Go);
     let (pressed, was_error) = call(&open, by_selector);
+    // The newly requested press has a complete readback even though Save stays enabled.
     assert!(!was_error && pressed["ok"] == true, "{pressed}");
+    assert_eq!(pressed["evidence"]["next"], "check_goal", "{pressed}");
+    assert_eq!(pressed["effect"], "unchanged", "{pressed}");
     assert_eq!(presses(&open), 2);
 }

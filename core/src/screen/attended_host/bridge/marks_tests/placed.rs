@@ -115,6 +115,8 @@ fn a_pause_of_the_persons_stays_a_pause_and_a_move_after_it_draws_and_brings_bac
         told.hear(&pointed(THREAD, &cancel()));
         tell_moved(&mut told.strip, &mut told.asks, THREAD, stood(500.0));
         assert_eq!((told.paused(), told.ring()), (paused, None), "{why:?}");
+        // Moving the window cannot stand in for the person's Resume.
+        told.intend_resume();
         told.hear(&resumed(THREAD));
         assert_eq!(told.paused(), None, "{why:?}");
     }

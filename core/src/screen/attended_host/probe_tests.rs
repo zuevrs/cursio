@@ -282,7 +282,8 @@ fn a_call_that_arrives_after_the_agent_of_its_thread_was_replaced_and_the_window
         assert!(asked[looks..].iter().all(|request| request["op"] == "stop" && request["thread"] == THREAD), "{old} to {new}: the stale press asked nothing of the window: {asked:?}");
         assert!(asked.iter().all(|request| request["op"] != "act"), "{old} to {new}: nothing was pressed");
 
-        // The new session has the Thread and the window, and its own look and press are made.
+        // The replacement session must observe its own press under the new grant.
+        live.look_after_steps();
         let fresh = server_of(live, THREAD);
         let looked = rpc(&fresh, "tools/call", call_of(json!({ "op": "preview" })));
         let (tree, was_error) = said(&looked["result"]);
@@ -290,7 +291,10 @@ fn a_call_that_arrives_after_the_agent_of_its_thread_was_replaced_and_the_window
         let save = tree["tree"]["root"]["children"].as_array().and_then(|nodes| nodes.iter().find(|node| node["name"] == "Save")).expect("the Save button is in the tree").clone();
         let press = json!({ "op": "act", "frame": tree["tree"]["frame"], "selector": { "id": save["id"] }, "action": { "kind": "press" } });
         let (pressed, was_error) = said(&rpc(&fresh, "tools/call", call_of(press))["result"]);
+        // The new session can check its goal only after reading back its own window.
         assert!(!was_error, "{new}: {pressed}");
+        assert_eq!(pressed["evidence"]["next"], "check_goal", "{pressed}");
+        assert_eq!(pressed["effect"], "unchanged", "{pressed}");
         let presses = open.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
         assert_eq!(presses, 1, "{new}: the new session's press was made, once");
     }

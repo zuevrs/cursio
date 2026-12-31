@@ -29,9 +29,9 @@ fn window_b() -> Build {
 /// The window of the Thread as the server of its agent's tools asks of it: through the command's own boundary, from the program of the agent's pane.
 struct Door {
     relay: Arc<Relay>,
-    /// The arguments of each call that was made through the door.
-    calls: Mutex<Vec<Value>>,
-    /// What is done once, as the next call has its answer from the relay and before the server is given it.
+    /// Only actual previews count. Publication probes share this door.
+    previews: Mutex<usize>,
+    /// What is done once the next preview has its answer and before the server is given it.
     after_the_answer: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
@@ -43,14 +43,10 @@ impl std::fmt::Debug for Door {
 
 impl Door {
     fn of(fx: &Fixture) -> Arc<Door> {
-        Arc::new(Door { relay: Arc::clone(&fx.relay), calls: Mutex::new(Vec::new()), after_the_answer: Mutex::new(None) })
+        Arc::new(Door { relay: Arc::clone(&fx.relay), previews: Mutex::new(0), after_the_answer: Mutex::new(None) })
     }
 
-    fn calls(&self) -> Vec<Value> {
-        self.calls.locked().clone()
-    }
-
-    /// What is done once the relay has answered the next call, and once.
+    /// Run once after the next preview, even if a capability probe arrives first.
     fn arm(&self, then: impl FnOnce() + Send + 'static) {
         *self.after_the_answer.locked() = Some(Box::new(then));
     }
@@ -66,11 +62,13 @@ impl Lent for Door {
     }
 
     fn call(&self, arguments: &Value, _give_up: &AtomicBool) -> Result<Value, Lost> {
-        self.calls.locked().push(arguments.clone());
         let line = self.relay.answer(Some(IN_THREAD), &arguments.to_string());
-        let then = self.after_the_answer.locked().take();
-        if let Some(then) = then {
-            then();
+        if arguments["op"] == "preview" {
+            *self.previews.locked() += 1;
+            let then = self.after_the_answer.locked().take();
+            if let Some(then) = then {
+                then();
+            }
         }
         serde_json::from_str(&line).map_err(|_| Lost::Unanswered("what it answered is not a tool's answer".to_string()))
     }
@@ -304,12 +302,14 @@ fn a_look_that_the_window_answered_for_one_go_is_not_handed_over_when_the_person
     assert!(late["ok"] == false && late.get("tree").is_none(), "none of the look that the first yes was given went on: {late}");
     assert!(is_listed(&server), "the window is lent as it was: the tool is listed, and the server cannot tell that the yes is another");
     assert!(named(&fx).is_some_and(|now| now != first), "the person's new yes is another yes, and it is the Thread's now");
-    assert_eq!(door.calls().len(), 2, "the held look was made once, and is not made again to get what was lost");
+    // Listing the tool probes availability without consuming a preview or the handoff callback.
+    assert_eq!(*door.previews.locked(), 2, "the held look was made once, and is not made again to get what was lost");
 
     // The agent looks again, on the same session, and is given the look under the new yes, once; and one step in that window is made.
     let (tree, was_error) = through(&server, &preview());
     assert!(!was_error && tree["tree"]["window"] == "w-a", "{tree}");
-    assert_eq!(door.calls().len(), 3, "the new look is one more call");
+    // The new grant adds exactly one preview after the held answer was discarded.
+    assert_eq!(*door.previews.locked(), 3, "the new look is one more call");
     let (done, was_error) = through(&server, &press_of(&tree["tree"]["frame"]));
     assert!(!was_error, "{done}");
     assert_eq!(fx.screen.pressed(), ["w-a Export"], "one step, in the window that is lent now");

@@ -242,7 +242,10 @@ fn a_press_that_is_on_its_way_to_the_element_is_not_made_when_the_hands_or_the_e
             Hands::Click => day.live.go_on(THREAD).expect("the person goes on"),
             Hands::EscapeTwice => day.share(),
         }
-        assert_eq!(code(&day.press(&frame, &save)), "stale", "{hands:?}");
+        // The interrupted native press invalidated the binding before poll. Neither Resume nor a new grant restores it.
+        let retired = day.press(&frame, &save);
+        assert_eq!((retired["ok"].clone(), code(&retired)), (json!(false), "look_first"), "{hands:?}: {retired}");
+        assert!(day.pressed().is_empty(), "{hands:?}: the retired handle must not reach the window");
         let (frame, save) = day.look("Save");
         assert_eq!(day.press(&frame, &save)["ok"], true, "{hands:?}");
         assert_eq!(day.pressed(), vec![(STAGE_WINDOW, "AXButton".to_string(), "Save".to_string())], "{hands:?}");
@@ -388,7 +391,8 @@ fn what_an_agent_holds_of_a_window_is_nothing_to_a_window_that_came_to_have_its_
     let (second, same) = day.look("Save");
     assert_eq!(same, save, "the second window has the handle of the first: the identifier is the same, the element is another");
     let refused = day.press(&frame, &save);
-    assert_eq!((refused["ok"].clone(), code(&refused)), (json!(false), "stale"), "{refused}");
+    // Previewing the second grant discarded the first binding. Only a retained mismatched binding reports stale.
+    assert_eq!((refused["ok"].clone(), code(&refused)), (json!(false), "look_first"), "{refused}");
     assert!(day.pressed().is_empty(), "a press that was prepared for the first window was made in the second");
     assert_eq!(day.press(&second, &same)["ok"], true);
     assert_eq!(day.pressed(), vec![(STAGE_WINDOW + 1, "AXButton".to_string(), "Save".to_string())]);

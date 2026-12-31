@@ -211,6 +211,9 @@ fn pause_is_the_persons_and_only_the_person_goes_on() {
 #[test]
 fn a_question_of_the_controller_is_asked_on_the_strip_and_the_persons_answer_goes_back() {
     let scene = scene_with(opened_with(asks_for_save()), inline());
+    // A second Save needs an observed first step before it can request a new approval.
+    scene.open.live.look_after_steps();
+    let presses = || scene.open.machine.asked.locked().iter().filter(|request| request["op"] == "act").count();
     scene.bridge.request(scene.show(window()));
     scene.bridge.request(ui::Request::Work { scope: window() });
 
@@ -223,8 +226,11 @@ fn a_question_of_the_controller_is_asked_on_the_strip_and_the_persons_answer_goe
     let yes = scene.strip.press(ui::Intent::Allow(asked.id)).expect("an answer asks");
     scene.bridge.request(yes);
     let (done, was_error) = scene.press("Save");
+    // An unchanged readback permits a goal check after exactly one approved press.
     assert!(!was_error, "{done}");
-    assert!(scene.open.machine.asked.locked().iter().any(|request| request["op"] == "act"), "the platform was asked to press once the person said yes");
+    assert_eq!(done["evidence"]["next"], "check_goal", "{done}");
+    assert_eq!(done["effect"], "unchanged", "{done}");
+    assert_eq!(presses(), 1);
 
     let (again, _) = scene.press("Save");
     assert_eq!(again["ok"], false, "a yes was for one press: {again}");
@@ -234,6 +240,7 @@ fn a_question_of_the_controller_is_asked_on_the_strip_and_the_persons_answer_goe
     let (refused, _) = scene.press("Save");
     assert_eq!(refused["ok"], false, "{refused}");
     assert!(refused.to_string().contains("said no"), "{refused}");
+    assert_eq!(presses(), 1, "the second request and its refusal authorize no further press");
 }
 
 #[test]

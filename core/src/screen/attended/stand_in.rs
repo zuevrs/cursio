@@ -54,7 +54,12 @@ pub fn the_mac(asked: Arc<Mutex<Vec<Value>>>) -> impl Fn(&Value) -> Value + Send
                 "evidence": { "state": "running", "acted": { "action": "press", "replay": false, "element": element(2, "AXButton", "Save") } },
             }),
             Some("act") => json!({ "ok": false, "reason": "no such element", "evidence": { "code": "no_element", "state": "running" } }),
-            Some("show") => json!({ "ok": true, "reason": "", "evidence": { "state": "running", "highlight": { "x": 1.0, "y": 2.0 } } }),
+            Some("show") => {
+                // A mark identifies the requested control for a positive duration. This window supplies no screen placement.
+                let mut highlight = element(2, "AXButton", "Save");
+                highlight["for_ms"] = json!(500);
+                json!({ "ok": true, "reason": "", "evidence": { "state": "running", "highlight": highlight } })
+            }
             Some(op @ ("pause" | "stop" | "resume")) => json!({ "ok": true, "reason": "", "evidence": { "state": if op == "stop" { "idle" } else { "running" } } }),
             _ => json!({ "ok": false, "reason": "not understood", "evidence": { "code": "bad_request", "state": "running" } }),
         }

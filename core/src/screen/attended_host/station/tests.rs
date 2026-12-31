@@ -428,9 +428,19 @@ fn queued_holds_and_stop_protect_the_window_before_the_worker_runs() {
     refused();
     scene.settle();
     assert!(live.controller().lease_facts(THREAD).unwrap().paused);
-    scene.station.request(ui::Request::Resume);
-    scene.settle();
-    assert!(!said(&scene.station.relay(THREAD, &preview)).1);
+    // Only the strip's direct Resume press can release this hold on the same lease.
+    scene.press(ui::Intent::Resume);
+    let resumed = live.controller().lease_facts(THREAD).unwrap();
+    assert_eq!(resumed.id, lease);
+    assert!(!resumed.paused);
+    let (looked, was_error) = said(&scene.station.relay(THREAD, &preview));
+    assert!(!was_error, "{looked}");
+    // A fresh preview must authorize one guarded action before the next queued hold.
+    let save = looked["tree"]["root"]["children"].as_array().unwrap().iter().find(|node| node["name"] == "Save").expect("Save");
+    let press = json!({ "op": "act", "frame": looked["tree"]["frame"], "selector": { "id": save["id"] }, "action": { "kind": "press" } });
+    let (pressed, was_error) = said(&scene.station.relay(THREAD, &press));
+    assert!(!was_error && pressed["ok"] == true, "{pressed}");
+    assert_eq!(scene.machine.asked.locked().iter().filter(|request| request["op"] == "act").count(), 1);
     scene.station.request(ui::Request::Pause);
     refused();
     scene.station.request(ui::Request::Stop(ui::EndWhy::Person));

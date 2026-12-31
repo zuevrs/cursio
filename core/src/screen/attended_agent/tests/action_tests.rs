@@ -56,7 +56,24 @@ fn only_an_exact_readback_or_toggle_transition_confirms_the_action() {
 fn availability_requires_a_native_backend_and_a_supported_agent() {
     let available = cfg!(any(target_os = "macos", all(windows, feature = "windows-automation")));
     assert_eq!(capabilities::offered_here(VendorId::Codex), available);
-    assert!(!capabilities::offered_here(VendorId::Pi));
+    // Pi uses the same native backend gate as Codex.
+    assert_eq!(capabilities::offered_here(VendorId::Pi), available);
+}
+
+#[test]
+fn a_legacy_done_receipt_acknowledges_only_dispatch() {
+    let rig = super::kit::Rig::new();
+    let (frame, _) = rig.look();
+    let (pressed, was_error) = rig.call_error(json!({
+        "op": "act", "frame": frame, "selector": { "role": "button", "name": "Save" }, "action": { "kind": "press" }
+    }));
+    // Only the explicit legacy done receipt permits dispatch_only without verifying the effect.
+    assert!(!was_error && pressed["ok"] == true, "{pressed}");
+    assert_eq!(pressed["evidence"]["done"], "press", "{pressed}");
+    assert_eq!(pressed["evidence"]["next"], "dispatch_only", "{pressed}");
+    assert_eq!(pressed["effect"], "unverified", "{pressed}");
+    assert_eq!(pressed["retryable"], false, "{pressed}");
+    assert_eq!(rig.desk.presses(), 1);
 }
 
 #[test]

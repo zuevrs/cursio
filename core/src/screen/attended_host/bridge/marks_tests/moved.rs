@@ -102,7 +102,11 @@ fn what_the_ring_was_drawn_for_is_forgotten_with_the_ring_and_a_late_word_after_
         assert_eq!(told.ring(), None, "{taken_off:?}");
         told.hear_held(&refused_on(THREAD, Code::Stale, Some("f1")), Some("f1"));
         assert_eq!(told.ring(), None, "{taken_off:?}");
-        told.hear_held(&resumed(THREAD), Some("f1"));
+        // Worked clears a mark without pausing. Only Held requires the person's Resume.
+        if matches!(taken_off, attended::Event::Held { .. }) {
+            told.intend_resume();
+            told.hear_held(&resumed(THREAD), Some("f1"));
+        }
         told.hear_held(&pointed_in(THREAD, &save, "f1"), Some("f1"));
         assert_eq!(told.ring(), Some(ring(HERE, "Save")), "a point after it is rung again");
     }
@@ -204,7 +208,7 @@ fn a_window_the_person_moves_with_their_hands_loses_the_ring_with_the_hold_and_t
     assert_eq!((joined.ring(), joined.paused()), (None, Some(ui::PauseWhy::Typing)));
 
     // Going on is the person's. Nothing is rung for the place the element had, or for the one it has, until the agent points; and what is refused after the hold is not a ring.
-    joined.rig.controller.resume(THREAD).expect("goes on");
+    joined.resume();
     assert_eq!((joined.ring(), joined.paused()), (None, None));
     let old = joined.show(&frame, "Save");
     assert_eq!(code(&old), "stale", "{old}");

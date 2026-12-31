@@ -62,6 +62,17 @@ pub(super) fn said(result: &Value) -> (Value, bool) {
     (serde_json::from_str(text).expect("the text is JSON"), result["isError"] == true)
 }
 
+pub(super) fn assert_unverified_dispatch(pressed: &Value, was_error: bool) {
+    // The boundary acknowledges one delivery. MCP must stop on an unverified effect and prohibit a retry.
+    assert!(was_error, "{pressed}");
+    assert_eq!(pressed["ok"], true, "{pressed}");
+    assert_eq!(pressed["dispatched"], true, "{pressed}");
+    assert_eq!(pressed["completed_steps"], 1, "{pressed}");
+    assert_eq!(pressed["effect"], "unverified", "{pressed}");
+    assert_eq!(pressed["evidence"]["next"], "stop_unverified", "{pressed}");
+    assert_eq!(pressed["retryable"], false, "{pressed}");
+}
+
 #[test]
 fn the_agent_looks_and_presses_the_window_the_person_lent_through_its_own_adapter() {
     let open = opened();
@@ -79,9 +90,13 @@ fn the_agent_looks_and_presses_the_window_the_person_lent_through_its_own_adapte
     assert!(!looked.to_string().contains("hunter2"), "a password never reaches the agent: {looked}");
 
     let (pressed, was_error) = said(&open.live.call(THREAD, &json!({ "op": "act", "frame": frame, "selector": { "id": save["id"] }, "action": { "kind": "press" } })));
-    assert!(!was_error, "{pressed}");
+    // The native target identifies the dispatch but supplies neither readback nor a legacy done receipt.
+    assert_unverified_dispatch(&pressed, was_error);
+    assert_eq!(pressed["evidence"]["result"]["status"], "unverified", "{pressed}");
     let asked = open.machine.asked.locked().clone();
-    let act = asked.iter().rev().find(|request| request["op"] == "act").expect("the platform was asked to press");
+    let mut acts = asked.iter().filter(|request| request["op"] == "act");
+    let act = acts.next().expect("the platform was asked to press");
+    assert!(acts.next().is_none(), "an uncertain press must never be repeated");
     assert_eq!((act["selector"].clone(), act["action"].clone()), (json!({ "ref": 2 }), json!("press")));
 }
 

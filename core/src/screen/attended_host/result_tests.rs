@@ -5,7 +5,7 @@ use super::*;
 use crate::screen::attended::rig::ALONE;
 use crate::screen::attended::stand_in::{Machine, OUTLINE, the_mac};
 use crate::screen::attended::{Adapter, Authority, Consent, Live, Response, uninstall};
-use crate::screen::attended_host::tests::{THREAD, initialize, said};
+use crate::screen::attended_host::tests::{THREAD, assert_unverified_dispatch, initialize, said};
 use crate::unpoisoned::Locked as _;
 use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,8 +36,8 @@ fn opened_over(machine: Machine) -> Window {
     Window { live, machine, _alone: alone }
 }
 
-/// A Mac that shows a line `Saved` once a press was carried out in it, as a window whose button did something.
-fn showing_saved_after_a_press() -> Machine {
+/// The same dispatch can be followed by a changed label or a change to the actual button.
+fn showing_after_a_press(outline: String, elements: usize) -> Machine {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let base = the_mac(asked.clone());
     let pressed = Arc::new(AtomicBool::new(false));
@@ -46,9 +46,9 @@ fn showing_saved_after_a_press() -> Machine {
         match request["op"].as_str() {
             Some("act") if answer["ok"] == true => pressed.store(true, Ordering::SeqCst),
             Some("preview") if pressed.load(Ordering::SeqCst) => {
-                answer["tree"] = json!(format!("{OUTLINE}  [5] AXStaticText \"Saved\" enabled\n"));
+                answer["tree"] = json!(outline);
                 answer["evidence"]["frame"] = json!("f2.0");
-                answer["evidence"]["elements"] = json!(5);
+                answer["evidence"]["elements"] = json!(elements);
             }
             _ => {}
         }
@@ -72,11 +72,13 @@ fn asked_ops(open: &Window) -> Vec<String> {
 
 #[test]
 fn a_press_is_answered_with_what_the_window_showed_after_it_and_never_with_a_tree_to_act_on() {
-    let open = opened_over(showing_saved_after_a_press());
+    let open = opened_over(showing_after_a_press(format!("{OUTLINE}  [5] AXStaticText \"Saved\" enabled\n"), 5));
     let press = looked_at(&open);
     let (pressed, was_error) = said(&open.live.call(THREAD, &press));
-    assert!(!was_error, "{pressed}");
+    // The new static label changes the tree without confirming any effect on Save.
+    assert_unverified_dispatch(&pressed, was_error);
     let result = &pressed["evidence"]["result"];
+    assert_eq!(result["effect"], "unverified", "{pressed}");
     assert_eq!(result["status"], "changed", "{pressed}");
     assert_eq!((result["target"]["found"].clone(), result["target"]["name"].clone()), (json!(true), json!("Save")), "{pressed}");
     assert_eq!(result["appeared"], json!([{ "role": "AXStaticText", "name": "Saved" }]), "{pressed}");
@@ -89,6 +91,39 @@ fn a_press_is_answered_with_what_the_window_showed_after_it_and_never_with_a_tre
     let (again, _) = said(&open.live.call(THREAD, &press));
     assert_eq!(again["ok"], false, "{again}");
     assert_eq!(asked_ops(&open).iter().filter(|op| op.as_str() == "act").count(), 1, "nothing was pressed the second time");
+}
+
+#[test]
+fn a_press_that_disables_the_same_button_has_a_verified_effect() {
+    let open = opened_over(showing_after_a_press(OUTLINE.replace("\"Save\" enabled", "\"Save\" disabled"), 4));
+    let press = looked_at(&open);
+    let (pressed, was_error) = said(&open.live.call(THREAD, &press));
+    // A transition of the unique target itself is evidence for checking the goal.
+    assert!(!was_error && pressed["ok"] == true, "{pressed}");
+    assert_eq!(pressed["evidence"]["result"]["effect"], "disabled", "{pressed}");
+    assert_eq!(pressed["effect"], "changed", "{pressed}");
+    assert_eq!(pressed["evidence"]["next"], "check_goal", "{pressed}");
+    assert_eq!(asked_ops(&open).iter().filter(|op| op.as_str() == "act").count(), 1);
+}
+
+#[test]
+fn a_show_with_coordinates_alone_cannot_confirm_the_element() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let base = the_mac(asked.clone());
+    let open = opened_over(Machine::over(asked, move |request| {
+        let mut answer = base(request);
+        if request["op"] == "show" {
+            answer["evidence"]["highlight"] = json!({ "x": 1.0, "y": 2.0 });
+        }
+        answer
+    }));
+    let press = looked_at(&open);
+    let show = json!({ "op": "show", "frame": press["frame"], "selector": press["selector"] });
+    let (shown, was_error) = said(&open.live.call(THREAD, &show));
+    // Coordinates alone establish neither the element identity nor the lifetime of a mark.
+    assert!(was_error && shown["ok"] == false, "{shown}");
+    assert_eq!(shown["evidence"]["code"], "stale", "{shown}");
+    assert_eq!(asked_ops(&open).iter().filter(|op| op.as_str() == "show").count(), 1);
 }
 
 #[test]

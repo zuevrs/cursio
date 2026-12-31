@@ -77,14 +77,16 @@ fn nothing_an_agent_says_can_name_its_thread_its_lease_or_say_it_was_allowed() {
 #[test]
 fn an_agent_that_has_no_card_here_or_is_not_offered_the_tools_is_not_bound() {
     let attended = Attended::new();
-    for agent in ["pi", "nobody", ""] {
+    // Binding still rejects missing cards even though eligibility is vendor-independent.
+    for agent in ["nobody", ""] {
         assert!(attended.bind("t", agent, &initialize(true), Origin::Person).is_err(), "{agent:?}");
     }
     assert!(attended.bind("bad thread", "codex", &initialize(true), Origin::Person).is_err());
     assert!(attended.bind("", "codex", &initialize(true), Origin::Person).is_err());
     assert!(attended.capabilities("t").is_none() && attended.capabilities("bad thread").is_none());
-    for agent in ["claude", "codex", "omp"] {
-        let caps = attended.bind(agent, agent, &initialize(true), Origin::Person).expect("the three agents are offered the tools");
+    // Pi has its own card and binds under its own Thread like the other examples.
+    for agent in ["claude", "codex", "omp", "pi"] {
+        let caps = attended.bind(agent, agent, &initialize(true), Origin::Person).expect("a known agent binds");
         assert_eq!(caps.agent, agent);
     }
 }

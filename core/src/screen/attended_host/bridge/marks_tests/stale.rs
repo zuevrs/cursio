@@ -301,7 +301,7 @@ fn after_a_pause_and_a_go_on_the_old_look_is_refused_and_rings_nothing_and_the_r
     assert_eq!((joined.ring(), joined.paused()), (None, Some(ui::PauseWhy::Person)));
 
     // The share goes on bare: the look from before the pause is refused as old and rings nothing.
-    joined.rig.controller.resume(THREAD).expect("goes on");
+    joined.resume();
     let old = joined.show(&frame, "Save");
     assert_eq!(code(&old), "stale", "{old}");
     assert_eq!((joined.ring(), joined.paused()), (None, None));
