@@ -1643,6 +1643,7 @@ impl Workspace {
             if &chat.downgrade() != view { return Err(()); }
             if flight.dispatch.get() == Dispatch::Rejected { return Ok(Some(Reply::Failed)); }
             let reply = answer(log.items.get(*start..).ok_or(())?, &flight.prompt, partial)?;
+            let over = log.over;
             if reply.is_none() && flight.dispatch.get() == Dispatch::Sent {
                 let ask = chat.read(cx).room_ask(*start, &flight.prompt, cx);
                 if ask.as_ref() != flight.ask.as_deref() {
@@ -1653,7 +1654,7 @@ impl Workspace {
                     cx.notify();
                 }
             }
-            if reply.is_some() || !log.over { return Ok(reply); }
+            if reply.is_some() || !over { return Ok(reply); }
             return Err(());
         }
         if log.over || log.working.is_some() || log.asked().is_some() || !chat.read(cx).handover_clear(cx) { return Err(()); }

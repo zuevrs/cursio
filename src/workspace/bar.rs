@@ -933,6 +933,7 @@ impl Workspace {
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
         let bots = (draw_strip && self.assistants_can_be_made()).then(|| self.assistant_lines(cx));
+        let people = bots.as_ref().filter(|lines| !lines.is_empty()).map(|_| self.assistants_seen().snapshot);
         let (bots_chip, bots_room) = match bots.as_deref() {
             Some(lines) => {
                 let (chip, room) = self.bar_bots(lines, window_width, window, cx);
