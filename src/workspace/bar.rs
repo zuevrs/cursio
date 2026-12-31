@@ -934,7 +934,7 @@ impl Workspace {
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
         let bots = (draw_strip && self.assistants_can_be_made()).then(|| self.assistant_lines(cx));
         let people = bots.as_ref().filter(|lines| !lines.is_empty()).map(|_| self.assistants_seen().snapshot);
-        let (bots_chip, bots_room) = match bots.as_deref() {
+        let (bots_chip, bots_room) = match bots.as_deref().filter(|_| window_width >= 360.0) {
             Some(lines) => {
                 let (chip, room) = self.bar_bots(lines, window_width, window, cx);
                 (Some(chip), room)
