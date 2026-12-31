@@ -347,15 +347,17 @@ fn picture(request: &Value) -> Option<Value> {
     };
     let side = request["image"]["max_side"].as_u64()?.min(4096) as u32;
     let bytes = request["image"]["max_bytes"].as_u64()?.min(4 * 1024 * 1024) as usize;
-    let (width, height, png) = system::capture_window_png(&identity, &class, &previous, side, bytes)?;
+    let picture = system::capture_window_png(&identity, &class, &previous, side, bytes)?;
     valid()?;
+    let (live, geometry) = super::ops::vouched(&system::System, &identity, Some(&class), true).ok()?;
+    if geometry != previous.geometry || live.window.title != previous.title { return None }
     let adapter = ADAPTER.try_lock().ok()?;
     let binding = adapter.bindings.get(lease)?;
     binding.usable().ok()?;
-    if binding.frame.as_ref()?.token != frame || native_interruption() { return None }
+    if binding.frame.as_ref()?.token != frame || native_interruption() || !picture.current() { return None }
     Some(serde_json::json!({"ok":true,"reason":"looked","evidence":{
         "state":"running","window":request["window"],"generation":request["generation"],"frame":frame,
-        "masked":true,"image":{"mime":"image/png","width":width,"height":height,"data":crate::mcp::base64(&png)}
+        "masked":true,"image":{"mime":"image/png","width":picture.width,"height":picture.height,"data":picture.data}
     }}))
 }
 

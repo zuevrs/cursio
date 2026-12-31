@@ -74,6 +74,8 @@ mod protect;
 mod revoke;
 #[cfg(all(windows, not(test)))]
 mod system;
+#[cfg(any(test, all(windows, feature = "windows-automation", not(test_support))))]
+mod wgc;
 mod wire;
 
 #[cfg(test)]
