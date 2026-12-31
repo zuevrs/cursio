@@ -109,6 +109,7 @@ pub(super) struct Lease {
     pub window: String,
     pub scope: Scope,
     pub authority: Authority,
+    pub block_risk: bool,
     pub generation: String,
     /// The last observation that was handed to the agent: an action carries this one or is stale.
     pub frame: Option<String>,
@@ -343,6 +344,9 @@ impl Desk {
                     plan.refuse();
                 }
                 if lease.pause.is_none() {
+                    lease.frame = None;
+                    lease.seen = None;
+                    lease.replaying = None;
                     lease.pause = Some(why);
                     lease.held_ms = now_ms;
                     self.slate.clear(&lease.thread, &mut self.outbox);

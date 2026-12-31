@@ -42,6 +42,62 @@ enum WorkSource {
     LastReplayStep,
 }
 
+fn blocked_risk() -> Refusal {
+    Refusal::new(Code::Denied, "Risky actions are blocked.")
+}
+
+// A missing risk keyword does not identify what an unfamiliar button,
+// icon or shortcut will do. Only positive routine meanings may mutate.
+fn routine_step(kind: &str, role: &str, name: &str) -> bool {
+    match kind {
+        "wait" | "scroll" | "scroll_up" | "scroll_down" | "focus" => true,
+        "click" => matches!(role.to_ascii_lowercase().as_str(), "axbutton" | "button" | "axmenuitem" | "menuitem")
+            && routine_button(name),
+        _ => false,
+    }
+}
+
+pub(in crate::screen) fn routine_button(name: &str) -> bool {
+    crate::screen::attended_host::risk::risk_of("button", name).is_none()
+        && matches!(name.trim().to_lowercase().as_str(), "open" | "save" | "cancel" | "back"
+            | "открыть" | "сохранить" | "отмена" | "назад" | "вперёд" | "вперед")
+}
+
+fn blocked_question(lease: &Lease, pending: &Pending) -> bool {
+    let target = &pending.asking.target;
+    lease.block_risk && pending.lease == lease.id && (target.secure
+        || !routine_step(pending.asking.kind, &target.role, &target.name)
+        || crate::screen::attended_host::risk::risk_of(&target.role, &target.name).is_some())
+}
+
+#[test]
+fn strict_steps_need_a_known_meaning_and_never_approve_a_chord() {
+    assert!(routine_step("click", "AXButton", "Open"));
+    for label in ["", "➤", "Save and send", "Delete", "Forward", "Erase forever"] {
+        assert!(!routine_step("click", "AXButton", label));
+    }
+    assert!(!routine_step("key", "AXTextField", "Message"));
+    assert!(!routine_step("type", "AXTextField", "Message"));
+}
+
+#[test]
+fn a_blocked_grant_stops_the_whole_replay_before_the_first_click() {
+    use super::rig::Rig;
+    let rig = Rig::new();
+    rig.controller.block_risky_actions();
+    let grant = rig.grant("owner", Authority::Do);
+    let frame = rig.look("owner", &grant)["frame"].clone();
+    rig.needs_approval_for(&["Delete"]);
+    assert_eq!(rig.click("owner", &grant, &frame, "Delete")["code"], "denied");
+    assert!(rig.question().is_none());
+    let step = |name: &str| json!({"selector":{"role":"button","name":name},"action":{"kind":"click"}});
+    let replay = json!({"v":1,"op":"replay","lease":grant.lease,"window":grant.window,
+        "generation":grant.generation,"recipe":[step("Save"),step("Delete")]});
+    assert_eq!(rig.ask(&Rig::agent("owner"), replay)["code"], "denied");
+    assert!(rig.fake.clicks().is_empty());
+    assert_eq!(rig.click("owner", &grant, &frame, "Save")["ok"], true);
+}
+
 /// The longest a lease holds: a yes is for a task, not for a day.
 pub const MOST_LEASE_MS: u64 = 30 * 60 * 1000;
 
@@ -65,6 +121,9 @@ pub struct Controller {
     pub(super) live_window: bool,
     /// The policy. None: nothing is done, only looked at.
     guard: Option<Arc<dyn Adapter>>,
+    // The station opens one controller per picker choice. Renewals and
+    // changes of authority within that share keep its original restriction.
+    block_risk: OnceLock<()>,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     ids: Arc<dyn Fn(&str) -> String + Send + Sync>,
     log: Arc<dyn Fn(&str) + Send + Sync>,
@@ -167,6 +226,7 @@ impl Controller {
             #[cfg(target_os = "macos")]
             live_window: false,
             guard: None,
+            block_risk: OnceLock::new(),
             clock: Arc::new(wall_ms),
             ids: Arc::new(random_id),
             log: Arc::new(crate::screen::note),
@@ -230,7 +290,19 @@ impl Controller {
         loop {
             {
                 let Ok(_telling) = self.delivering.try_lock() else { return };
-                let events = std::mem::take(&mut self.desk.locked().outbox);
+                let events = {
+                    let mut desk = self.desk.locked();
+                    // Spoken suggestions can enqueue a question before Act
+                    // resolves the target. Never offer a forbidden decision.
+                    if let Some(lease) = &desk.lease && let Some(pending) = &desk.slate.pending
+                        && blocked_question(lease, pending)
+                    {
+                        let blocked = pending.id.clone();
+                        desk.slate.pending = None;
+                        desk.outbox.retain(|e| !matches!(e, Event::Approval { id, .. } if *id == blocked));
+                    }
+                    std::mem::take(&mut desk.outbox)
+                };
                 if !events.is_empty() {
                     let listeners = self.listeners.locked().clone();
                     for event in &events {
@@ -344,6 +416,24 @@ impl Controller {
         Beginning { controller: self }
     }
 
+    pub(in crate::screen) fn revoke_control(&self, thread: &str, id: &str) {
+        {
+            let mut desk = self.desk.locked();
+            if !desk.lease.as_ref().is_some_and(|l| l.thread == thread && l.id == id) { return }
+            desk.end(Ended::WindowGone);
+        }
+        self.tell_adapter("stop", &Asker::new(thread, Caller::Person));
+        self.flush();
+    }
+
+    pub(in crate::screen) fn block_risky_actions(&self) {
+        let _ = self.block_risk.set(());
+    }
+
+    pub(in crate::screen) fn blocks_risk(&self, thread: &str, id: &str) -> Option<bool> {
+        self.desk.locked().lease.as_ref().filter(|l| l.thread == thread && l.id == id).map(|l| l.block_risk)
+    }
+
     /// The person's yes: `thread` may look at (and, with `Authority::Do`, work) `window` for `ttl_ms`. The backend is asked about the window first and nothing
     /// is promised for one it does not know, one of Cursio's own, or a desktop that is already some Thread's.
     pub fn grant(&self, thread: &str, window: &str, scope: Scope, authority: Authority, ttl_ms: u64) -> Result<Grant, Refusal> {
@@ -398,6 +488,7 @@ impl Controller {
             window,
             scope,
             authority,
+            block_risk: self.block_risk.get().is_some(),
             generation,
             frame: None,
             app: app.to_string(),
@@ -715,6 +806,10 @@ impl Controller {
         let Some(pending) = desk.slate.pending.take_if(|pending| pending.id == approval && pending.lease == lease.id) else {
             return Err(Refusal::new(Code::NotFound, "nobody is waiting for that answer"));
         };
+        if yes && blocked_question(lease, &pending) {
+            desk.outbox.push(Event::Withdrawn { thread: thread.to_string(), id: pending.id });
+            return Err(blocked_risk());
+        }
         // The question was asked of one sight of the screen: another one is not what the person said yes or no to.
         if lease.pause.is_some() || lease.frame.as_deref() != Some(pending.frame.as_str()) {
             desk.outbox.push(Event::Withdrawn { thread: thread.to_string(), id: pending.id });
@@ -820,6 +915,15 @@ impl Controller {
             return Err(Lease::paused_refusal(pause));
         }
         // Before the frame, the window and the policy are looked at, and so before the person is asked about a step: nothing is worked after a press was refused, whichever way it is asked for.
+        if lease.block_risk && request.op == Op::Replay {
+            // Validate the entire sequence before even its first press. Each
+            // resolved step is checked again against the actual window below.
+            let steps = request.recipe.as_deref().or_else(|| desk.recipes.get(&lease.thread).map(|r| r.steps.as_slice()));
+            if steps.is_some_and(|steps| steps.iter().any(|s| !routine_step(s.action.kind(),
+                s.selector.role.as_deref().unwrap_or_default(), s.selector.name.as_deref().unwrap_or_default()))) {
+                return Err(blocked_risk());
+            }
+        }
         if request.op == Op::Act && lease.press_refused.is_some() {
             return Err(Refusal::new(Code::Denied, PRESS_REFUSED));
         }
@@ -978,6 +1082,10 @@ impl Controller {
             return Refusal::new(Code::Failed, "the backend did not say what the element is: nothing was done").into();
         };
         let target = Target::of(&facts);
+        if lease.block_risk && let Intent::Work(action) = &intent
+            && !routine_step(action.kind(), &target.role, &target.name) {
+            return blocked_risk().into();
+        }
         if let Err(refusal) = step.check(&lease, epoch, request, &facts, source) {
             return refusal.into();
         }

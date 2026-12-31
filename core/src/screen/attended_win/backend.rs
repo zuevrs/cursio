@@ -388,6 +388,15 @@ impl Found {
     }
 }
 
+fn passive_marks(hwnd: Hwnd, window: &WindowFacts) -> bool {
+    if window.pid != std::process::id() || window.hwnd != hwnd || window.root != hwnd || !window.capture_blocked
+        || !crate::screen::attended_guard::controls::registered_marks(hwnd) { return false }
+    #[cfg(all(windows, not(test)))]
+    { super::system::passive_marks(hwnd) }
+    #[cfg(test)]
+    { true }
+}
+
 /// A partially read z-order cannot establish that the target is exposed.
 pub(super) fn clear_to(owner: Hwnd, parts: &[Rect], stack: impl IntoIterator<Item = Hwnd>, mut facts: impl FnMut(Hwnd) -> Option<WindowFacts>) -> bool {
     for hwnd in stack {
@@ -395,7 +404,7 @@ pub(super) fn clear_to(owner: Hwnd, parts: &[Rect], stack: impl IntoIterator<Ite
             return !parts.is_empty();
         }
         let Some(window) = facts(hwnd) else { return false };
-        if window.visible && !window.minimized && !window.cloaked
+        if window.visible && !window.minimized && !window.cloaked && !passive_marks(hwnd, &window)
             && (window.rect.is_empty() || parts.iter().any(|part| part.intersect(&window.rect).is_some())) {
             return false;
         }
@@ -563,6 +572,22 @@ mod coverage {
         }
         front.pid += 10;
         assert!(!may_return(31, &front, &approved, &approved));
+    }
+
+    #[test]
+    fn only_registered_private_marks_pass_the_exposure_check() {
+        use crate::screen::attended_guard::controls::register_marks;
+        let hwnd = 0x671711;
+        let rect = Rect::new(0, 0, 50, 50);
+        let marks = WindowFacts { hwnd, root: hwnd, visible: true, pid: std::process::id(), rect, capture_blocked: true, ..Default::default() };
+        let clear = |w: WindowFacts| clear_to(8, &[rect], [w.hwnd, 8], |_| Some(w.clone()));
+        register_marks(hwnd, true);
+        assert!(clear(marks.clone()));
+        assert!(!clear(WindowFacts { pid: 0, ..marks.clone() }));
+        assert!(!clear(WindowFacts { capture_blocked: false, ..marks.clone() }));
+        assert!(!clear(WindowFacts { hwnd: 9, root: 9, ..marks.clone() }));
+        register_marks(hwnd, false);
+        assert!(!clear(marks));
     }
 
     #[test]

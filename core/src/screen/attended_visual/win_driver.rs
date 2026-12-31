@@ -11,6 +11,22 @@ pub struct VirtualDesktop {
     pub height: i32,
 }
 
+// Visual lines increase downwards. Windows wheel detents increase upwards.
+#[cfg(any(test, all(windows, feature = "windows-automation")))]
+fn wheel_data(lines: i32) -> i32 {
+    const WHEEL_DELTA: i32 = 120;
+    lines.saturating_mul(-WHEEL_DELTA)
+}
+
+#[test]
+fn wheel_detents_match_visual_lines_and_saturate_before_packing() {
+    assert_eq!(wheel_data(1), -120);
+    assert_eq!(wheel_data(-2), 240);
+    assert_eq!(wheel_data(0), 0);
+    assert_eq!(wheel_data(i32::MIN), i32::MAX);
+    assert_eq!(wheel_data(i32::MAX), i32::MIN);
+}
+
 type Pixel = (i32, i32);
 
 /// The Windows host reports physical bounds. Keep its virtual desktop origin and convert local offsets once.
@@ -532,7 +548,7 @@ mod native {
             self.move_to(at, false)?;
             self.recheck()?;
             self.check(at, false, true)?;
-            send(MOUSEEVENTF_WHEEL, (0, 0), delta_y as u32)
+            send(MOUSEEVENTF_WHEEL, (0, 0), wheel_data(delta_y) as u32)
         }
     }
 

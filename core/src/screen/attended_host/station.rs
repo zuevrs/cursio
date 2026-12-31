@@ -3,7 +3,7 @@
 //!
 //! Nothing is open by default: no controller stands in the process, no agent is bound to the tool and no Thread is offered it. The Go opens the assembly for that one Thread (the person's
 //! consent is made here from that press and from nowhere else), and the assembly closes when the lease of that Thread is over, however it ends: stopped, run out, the Thread closed, the window
-//! gone, Escape twice, a Thread that is not the one in front. The next one needs another Go. No setting, no key and no file keeps a yes, and a start of the app begins closed.
+//! gone, Escape twice or a change of principal. The next one needs another Go. No setting, no key and no file keeps a yes, and a start of the app begins closed.
 //!
 //! The Thread that asks is verified against what the window says it has open: a Go for a Thread that is not the selected one, that has no agent running here, that no person began (an
 //! Automation's, or one that another agent started), or whose card named another agent than the one that runs in it now (it was switched after the person was asked), is refused and nothing
@@ -69,6 +69,7 @@ struct Session {
     waiting: Option<(Token, mpsc::Sender<()>)>,
     frame: Option<String>,
     can_act: bool,
+    block_risk: bool,
     expiring: bool,
     snapshot: Option<context::Snapshot>,
     preview_gate: Arc<Mutex<()>>,
@@ -113,7 +114,9 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
         let flags = if tracing { visual_live::protection(window) } else { (true, true) };
         let old = match event {
             Event::Lent { thread, .. } => {
-                let Some(facts) = controller.upgrade().and_then(|c| c.lease_facts(thread)) else { return };
+                let Some(controller) = controller.upgrade() else { return };
+                let Some(facts) = controller.lease_facts(thread) else { return };
+                let Some(block_risk) = controller.blocks_risk(thread, &facts.id) else { return };
                 #[cfg(windows)]
                 if facts.scope == attended::Scope::Window && host::options(&facts.id).is_none() {
                     host::bind_windows(&facts.window, &facts.id);
@@ -139,7 +142,7 @@ fn follow_lease(live: &Live, window: u32, run: Runner, station: Weak<Station>) -
                 visual.set_opt_in(opt_in);
                 let old = held.locked().replace(Session {
                     window, waiting: None, dispatching: None, frame: None, expiring: false, can_act: facts.authority == attended::Authority::Do,
-                    lease: facts.id, snapshot: None, preview_gate: Arc::default(),
+                    lease: facts.id, block_risk, snapshot: None, preview_gate: Arc::default(),
                     place,
                     visual,
                     trace: TraceRecorder::default(),
@@ -249,7 +252,6 @@ struct Task {
     blocks: Arc<AtomicUsize>,
     thread: String,
     live: Arc<Live>,
-    policy: Arc<GuardPolicy>,
     bridge: Arc<Bridge>,
     /// What the window said of the Thread when the person pressed Go: its agent, its pane and whether a person is at it. What the person agreed to was that, and no other.
     facts: Arc<ThreadFacts>,
@@ -298,6 +300,8 @@ struct Looking {
 }
 
 impl Sight for Looking {
+    fn holding(&self) -> bool { self.blocks.load(Ordering::SeqCst) != 0 }
+
     fn selected(&self) -> Option<String> {
         let station = self.station.upgrade()?;
         let seen = station.seen.locked();
@@ -389,27 +393,25 @@ impl Station {
             }
             seen.selected = thread.map(str::to_string);
         }
-        self.queue_hold(thread, true);
+        self.queue_hold(thread);
     }
 
-    fn queue_hold(&self, except: Option<&str>, switched: bool) {
+    fn queue_hold(&self, except: Option<&str>) {
         let job = {
             let task = self.task.locked();
             let Some(task) = task.as_ref().filter(|task| except != Some(task.thread.as_str())) else { return };
             task.blocks.fetch_add(1, Ordering::SeqCst);
             host::local_input(true, false);
             if let Some(session) = task.sessions.locked().as_mut() {
-                session.waiting = None;
-                if switched { session.visual.on_thread_switch(); } else { session.visual.suspend(); }
+                session.invalidate();
+                session.visual.suspend();
             }
             let blocks = task.blocks.clone();
-            let policy = task.policy.clone();
             let live = task.live.clone();
             let thread = task.thread.clone();
             move || {
-                if switched {
-                    policy.interrupt(&thread, crate::screen::attended_guard::HostEvent::ThreadChanged);
-                }
+                // Held and Resumed mirror this exact lease into the guard.
+                // ThreadChanged means permanent loss of the principal.
                 live.hold(&thread);
                 blocks.fetch_sub(1, Ordering::SeqCst);
             }
@@ -489,6 +491,12 @@ impl Station {
         if facts.paused || facts.id != lease || self.platform.standing() != Standing::Running { return None; }
         let mut held = sessions.locked();
         let session = held.as_mut().filter(|s| s.lease == lease && blocks.load(Ordering::SeqCst) == 0)?;
+        // This is also the lock under which the final visual attempt takes
+        // its review. A host approval cannot turn a blocked plan into input.
+        if session.block_risk && session.visual.review(now_ms()).is_some_and(|r| !routine_visual(&r.action())) {
+            session.invalidate();
+            return None;
+        }
         Some(use_it(session))
     }
 
@@ -603,7 +611,19 @@ impl Station {
         self.with_session(owner, lease, |_| host::automatic(lease, risky)) == Some(true)
     }
 
+    // A held owner may be away from this Thread. Verify the original
+    // binding and queued blocks before disclosing even a pause.
+    fn bound_task(&self, sender: &str) -> Option<(Arc<Live>, Arc<Bridge>)> {
+        let known = self.seen.locked().threads.get(sender)?.clone();
+        let task = self.task.locked();
+        let task = task.as_ref().filter(|t| t.thread == sender && t.blocks.load(Ordering::SeqCst) == 0
+            && Arc::ptr_eq(&known, &t.facts))?;
+        Some((task.live.clone(), task.bridge.clone()))
+    }
+
     pub fn visual_call(&self, sender: &str, lease: &str, arguments: &Value) -> Value {
+        if arguments["op"] == "propose" && let Some((live, _)) = self.bound_task(sender) && live.offers(sender)
+            && live.controller().lease_facts(sender).is_some_and(|f| f.id == lease && f.paused) { return paused() }
         let flags = self.trace_flags(sender, lease);
         let mut decision = None;
         let mut request_access = None;
@@ -628,6 +648,11 @@ impl Station {
                 if let Some(review) = session.visual.review(now_ms()) {
                     let action = review.action();
                     let token = review.token();
+                    if session.block_risk && !routine_visual(&action) {
+                        let _ = session.visual.reject_pending(token);
+                        session.record(TraceEventKind::Refusal, "denied", flags);
+                        return visual_live::stopped(0, "risk_blocked");
+                    }
                     let auto = host::automatic(lease, !routine_visual(&action));
                     if auto {
                         decision = Some((token, None));
@@ -668,10 +693,7 @@ impl Station {
     /// pane, a person at it): the end that a change posts (`thread_began`) waits to run, and what was agreed to for one agent is never served to another in the meantime. Any other sender, and every
     /// call while nothing is open, is refused and reaches no window.
     pub fn relay(&self, sender: &str, arguments: &Value) -> Value {
-        let known = self.seen.locked().threads.get(sender).cloned();
-        let live = self.task.locked().as_ref().filter(|task| {
-            task.thread == sender && task.blocks.load(Ordering::SeqCst) == 0 && known.as_ref().is_some_and(|facts| Arc::ptr_eq(facts, &task.facts))
-        }).map(|task| (task.live.clone(), task.bridge.clone()));
+        let live = self.bound_task(sender);
         Self::measured(arguments, || match live {
             Some((live, bridge)) => {
                 if let Some(lease) = live.controller().lease_of(sender) { self.discard_input(&live, sender, &lease); }
@@ -679,8 +701,19 @@ impl Station {
                 if arguments == &json!({"op":"preview"}) {
                     return self.preview_window(&live, sender, arguments);
                 }
-                if arguments["op"] == "act" {
-                    let Some(facts) = live.controller().lease_facts(sender) else { return closed() };
+                if matches!(arguments["op"].as_str(), Some("act" | "show" | "replay")) {
+                    if !live.offers(sender) { return closed() }
+                    let Some(facts) = live.controller().lease_facts(sender) else {
+                        return refused(Code::NoLease, "no window is lent to this Thread");
+                    };
+                    if facts.paused { return paused() }
+                    if arguments["op"] != "act" { return live.call(sender, arguments) }
+                    if let Some(buttons) = arguments["buttons"].as_array()
+                        && live.controller().blocks_risk(sender, &facts.id) == Some(true)
+                        && buttons.iter().any(|b| !b.as_str().is_some_and(attended::control::routine_button))
+                    {
+                        return refused(Code::Denied, "Risky actions are blocked.");
+                    }
                     let _delivery = host::delivering();
                     if facts.authority == attended::Authority::Do {
                         if host::input_blocked() || self.with_session(sender, &facts.id, |s| s.can_act) != Some(true) { return closed() }
@@ -805,7 +838,7 @@ impl Station {
     // ---- opening and closing ------------------------------------------------------------------------------------------------
 
     /// The person's Go for `owner`: verified against what the window says, then the assembly is opened for that Thread alone and the request goes on to it.
-    fn begin(&self, owner: &str, request: ui::Request, pressed_at: u64, chosen: Option<Arc<ThreadFacts>>) {
+    fn begin(&self, owner: &str, request: ui::Request, pressed_at: u64, chosen: Option<Arc<ThreadFacts>>, block_risk: bool) {
         if self.stops.load(Ordering::SeqCst) != pressed_at {
             return;
         }
@@ -855,6 +888,7 @@ impl Station {
         };
         match self.open_for(owner, &facts, window) {
             Ok(opened) => {
+                if block_risk { opened.live.controller().block_risky_actions(); }
                 let bridge = opened.bridge.clone();
                 *task = Some(opened);
                 drop(task);
@@ -954,7 +988,7 @@ impl Station {
             }
         });
         let sessions = follow_lease(&live, window, self.run.clone(), self.me.clone());
-        Ok(Task { sessions, serial, blocks, thread: owner.to_string(), live, policy, bridge, facts: facts.clone() })
+        Ok(Task { sessions, serial, blocks, thread: owner.to_string(), live, bridge, facts: facts.clone() })
     }
 
     /// Closes what is open: the lease is taken back, the Thread is let go, the doors are shut and nothing is left behind. Only the task `serial` names: an end that was
@@ -994,7 +1028,15 @@ impl ui::Controller for Station {
                 let seen = self.seen.locked();
                 seen.threads.get(&owner).filter(|_| seen.selected.as_ref() == Some(&owner)).cloned()
             };
-            (self.run)(Box::new(move || station.begin(&owner, request, pressed_at, chosen)));
+            // Snapshot the picker before the asynchronous arm can consume it.
+            let mut block_risk = false;
+            if let ui::Request::Grant { scope: ui::Scope::Window { id, .. }, .. } = &request {
+                self.face.with(&mut |ui| {
+                    block_risk = ui.window_grant().is_some_and(|g| g.owner == owner && g.window == *id
+                        && g.access == ui::WindowAccess::ActBlockRisk);
+                });
+            }
+            (self.run)(Box::new(move || station.begin(&owner, request, pressed_at, chosen, block_risk)));
             return;
         }
         if matches!(request, ui::Request::Stop(_)) {
@@ -1003,7 +1045,15 @@ impl ui::Controller for Station {
             self.forget_preview();
         }
         if matches!(request, ui::Request::Pause) {
-            return self.queue_hold(None, false);
+            return self.queue_hold(None);
+        }
+        if matches!(request, ui::Request::Resume | ui::Request::FrontAndResume { .. }) {
+            let selected = {
+                let seen = self.seen.locked();
+                seen.selected.as_ref().and_then(|id| seen.threads.get(id)).cloned()
+            };
+            if !self.task.locked().as_ref().is_some_and(|t| t.blocks.load(Ordering::SeqCst) == 0
+                && selected.as_ref().is_some_and(|f| Arc::ptr_eq(f, &t.facts))) { return }
         }
         // Everything else is about a share that is open. What is pressed when none is open is not a yes to anything.
         let bridge = self.task.locked().as_ref().map(|task| {
@@ -1048,7 +1098,15 @@ fn routine_visual(action: &VisualAction) -> bool {
 
 /// What a call is told when window control is not open for the Thread that made it: as every refusal of the tool is told, and the same word the host uses for a tool that is not offered.
 fn closed() -> Value {
-    let answer = json!({ "ok": false, "reason": "window control is not open for this Thread: the person opens it with Share", "evidence": { "code": Code::NotConnected.word() } });
+    refused(Code::NotConnected, "window control is not open for this Thread: the person opens it with Share")
+}
+
+fn paused() -> Value {
+    refused(Code::Paused, "the lease is held back: the person lets it go on")
+}
+
+fn refused(code: Code, reason: &str) -> Value {
+    let answer = json!({ "ok": false, "reason": reason, "evidence": { "code": code.word() } });
     json!({ "content": [{ "type": "text", "text": answer.to_string() }], "isError": true })
 }
 
@@ -1420,3 +1478,87 @@ mod target_tests;
 mod windows_tests;
 #[cfg(test)]
 mod window_tests;
+
+#[cfg(test)]
+mod lease_safety_tests {
+    use super::*;
+    use crate::screen::attended_host::tests::{THREAD, said};
+    use crate::screen::attended_visual::plan::SurfaceRect;
+
+    #[test]
+    fn switch_blocks_immediately_then_reports_pause_until_a_fresh_resume() {
+        let scene = tests::scene();
+        let station = &scene.station;
+        scene.thread(THREAD);
+        scene.thread(tests::OTHER);
+        station.select(Some(THREAD));
+        scene.go(THREAD);
+        scene.press(ui::Intent::Access(ui::Reach::Work));
+        let live = station.task.locked().as_ref().unwrap().live.clone();
+        let lease = live.controller().lease_of(THREAD).unwrap();
+        let look = || {
+            let (reply, failed) = said(&station.relay(THREAD, &json!({"op":"preview"})));
+            assert!(!failed, "{reply}");
+            let tree = &reply["tree"];
+            let save = tree["root"]["children"].as_array().unwrap().iter().find(|c| c["name"] == "Save").unwrap();
+            json!({"op":"act","frame":tree["frame"],"selector":{"id":save["id"]},"action":{"kind":"press"}})
+        };
+        let old = look();
+        let code = |sender: &str, action: &Value| said(&station.relay(sender, action)).0["evidence"]["code"].clone();
+        station.select(Some(tests::OTHER));
+        assert_eq!(code(THREAD, &old), "not_connected");
+        scene.settle();
+        let calls = scene.port.handed.locked().len();
+        assert_eq!(code(tests::OTHER, &old), "not_connected");
+        assert_eq!(code(THREAD, &old), "paused");
+        assert_eq!(code(THREAD, &json!({"op":"act","buttons":["Save","Open"]})), "paused");
+        assert_eq!(calls, scene.port.handed.locked().len());
+        station.select(Some(THREAD));
+        assert_eq!(code(THREAD, &old), "paused");
+        scene.press(ui::Intent::Resume);
+        assert_eq!(live.controller().lease_of(THREAD), Some(lease));
+        assert!(!scene.machine.asked.locked().iter().any(|r| r["op"] == "act"));
+        let (reply, failed) = said(&station.relay(THREAD, &look()));
+        assert!(!failed, "{reply}");
+        assert_eq!(scene.machine.asked.locked().iter().filter(|r| r["op"] == "act").count(), 1);
+    }
+
+    #[test]
+    fn blocked_picker_choice_survives_the_strip_and_refuses_mixed_visual_input() {
+        let scene = tests::scene();
+        let station = &scene.station;
+        scene.thread(THREAD);
+        station.select(Some(THREAD));
+        let request = scene.card(THREAD, "Claude");
+        station.face.with(&mut |ui| ui.track_window(ui::WindowAccess::ActBlockRisk));
+        station.request(request);
+        scene.settle();
+        station.face.with(&mut |ui| {
+            ui.strip_is(true);
+            assert!(ui.finish_window().is_some());
+        });
+        let live = station.task.locked().as_ref().unwrap().live.clone();
+        let facts = live.controller().lease_facts(THREAD).unwrap();
+        assert_eq!(live.controller().blocks_risk(THREAD, &facts.id), Some(true));
+        let digest = "ab".repeat(32);
+        station.with_session(THREAD, &facts.id, |s| {
+            s.visual.set_verified_anchor(SurfaceAnchor {
+                window_id: 7, generation: facts.generation.clone(), display_id: 1, scale_factor: 1.0,
+                bounds: SurfaceRect { x: 0., y: 0., width: 300., height: 200. }, frame_sha256: digest.clone(),
+            }).unwrap();
+        }).unwrap();
+        let args = json!({"op":"propose","frame_sha256":digest,"actions":[
+            {"kind":"wait","ms":100},{"kind":"click","at":{"u":0.5,"v":0.5}}]});
+        let (reply, failed) = said(&station.visual_call(THREAD, &facts.id, &args));
+        assert!(failed && reply["reason"] == "risk_blocked", "{reply}");
+        assert!(station.pending_visual_review().is_none());
+        // Even a review inserted independently of the proposal path cannot
+        // pass the same lock used to approve and take the native attempt.
+        let token = station.with_session(THREAD, &facts.id, |s| {
+            let _ = mcp::visual_call(&mut s.visual, &args);
+            s.visual.review(now_ms()).unwrap().token()
+        }).unwrap();
+        assert!(station.approve_visual_token(token).is_err());
+        assert!(station.pending_visual_review().is_none());
+    }
+}

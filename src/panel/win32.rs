@@ -31,6 +31,7 @@ pub(super) use native::{install_strip, focus_strip, accepts_strip_key, move_pane
 #[cfg(windows)]
 mod native {
     use std::io;
+    use crate::screen::attended_guard::controls::register_marks;
     use windows::Win32::Foundation::{ERROR_SUCCESS, GetLastError, HWND, SetLastError};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowDisplayAffinity, GetWindowLongPtrW, GWL_EXSTYLE, SetWindowDisplayAffinity,
@@ -92,6 +93,7 @@ mod native {
     /// The caller must keep the panel hidden on failure, including when the system
     /// accepted a request but reports a different effective affinity.
     pub(crate) fn set_capture_excluded(hwnd: HWND, exclude: bool) -> io::Result<()> {
+        if !exclude { register_marks(hwnd.0 as u64, false); }
         let wanted = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
         let mut actual = 0;
         unsafe {
@@ -117,11 +119,38 @@ mod native {
         Ok(value)
     }
 
+    unsafe extern "system" fn marks(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM, id: usize, _: usize) -> LRESULT {
+        // SAFETY: retire the identity before Windows can reuse this handle.
+        unsafe {
+            if message == WM_NCDESTROY {
+                register_marks(hwnd.0 as u64, false);
+                let _ = RemoveWindowSubclass(hwnd, Some(marks), id);
+            }
+            DefSubclassProc(hwnd, message, w, l)
+        }
+    }
+
     pub(crate) fn set_click_through(hwnd: HWND, enabled: bool) -> io::Result<()> {
+        register_marks(hwnd.0 as u64, false);
         let old = checked_style(|| unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) })? as u32;
         let new = super::click_style(old, enabled);
         if new != old {
             checked_style(|| unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new as isize) })?;
+        }
+        if enabled {
+            // The share panel is still hidden. Only the passive marks path
+            // requests click-through, after capture exclusion was installed.
+            let style = checked_style(|| unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) })? as u32;
+            let mut affinity = 0;
+            // SAFETY: the live panel belongs to this UI thread.
+            unsafe {
+                GetWindowDisplayAffinity(hwnd, &mut affinity)?;
+                if affinity != WDA_EXCLUDEFROMCAPTURE.0 || style != super::click_style(style, true)
+                    || !SetWindowSubclass(hwnd, Some(marks), 1, 0).as_bool() {
+                    return Err(io::ErrorKind::PermissionDenied.into());
+                }
+            }
+            register_marks(hwnd.0 as u64, true);
         }
         Ok(())
     }

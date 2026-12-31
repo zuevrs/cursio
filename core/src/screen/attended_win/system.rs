@@ -81,6 +81,7 @@ unsafe extern "system" {
     fn IsWindowVisible(hwnd: isize) -> i32;
     fn IsIconic(hwnd: isize) -> i32;
     fn IsWindowEnabled(window: isize) -> i32;
+    fn GetWindowLongW(window: isize, index: i32) -> i32;
     fn GetWindowDisplayAffinity(window: isize, affinity: *mut u32) -> i32;
     fn GetDpiForWindow(window: isize) -> u32;
     fn OpenInputDesktop(flags: u32, inherit: i32, access: u32) -> isize;
@@ -321,6 +322,20 @@ fn frame_of(window: isize) -> Rect {
     // SAFETY: `edges` is a rectangle of ours, as large as the call is told, and the call writes only it.
     let said = unsafe { DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut edges).cast(), size_of::<Edges>() as u32) };
     if said == 0 { rect_of(edges) } else { Rect::default() }
+}
+
+/// Registration identifies the panel. Query the effective flags again at each exposure check.
+pub(super) fn passive_marks(hwnd: Hwnd) -> bool {
+    const GWL_EXSTYLE: i32 = -20;
+    const PASSIVE: u32 = 0x20 | 0x80000 | 0x08000000; // transparent, layered, no activate
+    const WDA_EXCLUDEFROMCAPTURE: u32 = 0x11;
+    let Ok(window) = isize::try_from(hwnd) else { return false };
+    let mut affinity = 0;
+    // SAFETY: read-only style lookup and one writable DWORD for affinity.
+    unsafe {
+        GetWindowLongW(window, GWL_EXSTYLE) as u32 & PASSIVE == PASSIVE
+            && GetWindowDisplayAffinity(window, &mut affinity) != 0 && affinity == WDA_EXCLUDEFROMCAPTURE
+    }
 }
 
 /// Whether the window has asked not to be captured (a password manager, protected video). A window whose affinity cannot be asked is taken to have asked.

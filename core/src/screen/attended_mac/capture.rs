@@ -1,4 +1,4 @@
-//! Capture one approved target in memory. Keep the system tool for older Macs and failed snapshots.
+//! Capture one approved target in memory. Only individual windows may use the system tool.
 
 use super::{Display, target};
 use std::path::Path;
@@ -19,6 +19,7 @@ pub(super) const LONGEST: Duration = Duration::from_secs(30);
 pub(super) enum Failed {
     /// What asked for the picture does not stand any more: the tool was ended and waited for, and what it had written is gone.
     GivenUp,
+    DisplayExclusion,
     /// The tool did not end in its time: it was ended and waited for, and what it had written is gone.
     TooLong,
     /// The tool could not be run.
@@ -31,6 +32,7 @@ impl Failed {
     /// What is said of the failure of the picture of `of` (`the window 7`): it says what failed and names no file and no folder.
     pub(super) fn words(&self, of: &str) -> String {
         match self {
+            Failed::DisplayExclusion => "ScreenCaptureKit could not exclude Cursio. Check Screen Recording permission or share one window instead.".into(),
             Failed::GivenUp => format!("the picture of {of} was given up: what asked for it does not stand any more"),
             Failed::TooLong => format!("the picture of {of} took too long and was given up"),
             Failed::NotRun(why) => format!("screencapture could not be run: {why}"),
@@ -248,6 +250,8 @@ mod snapshot {
                     for app in elements(send!(content, c"applications", Id)) {
                         if send!(app, c"processID", i32) == own { send!(excluded, c"addObject:", (), Id => app); }
                     }
+                    // An empty application list creates an unfiltered display capture.
+                    if send!(excluded, c"count", usize) == 0 { return None; }
                     let empty = send!(objc_getClass(c"NSArray".as_ptr()), c"array", Id);
                     send!(send!(class, c"alloc", Id), c"initWithDisplay:excludingApplications:exceptingWindows:", Id,
                         Id => display, Id => excluded, Id => empty)
@@ -386,27 +390,32 @@ fn checked(out: &Path, unchanged: bool, wanted: &dyn Fn() -> bool) -> Result<(),
     Err("Capture interrupted. Check the window and display layout, then look again".into())
 }
 
-/// The whole of a screen, in `out`. The area is named by its place in the points of the screen, which does not depend on how the system numbers its displays.
+// The app filter covers even private panels omitted from SCK's shareable
+// windows. Check the independent Window Server inventory around the capture.
+fn private_windows() -> Option<Vec<(u32, [f64; 4])>> {
+    let own = std::process::id() as i32;
+    let mut windows: Vec<_> = super::platform::windows().ok()?.into_iter().filter(|w| w.pid == own)
+        .map(|w| (w.id, [w.x, w.y, w.width, w.height])).collect();
+    windows.sort_by_key(|w| w.0);
+    Some(windows)
+}
+
+fn filtered_frame<T: PartialEq>(before: &T, png: Option<Vec<u8>>, after: Option<T>) -> Result<Vec<u8>, Failed> {
+    png.filter(|bytes| !bytes.is_empty() && after.as_ref() == Some(before)).ok_or(Failed::DisplayExclusion)
+}
+
 pub(super) fn display(display: &Display, out: &Path, wanted: &dyn Fn() -> bool) -> Result<(), String> {
     let before = target::layout(super::read_displays()?)
         .filter(|screens| screens.contains(display))
         .ok_or("The display changed. Choose the screen again")?;
+    let private = private_windows().ok_or_else(|| Failed::DisplayExclusion.words("the screen"))?;
     let png = preferred(crate::screen::doctor::screenshot_available(), wanted,
         || snapshot::take(snapshot::Target::Display(display.id), (display.width, display.height), wanted)
             .as_ref().and_then(png_bytes), || None)?;
-    crate::screen::doctor::DISPLAY_FALLBACK.store(png.is_none(), std::sync::atomic::Ordering::Relaxed);
-    if let Some(bytes) = png {
-        crate::atomic_file::write_quick(out, &bytes, crate::atomic_file::PRIVATE).map_err(|e| crate::io_words::why(&e))?;
-    } else {
-        let area = format!(
-            "-R{},{},{},{}",
-            display.x.round() as i64,
-            display.y.round() as i64,
-            display.width.round() as i64,
-            display.height.round() as i64
-        );
-        make(Path::new(SCREENCAPTURE), &["-x", "-t", "png", &area], out, wanted, LONGEST).map_err(|failed| failed.words(&format!("the screen {}", display.id)))?;
-    }
+    let frame = filtered_frame(&private, png, private_windows());
+    crate::screen::doctor::DISPLAY_FALLBACK.store(frame.is_err(), std::sync::atomic::Ordering::Relaxed);
+    let bytes = frame.map_err(|failed| failed.words("the screen"))?;
+    crate::atomic_file::write_quick(out, &bytes, crate::atomic_file::PRIVATE).map_err(|e| crate::io_words::why(&e))?;
     let after = super::read_displays().ok().and_then(target::layout);
     checked(out, after.as_ref() == Some(&before), wanted)
 }
@@ -504,6 +513,16 @@ mod tests {
     use crate::testkit::slack_for;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn display_requires_a_filtered_frame_and_stable_private_windows() {
+        let before = [(7, 42)];
+        assert_eq!(filtered_frame(&before, Some(vec![1]), Some(before)), Ok(vec![1]));
+        assert_eq!(filtered_frame(&before, None, Some(before)), Err(Failed::DisplayExclusion));
+        for after in [None, Some([(8, 42)]), Some([(7, -10)])] {
+            assert_eq!(filtered_frame(&before, Some(vec![1]), after), Err(Failed::DisplayExclusion));
+        }
+    }
 
     #[test]
     fn native_success_skips_legacy_and_cancellation_never_retries() {

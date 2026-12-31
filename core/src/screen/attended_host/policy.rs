@@ -25,6 +25,9 @@ pub trait Sight: Send + Sync {
     /// The Thread the person has open and in front of them, if they have one.
     fn selected(&self) -> Option<String>;
 
+    /// The station has already blocked input while a hold reaches the controller.
+    fn holding(&self) -> bool { false }
+
     /// Whether the window of the lease is the one in front of the person.
     fn foreground(&self) -> bool;
 }
@@ -38,6 +41,7 @@ pub struct GuardPolicy {
 #[derive(Default)]
 struct Inner {
     guard: Guard,
+    controller: Weak<Controller>,
     /// The lease that the guard was given, to be ended with the controller's.
     held: Option<Held>,
     /// The lease that was lent last, whatever it allows: what the person's yes named is known of a window that is only looked at and pointed at, and not only of one that is worked.
@@ -67,6 +71,7 @@ impl GuardPolicy {
     /// anything can be lent: a lease that this policy was not told of is not judged, and nothing is done under it.
     pub fn attach(self: &Arc<Self>, controller: &Arc<Controller>) {
         let (policy, held_by) = (Arc::downgrade(self), Arc::downgrade(controller));
+        self.inner.locked().controller = held_by.clone();
         controller.subscribe(move |event: &Event| {
             let (Some(policy), Some(controller)) = (Weak::upgrade(&policy), Weak::upgrade(&held_by)) else { return };
             policy.heard(&controller, event);
@@ -81,8 +86,8 @@ impl GuardPolicy {
                 let mut inner = self.inner.locked();
                 inner.end_held();
                 inner.lent = None;
-                if let Some(facts) = facts {
-                    inner.lend(&facts, app, *expires_ms);
+                if let Some(facts) = facts && let Some(block_risk) = controller.blocks_risk(thread, &facts.id) {
+                    inner.lend(&facts, app, *expires_ms, block_risk);
                 }
             }
             // The controller invalidates its frame on hold and publishes Resumed only
@@ -111,15 +116,6 @@ impl GuardPolicy {
         }
     }
 
-    pub(super) fn interrupt(&self, thread: &str, event: guard::HostEvent) {
-        let mut inner = self.inner.locked();
-        if inner.held.as_ref().is_some_and(|held| held.thread == thread) {
-            inner.cleared = None;
-            let now = inner.now;
-            inner.guard.event(event, now);
-        }
-    }
-
     fn decide(&self, request: &Value) -> Result<(), Response> {
         let Some(host) = Host::of(request) else {
             return Err(Response::no(Code::NotConnected, "the controller did not vouch for this request"));
@@ -135,6 +131,7 @@ impl GuardPolicy {
         let now = host.now_ms.max(inner.now);
         inner.now = now;
         let facts = self.facts(&inner, &host, &lease);
+        if self.sight.holding() { return Err(Response::no(Code::Paused, "the lease is held back")); }
         let mut verdict = inner.guard.decide(&asked, &facts, now);
         if approved && matches!(verdict, Verdict::Deny(Reason::ApprovalNeeded)) {
             // The controller took the person's yes to this very request, and asking has just put exactly it as the guard's open question: the yes is for that one.
@@ -145,10 +142,11 @@ impl GuardPolicy {
             }
         }
         let spends = weight_of(host.target.as_ref()) == Some(Risk::Payment);
-        match verdict {
+        let result = match verdict {
             Verdict::Allow(permit) => {
                 // A screen approval or a slow host lookup can span a takeover.
                 let current = self.facts(&inner, &host, &lease);
+                if self.sight.holding() { return Err(Response::no(Code::Paused, "the lease is held back")); }
                 match inner.guard.execute(permit, &current, now) {
                     Ok(cleared) => {
                         inner.cleared = Some((host.thread.clone(), cleared));
@@ -158,7 +156,16 @@ impl GuardPolicy {
                 }
             }
             Verdict::Deny(why) => Err(refusal(why, &inner, now, spends)),
+        };
+        // A genuine loss discovered by the guard ends this grant on both
+        // sides. Drop the policy lock before the controller publishes Ended.
+        if inner.held.as_ref().is_some_and(|h| h.thread == host.thread && h.lease == lease.id)
+            && inner.guard.holder(now).is_none() && let Some(controller) = inner.controller.upgrade()
+        {
+            drop(inner);
+            controller.revoke_control(&host.thread, &lease.id);
         }
+        result
     }
 
     fn facts(&self, inner: &Inner, host: &Host, lease: &LeaseFacts) -> Facts {
@@ -207,14 +214,14 @@ impl Adapter for GuardPolicy {
 impl Inner {
     /// A lease was lent: which window it is, as the person's yes named it, is kept, and the guard is given the lease only when the lease itself is the right to work a window.
     /// A look is no right to work, and a display is only ever looked at, whatever else was said of the lease.
-    fn lend(&mut self, facts: &LeaseFacts, app: &str, expires_ms: u64) {
+    fn lend(&mut self, facts: &LeaseFacts, app: &str, expires_ms: u64, block_risk: bool) {
         self.lent = Some(Lent::new(facts, app));
         if facts.authority == Authority::Do && facts.scope == Scope::Window {
-            self.grant(facts, expires_ms);
+            self.grant(facts, expires_ms, block_risk);
         }
     }
 
-    fn grant(&mut self, facts: &LeaseFacts, expires_ms: u64) {
+    fn grant(&mut self, facts: &LeaseFacts, expires_ms: u64, block_risk: bool) {
         // The controller's clock at the moment of the yes: the lease has `left_ms` of it left, and it ends at `expires_ms`.
         let now = expires_ms.saturating_sub(facts.left_ms).max(self.now);
         self.now = now;
@@ -228,7 +235,7 @@ impl Inner {
             channel: guard::Channel::Screen,
             caller: guard::Caller::Agent,
         };
-        if self.guard.grant(given, now).is_ok() {
+        if self.guard.grant_with_risk_block(given, now, block_risk).is_ok() {
             self.held = Some(Held { thread: facts.thread.clone(), lease: facts.id.clone() });
         }
     }

@@ -80,6 +80,22 @@ pub mod controls {
         }
     }
 
+    // A native destruction hook retires each HWND before it can be reused.
+    #[cfg(any(windows, test))]
+    static MARKS: Mutex<std::collections::BTreeSet<u64>> = Mutex::new(std::collections::BTreeSet::new());
+
+    #[cfg(any(windows, test))]
+    pub fn register_marks(hwnd: u64, passive: bool) {
+        if let Ok(mut marks) = MARKS.lock() {
+            if passive && hwnd != 0 { marks.insert(hwnd); } else { marks.remove(&hwnd); }
+        }
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn registered_marks(hwnd: u64) -> bool {
+        MARKS.lock().is_ok_and(|marks| marks.contains(&hwnd))
+    }
+
     /// One desktop, one current lease. The tap only records edges here.
     /// No work or native lookup runs while this lock is held.
     #[derive(Default)]
@@ -1561,6 +1577,7 @@ struct Lease {
     expires_at: Millis,
     /// The native controller alone can lift this hold after checking the window.
     controller_paused: bool,
+    block_risk: bool,
     /// Set while the lease is held still: nothing is done under it until it goes on.
     hold: Option<Hold>,
 }
@@ -1774,6 +1791,10 @@ impl Guard {
     /// Takes what the host says a person has given. The host calls this when the person has said yes on the screen, and
     /// at no other time. One lease at a time: while it is held, a second is refused, whoever asks.
     pub fn grant(&mut self, grant: Grant, now: Millis) -> Result<(), Reason> {
+        self.grant_with_risk_block(grant, now, false)
+    }
+
+    pub(in crate::screen) fn grant_with_risk_block(&mut self, grant: Grant, now: Millis, block_risk: bool) -> Result<(), Reason> {
         self.tick(now)?;
         self.expire(now);
         if grant.channel != Channel::Screen {
@@ -1807,6 +1828,7 @@ impl Guard {
             expires_at: grant.clicked_at.saturating_add(grant.ttl.min(MOST_LEASE_MS)),
             hold: None,
             controller_paused: false,
+            block_risk,
         });
         self.last_escape = None;
         self.flush();
@@ -2162,6 +2184,11 @@ impl Guard {
                 }
                 let step = (options.mode == controls::ExecutionMode::StepConfirm).then_some(Risk::Permission);
                 let risk = [from_action, target.risk, from_window].into_iter().max().flatten();
+                // Both admission and execution run this gate, including
+                // requests carrying an approval from the host.
+                if lease.block_risk && (risk.is_some() || request.action.as_ref().is_some_and(Action::is_keyboard)) {
+                    return Err(Reason::ActionNotAllowed);
+                }
                 controls::guard_review(&seen.id, risk.is_some());
                 Ok(risk.or(step))
             }
@@ -2317,6 +2344,30 @@ mod select_tests;
 #[cfg(test)]
 mod controller_pause_tests {
     use super::{rig::*, *};
+
+    #[test]
+    fn blocked_risk_cannot_open_an_approval_or_spend_a_permit() {
+        let mut guard = Guard::new();
+        guard.grant_with_risk_block(grant(), NOW, true).unwrap();
+        let permit = allowed(&mut guard, Op::Act, AT);
+        let risky = finding(Some(Risk::Delete));
+        assert!(matches!(guard.execute(permit, &risky, AT), Err(Reason::ActionNotAllowed)));
+        for op in [Op::Act, Op::Replay] {
+            assert!(matches!(guard.decide(&minimal(op), &risky, AT), Verdict::Deny(Reason::ActionNotAllowed)));
+        }
+        assert!(matches!(guard.decide(&sends(), &facts(), AT), Verdict::Deny(Reason::ActionNotAllowed)));
+        assert!(guard.pending(AT).is_none());
+    }
+
+    #[test]
+    fn resuming_the_same_lease_requires_a_new_risky_decision() {
+        let request = sends();
+        let (mut guard, now) = approved(&request, AT);
+        guard.controller_pause(THREAD, LEASE, true);
+        guard.controller_pause(THREAD, LEASE, false);
+        assert!(matches!(guard.decide(&request, &facts(), now), Verdict::Deny(Reason::ApprovalNeeded)));
+        assert!(guard.pending(now).is_some());
+    }
 
     #[test]
     fn only_a_matching_resume_restores_control_and_the_original_expiry_stands() {
