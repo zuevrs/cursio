@@ -136,6 +136,18 @@ fn endpoint(url: &str) -> bool {
 }
 
 impl ChannelConfig {
+    /// An ID denotes one account for the lifetime of its cursors and inbox.
+    /// Access lists, labels and reply policies do not change that account.
+    pub fn rotate_if_changed(&mut self, previous: &Self) -> Result<(), Fault> {
+        if self.kind != previous.kind || self.endpoint_url != previous.endpoint_url
+            || self.token_env_var != previous.token_env_var {
+            let mut nonce = [0; 16];
+            crate::os_fs::random_bytes(&mut nonce).ok_or(Fault::NoId)?;
+            self.id = crate::sha256::hex(&nonce);
+        }
+        Ok(())
+    }
+
     pub fn validate(&self) -> Result<(), Fault> {
         let who = &self.who_can_ask;
         if !identifier(&self.id) || self.label.trim().is_empty() || self.label.len() > 120
@@ -173,7 +185,13 @@ pub fn read(one: &Assistant) -> Result<Vec<ChannelConfig>, Fault> {
 
 pub fn save(store: &Store, opened: &Assistant, rows: &[ChannelConfig]) -> Result<(), Fault> {
     validate(rows)?;
-    connectors::save_setting(store, opened, "channels", serde_json::json!(rows))
+    let previous = read(opened)?;
+    let mut next = rows.to_vec();
+    for row in &mut next {
+        if let Some(old) = previous.iter().find(|old| old.id == row.id) { row.rotate_if_changed(old)?; }
+    }
+    validate(&next)?;
+    connectors::save_setting(store, opened, "channels", serde_json::json!(next))
 }
 
 #[cfg(test)]
@@ -236,6 +254,20 @@ mod tests {
         for prefix in ["lin_api_", "github_pat_", "xoxb-", "ghs_", "whsec_"] {
             assert!(!scrub(&format!("message {prefix}canary")).contains("canary"));
         }
+    }
+
+    #[test]
+    fn saving_a_new_account_replaces_only_the_edited_binding() {
+        let store = store_at(&place("channel-account"));
+        let id = store.create(personal("Blue")).unwrap();
+        let other = ChannelConfig { id: "other".into(), ..example() };
+        save(&store, store.read().get(&id).unwrap(), &[example(), other.clone()]).unwrap();
+        let changed = ChannelConfig { token_env_var: Some("NEXT_TOKEN".into()), ..example() };
+        save(&store, store.read().get(&id).unwrap(), &[changed.clone(), other.clone()]).unwrap();
+        let rows = read(store.read().get(&id).unwrap()).unwrap();
+        assert_ne!(rows[0].id, changed.id);
+        assert_eq!(rows[0].token_env_var, changed.token_env_var);
+        assert_eq!(rows[1], other);
     }
 
     #[test]

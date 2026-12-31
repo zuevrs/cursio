@@ -638,18 +638,17 @@ pub(super) fn can_poll(channel: &ChannelConfig) -> bool {
     channel.enabled && channel.kind != ChannelKind::Webhook
 }
 
-/// A failed account must not prevent another account's messages from arriving.
+/// Webhooks have a reviewed callback URL but no polling API.
+pub(super) fn can_reply(channel: &ChannelConfig) -> bool {
+    channel.enabled && (channel.kind != ChannelKind::Webhook || channel.endpoint_url.is_some())
+        && channel.validate().is_ok()
+}
+
+/// The Inbox card accepts a single notice. Keep every account and its count
+/// in that notice, including work saved before a later request failed.
 #[cfg(not(test))]
 pub(super) fn poll_channels(store: &Store, id: &AssistantId, rows: &[ChannelConfig]) -> Result<String, String> {
-    let mut total = 0;
-    let mut error = None;
-    for channel in rows.iter().filter(|row| can_poll(row)) {
-        match channels::poll_channel(store, id, channel) {
-            Ok(count) => total += count,
-            Err(why) => error = Some(format!("{} · {why}", channel.label)),
-        }
-    }
-    error.map_or_else(|| Ok(format!("{} · {total}", tr!("Messages"))), Err)
+    channels::poll_channels(store, id, rows).notice()
 }
 
 #[cfg(not(test))]

@@ -183,6 +183,7 @@ impl Workspace {
 
 use crate::assistants::channels::{self, ChannelConfig, ChannelKind, ReplyPolicy, WhoCanAsk};
 use crate::workspace::assistant_share::{can_poll, channel_name, poll_channels};
+use gpui_kit::component::Disableable as _;
 
 #[derive(Default)]
 pub(super) struct ChannelPanel {
@@ -250,7 +251,7 @@ impl ChannelEditor {
     fn config(&self, cx: &gpui_kit::App) -> Result<ChannelConfig, crate::assistants::Fault> {
         let mut row = self.original.clone();
         row.kind = self.kind;
-        row.enabled = self.enabled;
+        row.enabled = self.enabled && self.kind != ChannelKind::Webhook;
         channel_fields(row, self.label.read(cx).text(), self.variable.read(cx).text(), self.endpoint.read(cx).text(),
             &self.senders.read(cx).value(), &self.chats.read(cx).value(), self.policy)
     }
@@ -329,11 +330,16 @@ impl Workspace {
                 ChannelAction::Save => {
                     let Some(editor) = &sheet.channels.editor else { return Ok(()) };
                     let row = editor.config(cx)?;
-                    if let Some(old) = rows.iter_mut().find(|old| old.id == row.id) { *old = row; }
+                    // Match by the original binding. channels::save rotates it
+                    // if the provider, endpoint or account changed.
+                    if let Some(old) = rows.iter_mut().find(|old| old.id == editor.original.id) { *old = row; }
                     else { rows.push(row); }
                 }
                 ChannelAction::Enable(id, on) => {
                     let Some(row) = rows.iter_mut().find(|row| row.id == id) else { return Ok(()) };
+                    if on && row.kind == ChannelKind::Webhook {
+                        return Err(crate::assistants::Fault::Text(tr!("Unavailable here").into()));
+                    }
                     row.enabled = on;
                 }
                 ChannelAction::Remove(id) => rows.retain(|row| row.id != id),
@@ -398,7 +404,9 @@ impl Workspace {
             for (i, row) in rows.into_iter().enumerate() {
                 let key = format!("bot-channel-enable-{i}");
                 let id = row.id.clone();
+                let webhook = row.kind == ChannelKind::Webhook;
                 let toggle = Switch::new(SharedString::from(key.clone())).small().checked(row.enabled)
+                    .disabled(webhook && !row.enabled)
                     .accessibility_label(SharedString::from(row.label.clone()))
                     .on_click(cx.listener(move |this, on: &bool, window, cx| {
                         cx.stop_propagation();
@@ -407,7 +415,7 @@ impl Workspace {
                 let remove = row.id.clone();
                 let title = row.label.clone();
                 let policy = if row.who_can_ask.reply_policy == ReplyPolicy::Ask { tr!("Ask") } else { tr!("Auto") };
-                let detail = format!("{} · {policy}", channel_name(row.kind));
+                let detail = format!("{} · {}", channel_name(row.kind), if webhook { tr!("Unavailable here") } else { policy });
                 let actions = div().flex().items_center().gap(px(design::SM))
                     .child(probe::named(div().child(toggle), move || key))
                     .child(self.notes_chip(format!("bot-channel-edit-{i}"), tr!("Edit"), cx,
@@ -435,6 +443,11 @@ impl Workspace {
         for (i, kind) in [ChannelKind::Telegram, ChannelKind::Slack, ChannelKind::Discord,
             ChannelKind::GitHub, ChannelKind::Linear, ChannelKind::Webhook].into_iter().enumerate() {
             let key = format!("bot-channel-kind-{i}");
+            if kind == ChannelKind::Webhook {
+                let status = format!("{} · {}", channel_name(kind), tr!("Unavailable here"));
+                kinds = kinds.child(probe::named(anatomy::sub(theme.text_dim).child(status), move || key));
+                continue;
+            }
             let chip = controls::chip(SharedString::from(key.clone()), channel_name(kind), theme).on(Tone::Floating)
                 .selected(form.kind == kind).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
@@ -445,7 +458,9 @@ impl Workspace {
                 }));
             kinds = kinds.child(probe::named(chip, move || key));
         }
-        let toggle = Switch::new("bot-channel-enabled").small().checked(form.enabled).accessibility_label(tr!("Enabled"))
+        let webhook = form.kind == ChannelKind::Webhook;
+        let toggle = Switch::new("bot-channel-enabled").small().checked(form.enabled && !webhook)
+            .disabled(webhook).accessibility_label(tr!("Enabled"))
             .on_click(cx.listener(|this, on: &bool, _, cx| {
                 cx.stop_propagation();
                 if let Some(form) = this.assistants.sheet.as_mut().and_then(|s| s.channels.editor.as_mut()) {

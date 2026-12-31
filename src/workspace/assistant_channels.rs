@@ -111,7 +111,7 @@ impl Http for Https<'_> {
 }
 
 fn telegram_poll_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, offset: i64,
-    still_enabled: impl FnOnce() -> Result<(), Fault>) -> Result<(i64, usize), Fault>
+    count: &mut usize, still_enabled: impl FnOnce() -> Result<(), Fault>) -> Result<i64, Fault>
 {
     channel.validate()?;
     if !channel.enabled || channel.kind != ChannelKind::Telegram || offset < 0 { return Err(unavailable()) }
@@ -119,7 +119,6 @@ fn telegram_poll_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &I
     still_enabled()?;
     let updates = response["result"].as_array().filter(|_| response["ok"] == true).ok_or_else(unavailable)?;
     let mut next = offset;
-    let mut count = 0;
     for update in updates {
         let n = update["update_id"].as_i64().ok_or_else(unavailable)?;
         if n < offset { continue }
@@ -129,16 +128,15 @@ fn telegram_poll_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &I
         if message.get("sender_chat").is_some() || message["from"]["is_bot"] == true { continue }
         let (Some(sender), Some(chat), Some(text)) = (message["from"]["id"].as_i64(),
             message["chat"]["id"].as_i64(), message["text"].as_str()) else { continue };
-        if inbox.enqueue(channel, &n.to_string(), &sender.to_string(), &chat.to_string(), text)?.is_some() { count += 1; }
+        if inbox.enqueue(channel, &n.to_string(), &sender.to_string(), &chat.to_string(), text)?.is_some() { *count += 1; }
     }
-    Ok((next, count))
+    Ok(next)
 }
 
 fn reply_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, id: &str,
     text: &str, approved: bool) -> Result<(), Fault>
 {
-    channel.validate()?;
-    if !channel.enabled || text.trim().is_empty()
+    if !super::can_reply(channel) || text.trim().is_empty()
         || text.len() > BODY_LIMIT || channels::scrub(text) != text { return Err(unavailable()) }
     let item = inbox.read()?.into_iter().find(|m| m.id == id && m.channel_id == channel.id && m.kind == channel.kind
         && matches!(m.status, Status::Pending | Status::Routed)).ok_or_else(unavailable)?;
@@ -148,43 +146,60 @@ fn reply_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, id
         _ => return Err(unavailable()),
     }
     let chat = item.chat_id.as_str();
-    let ok = match channel.kind {
+    let (path, payload) = match channel.kind {
         ChannelKind::Telegram => {
             let chat = chat.parse::<i64>().map_err(|_| unavailable())?;
-            let response = client.request("/sendMessage", Some(json!({"chat_id":chat, "text":text})))?;
-            response["ok"] == true && response["result"]["chat"]["id"].as_i64() == Some(chat)
+            ("/sendMessage".into(), json!({"chat_id":chat, "text":text}))
         }
-        ChannelKind::Slack => {
-            let response = client.request("/chat.postMessage", Some(json!({"channel":chat, "text":text})))?;
-            response["ok"] == true && response["channel"] == chat
-        }
-        ChannelKind::Discord => {
-            let path = discord_path(chat)?;
-            let response = client.request(&path, Some(json!({"content":text, "allowed_mentions":{"parse":[]}})))?;
-            response["channel_id"] == chat && response["id"].as_str().is_some()
-        }
+        ChannelKind::Slack => ("/chat.postMessage".into(), json!({"channel":chat, "text":text})),
+        ChannelKind::Discord => (discord_path(chat)?, json!({"content":text, "allowed_mentions":{"parse":[]}})),
         ChannelKind::GitHub => {
             let parts = item.external_id.splitn(5, ':').collect::<Vec<_>>();
             let [owner, repo, number, thread, _] = parts.as_slice() else { return Err(unavailable()) };
             if *thread != chat || !repo_part(owner) || !repo_part(repo) || !digits(number) { return Err(unavailable()) }
-            let path = format!("/repos/{owner}/{repo}/issues/{number}/comments");
-            client.request(&path, Some(json!({"body":text})))?["id"].is_u64()
+            (format!("/repos/{owner}/{repo}/issues/{number}/comments"), json!({"body":text}))
         }
         ChannelKind::Linear => {
             let mutation = "mutation Reply($issue: String!, $body: String!) {
-                commentCreate(input: {issueId: $issue, body: $body}) { success }
+                commentCreate(input: {issueId: $issue, body: $body}) { success comment { id } }
             }
 ";
-            let response = client.request("", Some(json!({"query":mutation, "variables":{"issue":chat, "body":text}})))?;
-            response.get("errors").is_none() && response.pointer("/data/commentCreate/success") == Some(&Value::Bool(true))
+            (String::new(), json!({"query":mutation, "variables":{"issue":chat, "body":text}}))
         }
-        ChannelKind::Webhook => {
-            client.request("", Some(json!({"external_id":item.external_id, "chat_id":chat, "sender":item.sender, "text":text})))?;
-            true
-        }
+        ChannelKind::Webhook => (String::new(),
+            json!({"external_id":item.external_id, "chat_id":chat, "sender":item.sender, "text":text})),
     };
-    if !ok { return Err(unavailable()) }
-    inbox.mark_replied(id, text)
+    let uncertain = || Fault::Text(tr_f!("Delivery to {}{on} unconfirmed: {why}", channel.label,
+        on = "", why = tr!("Needs attention")));
+    let claim = inbox.claim_reply(&item, text)?;
+    let response = client.request(&path, Some(payload)).map_err(|_| uncertain())?;
+    // Only an explicit refusal can release a claim. A transport error, an
+    // unexpected response or a lost local receipt leaves it in place.
+    let refused = match channel.kind {
+        ChannelKind::Telegram => matches!(response["error_code"].as_u64(), Some(400 | 401 | 403 | 404 | 429)),
+        ChannelKind::Slack => matches!(response["error"].as_str(), Some("invalid_auth" | "not_authed" | "channel_not_found"
+            | "not_in_channel" | "missing_scope" | "is_archived" | "msg_too_long" | "ratelimited")),
+        _ => false,
+    };
+    if refused && response["ok"] == false && response["result"].is_null() && response["ts"].is_null() {
+        inbox.rejected(claim)?;
+        return Err(unavailable());
+    }
+    let (ok, receipt) = match channel.kind {
+        ChannelKind::Telegram => (response["ok"] == true && response["result"]["chat"]["id"].as_i64() == chat.parse::<i64>().ok(),
+            response["result"]["message_id"].as_i64().map(|n| n.to_string())),
+        ChannelKind::Slack => (response["ok"] == true && response["channel"] == chat,
+            response["ts"].as_str().map(str::to_owned)),
+        ChannelKind::Discord => (response["channel_id"] == chat && response["id"].as_str().is_some(),
+            response["id"].as_str().map(str::to_owned)),
+        ChannelKind::GitHub => (response["id"].is_u64(), response["id"].as_u64().map(|n| n.to_string())),
+        ChannelKind::Linear => (response.get("errors").is_none()
+            && response.pointer("/data/commentCreate/success") == Some(&Value::Bool(true)),
+            response.pointer("/data/commentCreate/comment/id").and_then(Value::as_str).map(str::to_owned)),
+        ChannelKind::Webhook => (true, None),
+    };
+    if !ok { return Err(uncertain()) }
+    inbox.mark_replied(claim, receipt).map_err(|_| uncertain())
 }
 
 fn digits(s: &str) -> bool {
@@ -217,12 +232,11 @@ fn newer(kind: ChannelKind, value: &str, old: &str) -> Result<bool, Fault> {
 type Cursors = BTreeMap<String, String>;
 
 fn poll_chat(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, chat: &str, cursor: &mut String,
-    current: &impl Fn() -> Result<(), Fault>) -> Result<usize, Fault>
+    count: &mut usize, current: &impl Fn() -> Result<(), Fault>) -> Result<(), Fault>
 {
     let slack = channel.kind == ChannelKind::Slack;
     if !cursor.is_empty() { newer(channel.kind, cursor, "")?; }
     let old = cursor.clone();
-    let mut count = 0;
     let mut latest = String::new();
     for _ in 0..10 {
         let mut params = vec!["limit=100".to_owned()];
@@ -257,10 +271,10 @@ fn poll_chat(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, cha
                 (&row["author"]["id"], &row["content"])
             };
             if let (Some(from), Some(text)) = (sender.as_str(), text.as_str())
-                && inbox.enqueue(channel, &format!("{chat}:{id}"), from, chat, text)?.is_some() { count += 1; }
+                && inbox.enqueue(channel, &format!("{chat}:{id}"), from, chat, text)?.is_some() { *count += 1; }
         }
         // Slack returns the newest page first. Do not advance past a gap.
-        if !slack || response["has_more"] != true || old.is_empty() { return Ok(count) }
+        if !slack || response["has_more"] != true || old.is_empty() { return Ok(()) }
         latest = rows.last().and_then(|row| row["ts"].as_str()).filter(|s| slack_time(s).is_some())
             .ok_or_else(unavailable)?.to_owned();
     }
@@ -333,13 +347,12 @@ fn linear_message(channel: &ChannelConfig, inbox: &Inbox, row: &Value, viewer: &
 }
 
 fn poll_notifications(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, cursor: &mut String,
-    current: &impl Fn() -> Result<(), Fault>) -> Result<usize, Fault>
+    count: &mut usize, current: &impl Fn() -> Result<(), Fault>) -> Result<(), Fault>
 {
     let github = channel.kind == ChannelKind::GitHub;
     if !cursor.is_empty() { newer(channel.kind, cursor, "")?; }
     let old = cursor.clone();
     let mut after = Value::Null;
-    let mut count = 0;
     for page in 1..=10 {
         let response = if github {
             let path = if old.is_empty() { format!("/notifications?per_page=50&page={page}") }
@@ -363,14 +376,14 @@ fn poll_notifications(client: &mut impl Http, channel: &ChannelConfig, inbox: &I
             if newer(channel.kind, stamp, cursor)? { *cursor = stamp.to_owned(); }
             let accepted = if github { github_message(client, channel, inbox, row, stamp, current)? }
                 else { linear_message(channel, inbox, row, &data["viewer"]["id"], stamp)? };
-            count += usize::from(accepted);
+            *count += usize::from(accepted);
         }
-        if old.is_empty() { return Ok(count) }
+        if old.is_empty() { return Ok(()) }
         if github {
-            if rows.len() < 50 { return Ok(count) }
+            if rows.len() < 50 { return Ok(()) }
         } else {
             let info = data.pointer("/notifications/pageInfo").ok_or_else(unavailable)?;
-            if info.get("hasNextPage").and_then(Value::as_bool) != Some(true) { return Ok(count) }
+            if info.get("hasNextPage").and_then(Value::as_bool) != Some(true) { return Ok(()) }
             after = info.get("endCursor").ok_or_else(unavailable)?.clone();
             if !after.is_string() { return Err(unavailable()) }
         }
@@ -382,31 +395,35 @@ fn passive() -> Fault {
     Fault::Text(format!("{:?} · {} · {}", ChannelKind::Webhook, tr!("Check now"), tr!("Unavailable here")))
 }
 
+// A count records committed inbox writes, even on a later failure. Only a
+// complete stream can publish its high-water mark to the next poll.
 fn poll_once(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, cursors: &mut Cursors,
-    current: impl Fn() -> Result<(), Fault>) -> Result<usize, Fault>
+    count: &mut usize, current: impl Fn() -> Result<(), Fault>) -> Result<(), Fault>
 {
     channel.validate()?;
     if !channel.enabled { return Err(unavailable()) }
     match channel.kind {
-        ChannelKind::Webhook => Err(passive()),
+        ChannelKind::Webhook => return Err(passive()),
         ChannelKind::Telegram => {
-            let slot = cursors.entry(String::new()).or_insert_with(|| "0".into());
-            let (next, count) = telegram_poll_once(client, channel, inbox, slot.parse().map_err(|_| unavailable())?, current)?;
-            *slot = next.to_string();
-            Ok(count)
+            let offset = cursors.get("").map_or("0", String::as_str).parse().map_err(|_| unavailable())?;
+            let next = telegram_poll_once(client, channel, inbox, offset, count, current)?;
+            cursors.insert(String::new(), next.to_string());
         }
         ChannelKind::Slack | ChannelKind::Discord => {
-            let mut count = 0;
             cursors.retain(|chat, _| channel.who_can_ask.allow_chats.contains(chat));
             for chat in &channel.who_can_ask.allow_chats {
-                count += poll_chat(client, channel, inbox, chat, cursors.entry(chat.clone()).or_default(), &current)?;
+                let mut next = cursors.get(chat).cloned().unwrap_or_default();
+                poll_chat(client, channel, inbox, chat, &mut next, count, &current)?;
+                cursors.insert(chat.clone(), next);
             }
-            Ok(count)
         }
         ChannelKind::GitHub | ChannelKind::Linear => {
-            poll_notifications(client, channel, inbox, cursors.entry(String::new()).or_default(), &current)
+            let mut next = cursors.get("").cloned().unwrap_or_default();
+            poll_notifications(client, channel, inbox, &mut next, count, &current)?;
+            cursors.insert(String::new(), next);
         }
     }
+    Ok(())
 }
 
 #[derive(serde::Deserialize)]
@@ -458,24 +475,24 @@ pub(in crate::workspace) fn verify_and_enqueue_webhook(channel: &ChannelConfig, 
 fn channel_turn(store: &Store, id: &AssistantId, channel: &ChannelConfig)
     -> Result<(crate::install::Held, std::path::PathBuf), Fault>
 {
-    let key = crate::sha256::hex(format!("{}\0{}", id.as_str(), channel.id).as_bytes());
-    let dir = crate::config::data_dir().join("bot-telegram").join(key);
-    crate::atomic_file::private_folder(&dir).map_err(|e| Fault::Disk(crate::io_words::why(&e)))?;
-    let path = dir.join(match channel.kind {
-        ChannelKind::Telegram => "offset", ChannelKind::Slack => "slack", ChannelKind::Discord => "discord",
-        ChannelKind::GitHub => "github", ChannelKind::Linear => "linear", ChannelKind::Webhook => "webhook",
-    });
+    let path = cursor_path(&crate::config::data_dir(), id, channel);
+    crate::atomic_file::private_folder(path.parent().ok_or_else(unavailable)?)
+        .map_err(|e| Fault::Disk(crate::io_words::why(&e)))?;
     let turn = crate::install::hold(&path);
     if turn.gave_up() { return Err(unavailable()) }
     current(store, id, channel)?;
     Ok((turn, path))
 }
 
-pub(in crate::workspace) fn poll(store: &Store, id: &AssistantId, channel: &ChannelConfig) -> Result<usize, Fault> {
-    poll_channel(store, id, channel)
+fn cursor_path(data: &std::path::Path, id: &AssistantId, channel: &ChannelConfig) -> std::path::PathBuf {
+    let key = crate::sha256::hex(format!("{}\0{}", id.as_str(), channel.id).as_bytes());
+    data.join("bot-telegram").join(key).join(match channel.kind {
+        ChannelKind::Telegram => "offset", ChannelKind::Slack => "slack", ChannelKind::Discord => "discord",
+        ChannelKind::GitHub => "github", ChannelKind::Linear => "linear", ChannelKind::Webhook => "webhook",
+    })
 }
 
-pub(in crate::workspace) fn poll_channel(store: &Store, id: &AssistantId, channel: &ChannelConfig) -> Result<usize, Fault> {
+fn poll_channel(store: &Store, id: &AssistantId, channel: &ChannelConfig, count: &mut usize) -> Result<(), Fault> {
     use crate::atomic_file;
     if channel.kind == ChannelKind::Webhook { return Err(passive()) }
     let (_turn, path) = channel_turn(store, id, channel)?;
@@ -489,25 +506,71 @@ pub(in crate::workspace) fn poll_channel(store: &Store, id: &AssistantId, channe
             cursors = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
         }
     }
-    let count = poll_once(&mut Https(channel), channel, &Inbox::here(id), &mut cursors, || current(store, id, channel))?;
+    let previous = cursors.clone();
+    let result = poll_once(&mut Https(channel), channel, &Inbox::here(id), &mut cursors, count, || current(store, id, channel));
+    if cursors == previous { return result }
     let next = if channel.kind == ChannelKind::Telegram { cursors[""].as_bytes().to_vec() }
         else { serde_json::to_vec(&cursors).map_err(|_| unavailable())? };
-    if next != bytes {
-        atomic_file::write(&path, &next, atomic_file::PRIVATE).map_err(|e| Fault::Disk(crate::io_words::why(&e)))?;
-    }
-    Ok(count)
+    atomic_file::write(&path, &next, atomic_file::PRIVATE).map_err(|e| Fault::Disk(crate::io_words::why(&e)))?;
+    result
 }
 
-pub(in crate::workspace) fn send_reply(store: &Store, id: &AssistantId, channel: &ChannelConfig,
-    message: &str, text: &str, approved: bool) -> Result<(), Fault>
-{
-    send_channel_reply(store, id, channel, message, text, approved)
+pub(in crate::workspace) struct PollOutcome {
+    pub(in crate::workspace) channel_id: String,
+    pub(in crate::workspace) label: String,
+    pub(in crate::workspace) admitted: usize,
+    pub(in crate::workspace) error: Option<Fault>,
+}
+
+pub(in crate::workspace) struct PollReport {
+    pub(in crate::workspace) outcomes: Vec<PollOutcome>,
+    pub(in crate::workspace) total: usize,
+}
+
+impl PollReport {
+    pub(in crate::workspace) fn notice(&self) -> Result<String, String> {
+        if self.outcomes.is_empty() { return Err(tr!("Unavailable here").into()) }
+        let mut lines = vec![format!("{} · {}", tr!("Messages"), self.total)];
+        let mut failed = false;
+        for outcome in &self.outcomes {
+            let mut line = format!("{} · {}", outcome.label, outcome.admitted);
+            if let Some(why) = &outcome.error {
+                failed = true;
+                match why {
+                    Fault::Full { most, .. } => line.push_str(&format!(" · {} · {} ({most})", tr!("Bot Inbox"), tr!("Full"))),
+                    _ => line.push_str(&format!(" · {why}")),
+                }
+            }
+            lines.push(line);
+        }
+        let words = lines.join("\n");
+        if failed { Err(words) } else { Ok(words) }
+    }
+}
+
+fn collect_polls(rows: &[ChannelConfig], mut poll: impl FnMut(&ChannelConfig, &mut usize) -> Result<(), Fault>) -> PollReport {
+    let mut report = PollReport { outcomes: Vec::new(), total: 0 };
+    for channel in rows.iter().filter(|row| super::can_poll(row)) {
+        let mut admitted = 0;
+        let error = poll(channel, &mut admitted).err();
+        report.total += admitted;
+        report.outcomes.push(PollOutcome { channel_id: channel.id.clone(), label: channel.label.clone(), admitted, error });
+    }
+    report
+}
+
+pub(in crate::workspace) fn poll_channels(store: &Store, id: &AssistantId, rows: &[ChannelConfig]) -> PollReport {
+    collect_polls(rows, |channel, count| poll_channel(store, id, channel, count))
 }
 
 pub(in crate::workspace) fn send_channel_reply(store: &Store, id: &AssistantId, channel: &ChannelConfig,
     message: &str, text: &str, approved: bool) -> Result<(), Fault>
 {
     let (_turn, _) = channel_turn(store, id, channel)?;
+    if channel.kind != ChannelKind::Webhook {
+        // Missing or malformed credentials fail locally, before taking a claim.
+        curl_input(channel, &credential(channel)?, "", None)?;
+    }
     reply_once(&mut Https(channel), channel, &Inbox::here(id), message, text, approved)
 }
 
@@ -518,7 +581,8 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn bot_inbox_pending_count(&self, id: &AssistantId) -> Result<usize, Fault> {
-        self.bot_channels(id)?;
+        if self.machine.is_some() || !self.assistants_seen().snapshot.get(id)
+            .is_some_and(|one| one.is_active() && one.host.is_empty()) { return Err(unavailable()) }
         Inbox::here(id).pending_count()
     }
 
@@ -545,12 +609,15 @@ impl Workspace {
         if chat.read(cx).has_draft(cx) || !chat.read(cx).draft(cx).is_empty() || chat.read(cx).editing_draft(cx).is_some() {
             return Err(Fault::Text(tr!("Save your draft first.").into()));
         }
-        inbox.mark_routed(message, binding.as_str())?;
-        self.space_conversation(pane, id, cx);
-        self.focus_pane(pane, window, cx);
-        chat.update(cx, |view, cx| view.add_text(&item.text, window, cx));
-        cx.notify();
-        Ok(())
+        inbox.route_with(message, binding.as_str(), |current| {
+            if current != &item { return Err(missing()) }
+            self.space_conversation(pane, id, cx);
+            self.focus_pane(pane, window, cx);
+            chat.update(cx, |view, cx| view.add_text(&item.text, window, cx));
+            cx.notify();
+            if chat.read(cx).draft(cx) != item.text { return Err(missing()) }
+            Ok(())
+        })
     }
 
     #[cfg(not(test))]
@@ -559,11 +626,11 @@ impl Workspace {
         let Ok(rows) = self.bot_channels(&id) else { return };
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move {
-                rows.iter().filter(|c| c.enabled && c.kind == ChannelKind::Telegram)
-                    .try_fold(0, |count, channel| poll(&store, &id, channel).map(|n| n + count))
+                let telegram = rows.into_iter().filter(|c| c.kind == ChannelKind::Telegram).collect::<Vec<_>>();
+                poll_channels(&store, &id, &telegram).notice()
             }).await;
             let _ = this.update(cx, |this, cx| match result {
-                Ok(count) => this.say_here(format!("{} · {count}", tr!("Messages")), false, cx),
+                Ok(words) => this.say_here(words, false, cx),
                 Err(why) => this.say_here(why.to_string(), true, cx),
             });
         }).detach();
@@ -594,6 +661,12 @@ mod telegram_tests {
         Inbox::at(&crate::testkit::scratch::fresh("telegram"), &AssistantId::fresh(|_| false).unwrap())
     }
 
+    fn check(client: &mut impl Http, channel: &ChannelConfig, inbox: &Inbox, cursors: &mut Cursors) -> Result<usize, Fault> {
+        let mut count = 0;
+        poll_once(client, channel, inbox, cursors, &mut count, || Ok(()))?;
+        Ok(count)
+    }
+
     #[test]
     fn poll_advances_past_denials_and_reply_requires_consent() {
         let inbox = inbox();
@@ -605,9 +678,12 @@ mod telegram_tests {
             {"update_id":4,"message":{"from":{"id":7,"is_bot":true},"chat":{"id":-8},"text":"Bot"}},
             {"update_id":5,"edited_message":{}}
         ]});
-        let mut fake = Fake(vec![], vec![batch.clone(), batch, json!({"ok":false}), json!({"ok":true,"result":{"chat":{"id":-8}}})]);
-        assert_eq!(telegram_poll_once(&mut fake, &channel, &inbox, 1, || Ok(())).unwrap(), (6, 1));
-        assert_eq!(telegram_poll_once(&mut fake, &channel, &inbox, 1, || Ok(())).unwrap(), (6, 0));
+        let mut fake = Fake(vec![], vec![batch.clone(), batch, json!({"ok":false,"error_code":403}), json!({"ok":true,"result":{"chat":{"id":-8}}})]);
+        for expected in [1, 0] {
+            let mut cursors = Cursors::from([(String::new(), "1".into())]);
+            assert_eq!(check(&mut fake, &channel, &inbox, &mut cursors).unwrap(), expected);
+            assert_eq!(cursors[""], "6");
+        }
         let id = inbox.read().unwrap().remove(0).id;
         assert!(reply_once(&mut fake, &channel, &inbox, &id, "Answer", false).is_err());
         assert!(reply_once(&mut fake, &channel, &inbox, &id, "token=abc", true).is_err());
@@ -618,6 +694,136 @@ mod telegram_tests {
         assert_eq!(fake.0[3], json!(["/sendMessage", {"chat_id":-8, "text":"Answer"}]));
         assert_eq!(inbox.read().unwrap()[0].status, Status::Replied);
         assert!(reply_once(&mut fake, &channel, &inbox, &id, "Again", true).is_err());
+    }
+
+    #[test]
+    fn ambiguous_delivery_blocks_retries_and_conflicting_actions_across_windows() {
+        struct Timeout {
+            other: Inbox,
+            row: crate::assistants::inbox::InboundMessage,
+            sends: usize,
+        }
+        impl Http for Timeout {
+            fn request(&mut self, _: &str, _: Option<Value>) -> Result<Value, Fault> {
+                self.sends += 1;
+                // The durable claim must already exist when the provider sees the request.
+                assert!(self.other.dismiss(&self.row.id).is_err());
+                assert!(self.other.mark_routed(&self.row.id, "thread").is_err());
+                assert!(self.other.claim_reply(&self.row, "again").is_err());
+                Err(unavailable())
+            }
+        }
+        let data = crate::testkit::scratch::fresh("ambiguous-reply");
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let inbox = Inbox::at(&data, &owner);
+        let channel = channel();
+        let id = inbox.enqueue(&channel, "7", "7", "-8", "hi").unwrap().unwrap();
+        let mut client = Timeout { other: Inbox::at(&data, &owner), row: inbox.read().unwrap().remove(0), sends: 0 };
+        assert!(reply_once(&mut client, &channel, &inbox, &id, "hello", true).is_err());
+        let reopened = Inbox::at(&data, &owner);
+        assert!(reply_once(&mut client, &channel, &reopened, &id, "different text", true).is_err());
+        assert_eq!(client.sends, 1);
+        assert!(reopened.dismiss(&id).is_err());
+    }
+
+    #[test]
+    fn an_unexpected_success_response_is_not_a_definite_refusal() {
+        let inbox = inbox();
+        let channel = channel();
+        let id = inbox.enqueue(&channel, "4", "7", "-8", "hi").unwrap().unwrap();
+        let mut fake = Fake(vec![], vec![json!({"ok":true,"result":{"chat":{"id":80}}})]);
+        for _ in 0..2 { assert!(reply_once(&mut fake, &channel, &inbox, &id, "reply", true).is_err()); }
+        assert_eq!(fake.0.len(), 1);
+        assert!(inbox.dismiss(&id).is_err());
+    }
+
+    #[test]
+    fn capacity_stops_before_acknowledgement_and_retry_counts_only_new_work() {
+        use crate::assistants::inbox::CAPACITY;
+        let inbox = inbox();
+        let channel = channel();
+        for n in 1..CAPACITY { inbox.enqueue(&channel, &n.to_string(), "7", "-8", "hi").unwrap().unwrap(); }
+        let rows = inbox.read().unwrap();
+        inbox.mark_routed(&rows[0].id, "thread").unwrap();
+        let batch = json!({"ok":true,"result":[
+            {"update_id":200,"message":{"from":{"id":7},"chat":{"id":-8},"text":"last available"}},
+            {"update_id":201,"message":{"from":{"id":7},"chat":{"id":-8},"text":"next"}}
+        ]});
+        let mut fake = Fake(vec![], vec![batch; 3]);
+        let mut cursors = Cursors::from([(String::new(), "200".into())]);
+        for admitted in [1, 0] {
+            let mut count = 0;
+            let result = poll_once(&mut fake, &channel, &inbox, &mut cursors, &mut count, || Ok(()));
+            assert!(matches!(result, Err(Fault::Full { .. })));
+            assert_eq!(count, admitted);
+            assert_eq!(cursors[""], "200");
+            let saved = inbox.read().unwrap();
+            assert_eq!(saved.len(), CAPACITY);
+            assert_eq!(saved[0].status, Status::Routed);
+            assert_eq!(saved.last().unwrap().external_id, "200");
+        }
+        inbox.dismiss(&rows[1].id).unwrap();
+        assert_eq!(check(&mut fake, &channel, &inbox, &mut cursors).unwrap(), 1);
+        assert_eq!(cursors[""], "202");
+        assert_eq!(inbox.read().unwrap().last().unwrap().external_id, "201");
+    }
+
+    #[test]
+    fn changed_account_has_its_own_cursor_and_cannot_answer_old_messages() {
+        let data = crate::testkit::scratch::fresh("channel-binding");
+        let owner = AssistantId::fresh(|_| false).unwrap();
+        let inbox = Inbox::at(&data, &owner);
+        let old = channel();
+        let mut new = old.clone();
+        new.label = "Renamed".into();
+        new.who_can_ask.reply_policy = ReplyPolicy::Auto;
+        new.rotate_if_changed(&old).unwrap();
+        assert_eq!(new.id, old.id);
+        new.token_env_var = Some("OTHER_BOT_TOKEN".into());
+        new.rotate_if_changed(&old).unwrap();
+        assert_ne!(cursor_path(&data, &owner, &new), cursor_path(&data, &owner, &old));
+        let a = inbox.enqueue(&old, "1", "7", "-8", "first").unwrap().unwrap();
+        let b = inbox.enqueue(&new, "1", "7", "-8", "second").unwrap().unwrap();
+        assert_ne!(a, b);
+        let mut fake = Fake(vec![], vec![json!({"ok":true,"result":{"chat":{"id":-8},"message_id":19}})]);
+        assert!(reply_once(&mut fake, &new, &inbox, &a, "wrong account", true).is_err());
+        assert!(fake.0.is_empty());
+        reply_once(&mut fake, &new, &inbox, &b, "right account", true).unwrap();
+        assert_eq!(inbox.read().unwrap()[0].status, Status::Pending);
+        let mut changed = old.clone();
+        changed.kind = ChannelKind::Slack;
+        changed.rotate_if_changed(&old).unwrap();
+        assert_ne!(changed.id, old.id);
+        let hook = configured(ChannelKind::Webhook);
+        let mut other_hook = hook.clone();
+        other_hook.endpoint_url = Some("https://example.test/other".into());
+        other_hook.rotate_if_changed(&hook).unwrap();
+        assert_ne!(other_hook.id, hook.id);
+    }
+
+    #[test]
+    fn reports_keep_earlier_errors_and_partial_counts_and_skip_passive_channels() {
+        let mut rows = vec![channel(), channel(), channel(), configured(ChannelKind::Webhook), channel()];
+        for (i, row) in rows.iter_mut().enumerate() { row.id = i.to_string(); }
+        rows[4].enabled = false;
+        assert!(super::super::can_reply(&rows[3]));
+        assert!(!super::super::can_poll(&rows[3]));
+        assert!(!super::super::can_reply(&rows[4]));
+        let result = collect_polls(&rows, |channel, count| match channel.id.as_str() {
+            "0" => { *count = 1; Err(Fault::TooBig) }
+            "1" => { *count = 2; Ok(()) }
+            "2" => Err(unavailable()),
+            _ => panic!("a passive or disabled channel was polled"),
+        });
+        assert_eq!(result.total, 3);
+        assert_eq!(result.outcomes.len(), 3);
+        assert_eq!(result.outcomes[0].channel_id, "0");
+        assert_eq!(result.outcomes[0].admitted, 1);
+        assert_eq!(result.outcomes[0].error, Some(Fault::TooBig));
+        assert_eq!(result.outcomes[1].admitted, 2);
+        assert!(result.outcomes[1].error.is_none());
+        assert_eq!(result.outcomes[2].error, Some(unavailable()));
+        assert!(result.notice().is_err());
     }
 
     #[test]
@@ -643,10 +849,10 @@ mod telegram_tests {
         let inbox = inbox();
         let mut channel = channel();
         channel.enabled = false;
-        assert!(telegram_poll_once(&mut fake, &channel, &inbox, 0, || Ok(())).is_err());
+        assert!(telegram_poll_once(&mut fake, &channel, &inbox, 0, &mut 0, || Ok(())).is_err());
         assert!(fake.0.is_empty());
         channel.enabled = true;
-        assert!(telegram_poll_once(&mut fake, &channel, &inbox, 0, || Err(unavailable())).is_err());
+        assert!(telegram_poll_once(&mut fake, &channel, &inbox, 0, &mut 0, || Err(unavailable())).is_err());
         assert_eq!(inbox.pending_count().unwrap(), 0);
     }
 
@@ -683,7 +889,7 @@ mod telegram_tests {
             let mut fake = Fake(vec![], vec![response; 4]);
             let mut cursors = Cursors::new();
             for n in [2, 0] {
-                assert_eq!(poll_once(&mut fake, &config, &inbox, &mut cursors, || Ok(())).unwrap(), n);
+                assert_eq!(check(&mut fake, &config, &inbox, &mut cursors).unwrap(), n);
             }
             assert_eq!(cursors.len(), 2);
             assert_eq!(cursors["80"], if slack { "10.000001" } else { "100" });
@@ -711,9 +917,9 @@ mod telegram_tests {
         ]);
         let mut fake = Fake(vec![], vec![batch, json!({"user":{"login":"7","type":"User"}}), json!([]), json!({"id":12})]);
         let mut cursors = Cursors::new();
-        assert_eq!(poll_once(&mut fake, &config, &inbox, &mut cursors, || Ok(())).unwrap(), 1);
+        assert_eq!(check(&mut fake, &config, &inbox, &mut cursors).unwrap(), 1);
         assert_eq!(fake.0[1][0], "/repos/a/b/issues/comments/100");
-        assert_eq!(poll_once(&mut fake, &config, &inbox, &mut cursors, || Ok(())).unwrap(), 0);
+        assert_eq!(check(&mut fake, &config, &inbox, &mut cursors).unwrap(), 0);
         assert!(fake.0[2][0].as_str().unwrap().contains("since=2026-04-04T10:00:00Z"));
         let item = inbox.read().unwrap().remove(0);
         assert_eq!(item.text, "Review");
@@ -735,11 +941,11 @@ mod telegram_tests {
         let mut fake = Fake(vec![], vec![batch.clone(), batch, json!({"errors":[{}]})]);
         let mut cursors = Cursors::new();
         for n in [3, 0] {
-            assert_eq!(poll_once(&mut fake, &config, &inbox, &mut cursors, || Ok(())).unwrap(), n);
+            assert_eq!(check(&mut fake, &config, &inbox, &mut cursors).unwrap(), n);
         }
         assert_eq!(fake.0[1][1]["variables"]["filter"]["updatedAt"]["gte"], "2026-04-04T10:00:00.000Z");
         assert!(inbox.read().unwrap().iter().all(|m| !m.text.contains("canary")));
-        assert!(poll_once(&mut fake, &config, &inbox, &mut cursors, || Ok(())).is_err());
+        assert!(check(&mut fake, &config, &inbox, &mut cursors).is_err());
     }
 
     #[test]
@@ -747,7 +953,7 @@ mod telegram_tests {
         let config = configured(ChannelKind::Webhook);
         let inbox = inbox();
         let mut fake = Fake(vec![], vec![]);
-        assert!(poll_once(&mut fake, &config, &inbox, &mut Cursors::new(), || Ok(())).is_err());
+        assert!(check(&mut fake, &config, &inbox, &mut Cursors::new()).is_err());
         let body = br#"{"external_id":"a","sender":"7","chat_id":"80","text":"fake-shared token=canary"}"#;
         let send = |header: &str, body: &[u8]| webhook(&config, &inbox, header, body, |_| Ok("fake-shared".into()));
         for header in ["", "fake-share", "fake-shared ", "Fake-shared", "fake-shareD"] {
