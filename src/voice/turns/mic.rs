@@ -151,6 +151,7 @@ struct Duplex {
     require_processing: bool,
     reply: String,
     latest: Option<Heard>,
+    recognized: bool,
     frames: u32,
     peak: f32,
 }
@@ -170,6 +171,7 @@ impl Duplex {
                     events.push(MicEvent::Heard(input.id, heard));
                 }
                 Heard::Words(words) | Heard::Said(words) => {
+                    self.recognized = true;
                     self.latest = super::echo::independent(words, &self.reply).then_some(heard);
                 }
                 Heard::Failed(_) | Heard::Access(_) => {
@@ -183,7 +185,9 @@ impl Duplex {
         if self.require_processing && input.ear.voice_processing() != Some(true) {
             return Some(MicEvent::Heard(input.id, Heard::Failed(String::new())));
         }
-        if self.latest.is_none() && (input.over || (adopting && !self.reply.trim().is_empty())) {
+        // A verified, still-open decoder with no hypothesis can hand off
+        // on confirmed levels. An echo or a withdrawn offer cannot.
+        if self.latest.is_none() && (input.over || (adopting && self.recognized && !self.reply.trim().is_empty())) {
             // A correction withdrew the offer while playback stopped. Report
             // no independent speech only after checking the live input above.
             let why = if adopting && offered { crate::speech::Trouble::NoSpeech.words().unwrap_or_default() } else { String::new() };
@@ -213,11 +217,12 @@ struct Open {
     /// The recognizer was asked for its last words, once: it is not asked again.
     stopped: bool,
     playback: Option<super::echo::Playback>,
+    pending_reply: Option<String>,
 }
 
 impl Open {
     fn new(id: CaptureId, ear: Box<dyn Ear>, heard: UnboundedReceiver<Heard>) -> Open {
-        Open { id, ear, heard, queue: VecDeque::new(), over: false, talking: Talking::default(), shown: None, asked: None, stopped: false, playback: None }
+        Open { id, ear, heard, queue: VecDeque::new(), over: false, talking: Talking::default(), shown: None, asked: None, stopped: false, playback: None, pending_reply: None }
     }
 
     /// Takes in what has come, and reads the levels in it at the moment that they were taken in, and the words when they changed.
@@ -234,6 +239,11 @@ impl Open {
                     {
                         let original = self.ear.sample_clock().map(|clock| (clock, text.clone()));
                         playback.revise(text);
+                        // Level-only adoption must not turn a delayed copy of
+                        // the reply into a new request, even on a final.
+                        if let Some(reply) = &self.pending_reply && !super::echo::independent(text, reply) {
+                            text.clear();
+                        }
                         if let Some((clock, before)) = original { clock.revise(&before, text); }
                     }
                     if let Heard::Level(level) = &heard {
@@ -466,7 +476,7 @@ impl Microphone for SenseMic {
             let (sink, heard) = unbounded();
             let ear = self.segment(&language, sink, true)?;
             self.duplex = Some(Duplex { input: Open::new(id, ear, heard), require_processing: false,
-                reply: String::new(), latest: None, frames: 0, peak: 0.0 });
+                reply: String::new(), latest: None, recognized: false, frames: 0, peak: 0.0 });
             return Ok(());
         }
         let Some(opener) = self.watch else { return Err(String::new()) };
@@ -505,7 +515,7 @@ impl Microphone for SenseMic {
         };
         let mut input = Open::new(id, ear, heard);
         input.playback = Some(super::echo::Playback::new(reply));
-        self.duplex = Some(Duplex { input, require_processing: true, reply: reply.into(), latest: None, frames: 0, peak: 0.0 });
+        self.duplex = Some(Duplex { input, require_processing: true, reply: reply.into(), latest: None, recognized: false, frames: 0, peak: 0.0 });
         Ok(())
     }
 
@@ -547,6 +557,9 @@ impl Microphone for SenseMic {
             // The reply may have been stable for seconds. Start the endpoint
             // clock at handover and retain the actual speech levels for the tail.
             d.input.shown = None;
+            if d.require_processing && d.latest.is_none() && !d.reply.is_empty() {
+                d.input.pending_reply = Some(d.reply);
+            }
             if let Some(words) = d.latest {
                 if let Heard::Words(text) = &words {
                     d.input.shown = Some((text.clone(), now));
@@ -716,6 +729,36 @@ mod interruptions;
 mod tests {
     use super::super::state::Timing;
     use super::*;
+
+    #[test]
+    fn a_verified_pending_decoder_survives_the_cut_and_filters_late_playback() {
+        struct Input(bool);
+        impl Ear for Input {
+            fn voice_processing(&self) -> Option<bool> { Some(self.0) }
+            fn stop(&self) {}
+            fn cancel(&self) {}
+        }
+        let call = super::super::Call::next();
+        let watch = CaptureId::new(call, 1);
+        let talk = CaptureId::new(call, 2);
+        for verified in [false, true] {
+            let mut mic = SenseMic::new(Senses {
+                access: || Access::Ready, ask: |_| unreachable!(), listen: |_, _| unreachable!(),
+            });
+            let (sink, heard) = unbounded();
+            let mut input = Open::new(watch, Box::new(Input(verified)), heard);
+            input.playback = Some(super::super::echo::Playback::new("Build complete"));
+            mic.duplex = Some(Duplex { input, require_processing: true, reply: "Build complete".into(),
+                latest: None, recognized: false, frames: 3, peak: 0.6 });
+            assert_eq!(mic.adopt(watch, talk, Duration::from_millis(650), "", true).is_ok(), verified);
+            if verified {
+                sink.unbounded_send(Heard::Words("Build complete".into())).unwrap();
+                sink.unbounded_send(Heard::Said("Wait".into())).unwrap();
+                assert_eq!(mic.poll(), vec![MicEvent::Heard(talk, Heard::Words(String::new())),
+                    MicEvent::Heard(talk, Heard::Said("Wait".into()))]);
+            }
+        }
+    }
 
     #[test]
     fn a_talk_that_waits_for_a_person_is_kept_open_for_a_small_part_of_the_time_that_the_last_words_have() {

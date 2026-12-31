@@ -171,9 +171,21 @@ impl ChatView {
                 let mut menu = menu.min_w(width).max_w(width).max_h(px(LIST_MOST)).scrollable(true);
                 for action in &fallback {
                     let id = action.probe;
-                    let Some(event) = action.event.clone() else { continue };
                     let label = action.label;
                     let target = view.clone();
+                    let Some(event) = action.event.clone() else {
+                        // A click-only menu action would leave capture running.
+                        // Keep the row mounted for key-up and release outside.
+                        menu = menu.item(menu_item(move |_, cx| {
+                            target.update(cx, |this, cx| {
+                                let row = menu_line(label, MenuLook::default(), true, theme).id(id)
+                                    .role(gpui_kit::Role::Button).aria_label(label).cursor_pointer();
+                                let button = crate::controls::key_stop(row, &this.stop_handle(id, cx), id, &theme);
+                                named(ChatView::call_hold_button(button, Some(session), cx), move || id.into()).into_any_element()
+                            }).unwrap_or_else(|_| div().into_any_element())
+                        }));
+                        continue
+                    };
                     let look = MenuLook { destructive: action.danger, ..Default::default() };
                     menu = menu.item(menu_item(move |_, _| {
                         named(menu_line(label, look.clone(), true, theme), move || id.into())

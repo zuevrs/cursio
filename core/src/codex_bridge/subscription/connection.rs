@@ -158,12 +158,68 @@ pub(super) const TRANSPORT: Duration = Duration::from_secs(20);
 // identity must fail just as it would during the initial handshake.
 pub(super) fn check_session(frame: &Value, session: &str) -> Result<()> {
     let p = &frame["params"];
-    for source in [p, &p["item"]] {
+    if session.trim().is_empty() { return Err("Missing voice session") }
+    for source in [frame, p, &p["item"]] {
+        if source.get("realtimeSessionId").is_some() && source.get("realtime_session_id").is_some() {
+            return Err("Ambiguous voice session")
+        }
         for key in ["realtimeSessionId", "realtime_session_id"] {
             if source.get(key).is_some_and(|id| id != session) { return Err("Voice session changed") }
         }
     }
     Ok(())
+}
+
+// V3 transcript notifications can be untagged. On a shared Thread only a
+// new speech boundary on this connection can authorize an untagged final.
+// A disposable app-server has a private pipe for exactly one session.
+#[derive(Default)]
+pub(super) struct Hangup {
+    speaking: bool,
+    seen: std::collections::HashSet<String>,
+}
+
+impl Hangup {
+    pub(super) fn reset(&mut self) { self.speaking = false; }
+
+    pub(super) fn allows(&mut self, frame: &Value, session: &str, shared: bool, discarded: bool) -> bool {
+        if check_session(frame, session).is_err() || frame.get("id").is_some() { return false }
+        let p = &frame["params"];
+        let item = &p["item"];
+        let tagged = [p, item].iter().any(|v| v["realtimeSessionId"] == session || v["realtime_session_id"] == session);
+        let method = frame["method"].as_str();
+        let kind = item["type"].as_str();
+        if discarded { self.reset(); }
+        if method == Some("thread/realtime/itemAdded") && kind == Some("input_audio_buffer.speech_started") {
+            if let Some(id) = item["item_id"].as_str().filter(|s| !s.is_empty() && s.len() <= 256)
+                && self.remember("onset", id) && !discarded { self.speaking = true; }
+            return false
+        }
+        if method == Some("thread/realtime/transcript/delta") && p["role"] == "user" {
+            if !discarded && p["delta"].as_str().is_some_and(|s| !s.trim().is_empty()) { self.speaking = true; }
+            return false
+        }
+        let text = match method {
+            Some("thread/realtime/transcript/done") if p["role"] == "user" => &p["text"],
+            Some("thread/realtime/item/completed") if kind == Some("transcriptSegment") && item["role"] == "user" => {
+                if !tagged { return false }
+                if let Some(id) = item["id"].as_str() && !self.remember("segment", id) { return false }
+                &item["text"]
+            }
+            Some("thread/realtime/itemAdded") if kind == Some("handoff_request") => {
+                let Some(id) = item["handoff_id"].as_str() else { return false };
+                if item["item_id"] != id || !self.remember("handoff", id) { return false }
+                &item["input_transcript"]
+            }
+            _ => return false,
+        };
+        let fresh = std::mem::take(&mut self.speaking);
+        !discarded && (tagged || fresh || !shared) && (fresh || text.as_str().is_some_and(|s| !s.trim().is_empty()))
+    }
+
+    fn remember(&mut self, kind: &str, id: &str) -> bool {
+        !id.is_empty() && id.len() <= 256 && self.seen.len() < 4096 && self.seen.insert(format!("{kind}:{id}"))
+    }
 }
 
 // Codex submits the operation before returning the empty RPC response.
@@ -184,7 +240,7 @@ pub(super) fn negotiate(
         let p = &v["params"];
         check_session(&v, session)?;
         if v["id"] == START {
-            if accepted || v.get("method").is_some() || v.get("error").is_some() || !v["result"].is_object() {
+            if accepted || v.get("params").is_some() || v.get("method").is_some() || v.get("error").is_some() || !v["result"].is_object() {
                 return Err("Realtime start declined")
             }
             accepted = true;
@@ -192,7 +248,8 @@ pub(super) fn negotiate(
         } else {
             match v["method"].as_str() {
                 Some("thread/realtime/started") if !started && v.get("id").is_none() => {
-                    if p["threadId"] != thread || p["version"] != "v3" || p["realtimeSessionId"] != session {
+                    if v.get("result").is_some() || v.get("error").is_some()
+                        || p["threadId"] != thread || p["version"] != "v3" || p["realtimeSessionId"] != session {
                         return Err("Voice identity mismatch")
                     }
                     started = true;
@@ -261,7 +318,10 @@ pub(super) fn stopped(sent: Receiver<()>, output: &Receiver<Value>, thread: &str
     let mut accepted = false;
     let mut closed = false;
     while let Ok(line) = media::receive_while(output, until, || false, "Stop not confirmed") {
+        if line["params"]["threadId"] == thread && matches!(line["method"].as_str(),
+            Some("thread/realtime/started" | "thread/realtime/sdp")) { return Err("Unexpected voice restart") }
         if line["id"] == STOP {
+            check_session(&line, session)?;
             if accepted || line.get("method").is_some() || line.get("params").is_some() || line.get("error").is_some()
                 || !line["result"].as_object().is_some_and(|fields| fields.is_empty()) {
                 return Err("Voice stop rejected")
@@ -289,6 +349,27 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::cell::Cell;
+
+    #[test]
+    fn a_late_or_replayed_goodbye_cannot_end_a_shared_call() {
+        let mut guard = Hangup::default();
+        let done = json!({"method":"thread/realtime/transcript/done","params":{"threadId":"t","role":"user","text":"Hang up"}});
+        let delta = json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"user","delta":"Hang"}});
+        assert!(!guard.allows(&done, "s", true, false));
+        guard.allows(&delta, "s", true, false);
+        guard.reset();
+        assert!(!guard.allows(&done, "s", true, false));
+        guard.allows(&delta, "s", true, false);
+        assert!(guard.allows(&done, "s", true, false));
+        assert!(!guard.allows(&done, "s", true, false));
+        let mut item = json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","realtimeSessionId":"s",
+            "item":{"type":"handoff_request","item_id":"x","handoff_id":"x","input_transcript":"Hang up"}}});
+        assert!(!guard.allows(&item, "s", true, true));
+        assert!(!guard.allows(&item, "s", true, false));
+        assert!(!guard.allows(&item, "new", true, false));
+        item["params"]["realtime_session_id"] = json!("s");
+        assert!(check_session(&item, "s").is_err());
+    }
 
     #[test]
     fn interruption_during_audio_inspection_precedes_a_queued_result() {

@@ -323,6 +323,13 @@ impl Plan {
     }
 }
 
+// Both the header and the compact menu can stay mounted across a
+// transition to Listening. Only the original call owns the release.
+fn hold_event(model: Option<&Model>, shown: Option<(bool, u64)>, held: &std::cell::Cell<bool>, down: bool) -> Option<CallPanelEvent> {
+    if shown != identity(model) || !holds_to_talk(model) || held.replace(down) == down { return None }
+    Some(if down { CallPanelEvent::TalkDown } else { CallPanelEvent::TalkUp })
+}
+
 /// Whether the model is a conversation whose main button is held to talk.
 fn holds_to_talk(model: Option<&Model>) -> bool {
     matches!(model.map(|model| &model.what), Some(What::Call { snapshot }) if microphone(snapshot).is_some_and(|way| way.event.is_none()))
@@ -693,6 +700,10 @@ impl ChatView {
     #[cfg(test)]
     pub(super) fn call_plan(&self) -> Option<Plan> {
         self.call.as_ref().map(|model| plan(model, self.foot_width()))
+    }
+
+    fn call_hold_event(&self, shown: Option<(bool, u64)>, down: bool) -> Option<CallPanelEvent> {
+        hold_event(self.call.as_ref(), shown, &self.call_held, down)
     }
 
     /// A way of the strip was pressed. The window is asked; where the press puts the strip away and the keyboard was in the Thread (on the button that was pressed), it goes back to the field,

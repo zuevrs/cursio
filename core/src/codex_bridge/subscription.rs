@@ -46,6 +46,8 @@ pub struct Mic {
     pub requested: bool,
     pub applied: bool,
     pub peaks: u64,
+    /// Remote answer in progress, independent of the microphone meter.
+    pub playing: bool,
 }
 
 impl Mic {
@@ -57,7 +59,7 @@ impl Mic {
 #[derive(Default)]
 struct Capture {
     requested: AtomicBool,
-    barge_in: AtomicBool,
+    playing: AtomicBool,
     fence: Arc<assignment::Fence>,
     stop_share: std::sync::Mutex<Option<(u64, u64)>>,
     changes: std::sync::Mutex<std::collections::VecDeque<bool>>,
@@ -76,8 +78,6 @@ impl Capture {
         self.requested.load(Ordering::Acquire) || self.applied.load(Ordering::Acquire)
             || self.interrupted.load(Ordering::Acquire)
     }
-
-    fn take_barge_in(&self) -> bool { self.barge_in.swap(false, Ordering::AcqRel) }
 
     fn request(&self, muted: bool) -> bool {
         let mut changes = self.changes.lock().unwrap_or_else(|e| e.into_inner());
@@ -172,6 +172,7 @@ impl Preview {
             requested: self.capture.requested.load(Ordering::Acquire),
             applied: self.capture.applied.load(Ordering::Acquire),
             peaks: self.capture.peaks.load(Ordering::Acquire),
+            playing: self.capture.playing.load(Ordering::Acquire),
         }
     }
 
@@ -737,7 +738,7 @@ fn call_deadline(start: Instant, diagnostic: bool, ui_probe: bool) -> Option<Ins
     diagnostic.then(|| start + SECOND * if ui_probe { 105 } else { 25 })
 }
 
-// Diagnostic output only. Speaker peaks never control capture or handoff.
+// Speaker peaks never control capture or handoff.
 fn output_active(last: Option<Instant>, now: Instant) -> bool {
     last.is_some_and(|at| now.saturating_duration_since(at) <= Duration::from_millis(240))
 }
@@ -771,8 +772,40 @@ fn endpoints(host: &mut Pipe, stop: &AtomicBool, choice: &Choice) -> Result<(Str
     Ok((microphone, speaker))
 }
 
-// The host and app-server already have bounded writer threads. While
-// listening, poll their replies instead of waiting behind a device or write.
+// The standard v3 server has no per-response cancel RPC. Never send
+// realtime WebSocket events to its JSON-RPC pipe or stop the whole call.
+// Only accept an explicit method list from the authenticated start event.
+// The owned Thread relay has its own narrower allowlist.
+#[derive(Default)]
+struct RemoteCut {
+    method: Option<&'static str>,
+    last: u64,
+}
+
+impl RemoteCut {
+    fn advertised(start: &Value) -> Self {
+        let methods = start.pointer("/params/capabilities/methods").and_then(Value::as_array);
+        let method = ["thread/realtime/cancelResponse", "thread/realtime/clearAudio"].into_iter()
+            .find(|method| methods.is_some_and(|list| list.iter().any(|v| v == *method)));
+        Self { method, last: 99 }
+    }
+
+    fn request(&mut self, thread: &str, session: &str) -> Option<Value> {
+        let method = self.method?;
+        // Speech uses even IDs, catalog refreshes use negative IDs.
+        self.last = self.last.checked_add(2)?;
+        Some(json!({"id":self.last,"method":method,"params":{"threadId":thread,"realtimeSessionId":session}}))
+    }
+
+    fn receipt(&mut self, frame: &Value) -> bool {
+        if frame.get("method").is_some() || !frame["id"].as_u64().is_some_and(|id|
+            id >= 101 && id % 2 == 1 && id <= self.last) { return false }
+        if frame.get("error").is_some() || !frame["result"].is_object() { self.method = None; }
+        true
+    }
+}
+
+// Poll the bounded host writers without waiting behind a device or write.
 #[derive(Default)]
 struct Playout {
     inspecting: Option<Instant>,
@@ -782,31 +815,61 @@ struct Playout {
     cut: bool,
     resume: bool,
     finished: bool,
+    answer: Option<Instant>,
+    streaming: bool,
 }
 
 impl Playout {
-    fn interrupt(&mut self, input: &Capture) {
-        input.barge_in.store(true, Ordering::Release);
+    fn interrupt(&mut self, input: &Capture, cancel: impl FnOnce()) {
+        self.cut = true;
+        input.playing.store(false, Ordering::Release);
+        // An onset, its delta and its final can all refer to one response.
+        if self.answer.take().is_some() { cancel(); }
+        self.streaming = false;
         self.finished = false;
         self.resume = false;
     }
 
-    fn observe(&mut self, frame: &Value) {
+    fn observe(&mut self, frame: &Value, now: Instant) {
         let p = &frame["params"];
-        match frame["method"].as_str() {
+        let item = &p["item"];
+        let method = frame["method"].as_str();
+        match method {
             Some("thread/realtime/transcript/done") if p["role"] == "user" => self.finished = true,
             Some("thread/realtime/item/completed") if p["item"]["role"] == "user" => self.finished = true,
             Some("thread/realtime/itemAdded") if p["item"]["type"] == "handoff_request"
                 || p["item"]["type"] == "input_audio_buffer.speech_stopped" => self.finished = true,
-            Some("thread/realtime/transcript/delta" | "thread/realtime/transcript/done")
-                if self.finished && p["role"] == "assistant" => self.resume = true,
-            Some("thread/realtime/outputAudio/delta") if self.finished => self.resume = true,
+            Some("thread/realtime/itemAdded") if item["type"] == "response.cancelled" => {
+                self.answer = None;
+                self.streaming = false;
+            }
+            _ if (self.finished || !self.suppressed && !self.cut) && (
+                (matches!(method, Some("thread/realtime/transcript/delta" | "thread/realtime/transcript/done"))
+                    && p["role"] == "assistant")
+                || (method == Some("thread/realtime/item/completed") && item["type"] == "transcriptSegment" && item["role"] == "assistant")
+                || method == Some("thread/realtime/outputAudio/delta")) => {
+                self.resume = true;
+                self.answer = Some(now);
+                self.streaming = method == Some("thread/realtime/transcript/delta");
+            }
             _ => {}
         }
     }
 
+    // Only an assistant event opens the latch. A speaker sample can
+    // extend that response through buffered playout, never start one.
+    fn playing(&mut self, now: Instant, speaker: u64) -> bool {
+        if self.suppressed || self.cut { return false }
+        let Some(last) = self.answer else { return false };
+        if speaker > 80 { self.answer = Some(now); }
+        else if now.saturating_duration_since(last) >= if self.streaming { SECOND * 20 } else { SECOND * 2 } {
+            self.answer = None;
+            self.streaming = false;
+        }
+        self.answer.is_some()
+    }
+
     fn poll(&mut self, host: &Pipe, input: &Capture) -> Result<Option<Value>> {
-        self.cut |= input.take_barge_in();
         let now = Instant::now();
         let mut sample = None;
         // A control may overtake a pending meter sample. Keep at most
@@ -878,8 +941,14 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         "flushTranscriptTailOnSessionEnd":false,"transport":{"type":"webrtc","sdp":sdp}
     }) }}), stop)?;
     timing.mark("start sent");
+    let mut remote = RemoteCut::default();
     connection::negotiate(thread, session, timing, Instant::now, |end| {
-        super::live::media::receive(&server.output, end, stop, "Voice connection lost")
+        let frame = super::live::media::receive(&server.output, end, stop, "Voice connection lost")?;
+        if !owned && frame["method"] == "thread/realtime/started" {
+            // negotiate validates the session, version and thread before use.
+            remote = RemoteCut::advertised(&frame);
+        }
+        Ok(frame)
     }, |answer, until| {
         host.until = until;
         host.exchange(json!({"type":"applyAnswer","sdp":answer}), "transportReady", stop)?;
@@ -926,6 +995,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let mut dispatch = assignment::Dispatch::default();
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
+    let mut hangup = connection::Hangup::default();
     let mut reported_audio = false;
     let mut playout = Playout { inspected: Some(Instant::now()), ..Default::default() };
     let mut actions = sequence::Actions::new(input.fence.clone(), thread)?;
@@ -943,7 +1013,13 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             current(stop)?;
             match pending.pop_front().map_or_else(|| server.output.try_recv(), Ok) {
                 Ok(v) => {
-                    connection::check_session(&v, session)?;
+                    if let Err(why) = connection::check_session(&v, session) {
+                        // A late notification from the last connection has no
+                        // authority over this one, including closing it.
+                        if v.get("id").is_none() && v["method"].as_str().is_some_and(|m| m.starts_with("thread/realtime/")) { continue }
+                        return Err(why)
+                    }
+                    if remote.receipt(&v) { continue }
                     if let Some(id) = v["id"].as_i64() && v.get("method").is_none()
                         && let Some(connection) = &mut catalog
                         && connection::catalog_reply(connection, choice, id, &v, Instant::now())? {
@@ -964,23 +1040,36 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         event(&v,thread)?;
                         // Retire muted handoff IDs before interpreting even an
                         // empty final that could complete a pre-mute goodbye.
-                        if input.discarding() {
+                        let discarded = input.discarding();
+                        let may_end = hangup.allows(&v, session, owned, discarded);
+                        if discarded {
                             dialogue.discard(&v);
                             continue
                         }
-                        if dialogue.ends_call(&v, thread, session) && !input.discarding() {
+                        if dialogue.ends_call(&v, thread, session) {
+                            if !may_end || input.discarding() || input.fence.generation() != generation {
+                                dialogue.discard(&v);
+                                continue
+                            }
                             input.invalidate();
                             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
                             stop.store(true, Ordering::Release);
                             return Ok(());
                         }
                         let playing = output_active(delivery.last, Instant::now());
+                        let mut cancel = || {
+                            // Never hold the local cut behind a blocked server writer.
+                            if let Some(request) = remote.request(thread, session) && server.queue(request).is_err() {
+                                remote.method = None;
+                            }
+                        };
                         if dialogue.interrupts(&v, thread, session, &mut delivery) {
                             input.fence.invalidate();
                             generation = input.fence.generation();
                             announcement = None;
-                            if playing && (signals.answer || signals.output) || v["method"] != "thread/realtime/transcript/done" {
-                                playout.interrupt(input);
+                            if playout.answer.is_some() || playing && (signals.answer || signals.output)
+                                || v["method"] != "thread/realtime/transcript/done" {
+                                playout.interrupt(input, &mut cancel);
                             }
                             if probe.is_some() && dispatch.busy() {
                                 println!("Window interrupted {}", match v["method"].as_str() {
@@ -994,7 +1083,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                                 signals = Signals::default();
                             }
                         }
-                        playout.observe(&v);
+                        playout.observe(&v, Instant::now());
                         signals.observe(&v);
                         if !handover.observe(&v) && !dialogue.stops(&v, session) { dialogue.discard(&v); }
                         else if let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
@@ -1005,7 +1094,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                             input.fence.invalidate();
                             generation = input.fence.generation();
                             announcement = None;
-                            playout.interrupt(input);
+                            playout.interrupt(input, cancel);
                             if std::mem::take(&mut dialogue.stop_share) {
                                 let stamp = crate::screen::attended_ui::with(|ui| ui.live().map(|_| ui.control_stamp()));
                                 *input.stop_share.lock().unwrap_or_else(|e| e.into_inner()) = stamp;
@@ -1026,6 +1115,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         current(stop)?;
         let state = playout.poll(host, input)?;
         if input.discarding() {
+            hangup.reset();
             announcement = None;
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
             // Keep the fence through every queued privacy transition and
@@ -1081,6 +1171,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                 writing = Some((receipt, Instant::now() + connection::TRANSPORT));
                 waiting = true;
                 playout.resume = true;
+                playout.answer = Some(Instant::now());
                 tail.appended(Instant::now());
                 if status { dispatch.sent(speech_id); } else { dispatch.await_speech(Instant::now()); }
                 if probe.is_some() { println!("Window result sent"); }
@@ -1094,6 +1185,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
         let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
         let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
         let muted = input.requested.load(Ordering::Acquire) || input.applied.load(Ordering::Acquire);
+        input.playing.store(playout.playing(Instant::now(), speaker), Ordering::Release);
         input.peaks.store(meter.observe(Instant::now(), mic, muted), Ordering::Release);
         if !heard && !muted && mic > 80 { heard = true; }
         tail.sample(Instant::now(), speaker);
@@ -1326,7 +1418,10 @@ mod tests {
                     vec![], &AtomicBool::new(false), Some((&tx, &grants, &listening)), Some(press))
             });
             assert_eq!(commands.recv_timeout(time).unwrap()["method"], "thread/realtime/start");
-            remote.send(json!({"method":"thread/realtime/started","params":{"threadId":"t","version":"v3","realtimeSessionId":"s"}})).unwrap();
+            let supported = cancel == "Stop!";
+            let mut start = json!({"method":"thread/realtime/started","params":{"threadId":"t","version":"v3","realtimeSessionId":"s"}});
+            if supported { start["params"]["capabilities"] = json!({"methods":["thread/realtime/cancelResponse"]}); }
+            remote.send(start).unwrap();
             remote.send(json!({"method":"thread/realtime/sdp","params":{"threadId":"t","sdp":"v=0"}})).unwrap();
             remote.send(json!({"id":8,"result":{}})).unwrap();
             for reply in ["transportReady", "deviceList", "deviceList", "devicesOpened", "audioControlsApplied"] {
@@ -1338,12 +1433,19 @@ mod tests {
             remote.send(json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
                 "type":"handoff_request","item_id":"a","handoff_id":"a","input_transcript":"press button lime then button apple"}}})).unwrap();
             assert_eq!(applying.recv_timeout(time).unwrap(), "lime");
+            remote.send(json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"assistant","delta":"Speaking"}})).unwrap();
             for _ in 0..80 { remote.send(json!({"method":"ping"})).unwrap(); }
             remote.send(done(cancel)).unwrap();
             assert!(cancelled.recv_timeout(time).unwrap());
             let cut = controls.recv_timeout(time).unwrap();
             assert_eq!(cut["controls"]["speakerSuppressed"], true);
             assert_eq!(cut["controls"]["microphoneMuted"], false);
+            if supported {
+                let request = commands.recv_timeout(time).unwrap();
+                assert_eq!(request["method"], "thread/realtime/cancelResponse");
+                assert_eq!(request["params"]["realtimeSessionId"], "s");
+                remote.send(json!({"id":request["id"],"result":{}})).unwrap();
+            }
             input.request(true);
             remote.send(done("hang up")).unwrap();
             input.request(false);
@@ -1357,6 +1459,9 @@ mod tests {
             let end = Instant::now() + time;
             while input.discarding() && Instant::now() < end { std::thread::sleep(Duration::from_millis(1)); }
             assert!(!input.discarding());
+            let mut stale = done("hang up");
+            stale["params"]["realtimeSessionId"] = json!("previous");
+            remote.send(stale).unwrap();
             remote.send(done("next question")).unwrap();
             remote.send(json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"assistant","delta":"yes"}})).unwrap();
             loop {
@@ -1431,6 +1536,42 @@ mod tests {
         assert!(window_result(&v, "a", &mut action, &AtomicBool::new(true)).is_none());
         assert!(window_result(&v, "a", &mut action, &stop).is_some());
         assert!(window_result(&v, "a", &mut action, &stop).is_none());
+    }
+
+    #[test]
+    fn cancel_only_uses_an_advertised_session_method_and_never_ends_the_call() {
+        let start = json!({"method":"thread/realtime/started","params":{"threadId":"t","realtimeSessionId":"s"}});
+        assert!(RemoteCut::advertised(&start).request("t", "s").is_none());
+        for method in ["thread/realtime/cancelResponse", "thread/realtime/clearAudio"] {
+            let mut start = start.clone();
+            start["params"]["capabilities"] = json!({"methods":["thread/realtime/stop",method]});
+            let mut cut = RemoteCut::advertised(&start);
+            let request = cut.request("t", "s").unwrap();
+            assert_eq!(request["method"], method);
+            assert_eq!(request["params"], json!({"threadId":"t","realtimeSessionId":"s"}));
+            assert!(!cut.receipt(&json!({"id":100,"result":{}})));
+            assert!(cut.receipt(&json!({"id":request["id"],"error":{"code":-32601}})));
+            assert!(cut.request("t", "s").is_none());
+        }
+    }
+
+    #[test]
+    fn only_a_remote_answer_latches_playback_until_drain_or_interruption() {
+        let start = Instant::now();
+        let mut output = Playout::default();
+        assert!(!output.playing(start, 900));
+        let answer = |kind| json!({"method":kind,"params":{"role":"assistant","threadId":"t","text":"answer","delta":"a"}});
+        output.observe(&answer("thread/realtime/transcript/delta"), start);
+        assert!(output.playing(start + SECOND * 4, 0));
+        output.observe(&answer("thread/realtime/transcript/done"), start + SECOND * 5);
+        assert!(output.playing(start + SECOND * 6, 500));
+        assert!(output.playing(start + SECOND * 7, 0));
+        assert!(!output.playing(start + SECOND * 8, 0));
+        output.observe(&answer("thread/realtime/transcript/delta"), start + SECOND * 9);
+        let mut cuts = 0;
+        for _ in 0..2 { output.interrupt(&Capture::default(), || cuts += 1); }
+        assert_eq!(cuts, 1);
+        assert!(!output.playing(start + SECOND * 10, 800));
     }
 
     #[test]

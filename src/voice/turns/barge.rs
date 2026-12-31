@@ -244,6 +244,25 @@ mod tests {
     }
 
     #[test]
+    fn onset_only_reaches_a_verified_watch() {
+        use super::super::onset::{FRAME, Onset, Sight, Tuning};
+        for platform in [Platform::Mac, Platform::Windows] {
+            for (route, processing, eligible) in [
+                (Route::Speakers, Processing::Unknown, false), (Route::Speakers, Processing::Off, false),
+                (Route::Speakers, Processing::On, true), (Route::Headset, Processing::Off, true),
+            ] {
+                let now = std::time::Instant::now();
+                let mut onset = Onset::new(Tuning::default(), now);
+                if route == Route::Speakers { onset.require_words(); }
+                let levels = [0.01, 0.01, 0.01, 0.01, 0.01, 0.24, 0.51, 0.48];
+                let cut = decide(platform, true, true, &sound(route, processing), PROVEN).is_ok()
+                    && matches!(onset.batch(&levels, now + FRAME * 8), Sight::Person { .. });
+                assert_eq!(cut, eligible);
+            }
+        }
+    }
+
+    #[test]
     fn windows_requires_both_the_effect_and_its_render_reference() {
         for (effect, bound, expected) in [
             (None, false, Processing::Unknown), (None, true, Processing::Unknown),

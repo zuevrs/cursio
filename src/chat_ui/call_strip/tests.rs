@@ -68,6 +68,21 @@ fn push_to_talk_still_requires_a_hold() {
 }
 
 #[test]
+fn the_compact_hold_releases_once_on_the_same_call_only() {
+    let mut call = snapshot(Phase::Idle);
+    call.mode = Mode::PushToTalk;
+    let mut model = model(What::Call { snapshot: Box::new(call) });
+    let owner = identity(Some(&model));
+    let held = std::cell::Cell::new(false);
+    assert_eq!(hold_event(Some(&model), owner, &held, true), Some(Event::TalkDown));
+    if let What::Call { snapshot } = &mut model.what { snapshot.phase = Phase::Listening; }
+    assert_eq!(hold_event(Some(&model), owner, &held, true), None);
+    assert_eq!(hold_event(Some(&model), Some((false, 99)), &held, false), None);
+    assert_eq!(hold_event(Some(&model), owner, &held, false), Some(Event::TalkUp));
+    assert_eq!(hold_event(Some(&model), owner, &held, false), None);
+}
+
+#[test]
 fn losing_input_offers_sound_settings_and_waits_for_resume() {
     let sound = Event::Choose(CallChoice::SoundSettings);
     let lost = strip(snapshot(Phase::Paused(Pause::Device)));
@@ -116,7 +131,7 @@ fn a_window_offer_requires_an_explicit_choice() {
 }
 
 #[test]
-fn the_header_mic_disarms_hands_free_and_never_ends_the_turn() {
+fn the_header_mutes_listening_but_interrupts_a_reply_without_muting() {
     let press = |snapshot| {
         let model = model(What::Call { snapshot: Box::new(snapshot) });
         let mut controls = header_actions(&model);
@@ -129,8 +144,8 @@ fn the_header_mic_disarms_hands_free_and_never_ends_the_turn() {
     muted.armed = false;
     assert_eq!(press(muted), Some(Event::Listen));
     for phase in [Phase::Sending, Phase::Waiting, Phase::Speaking] {
-        // Muting input during a reply leaves the agent and playback running.
-        assert_eq!(press(snapshot(phase)), Some(Event::StopListening));
+        // Interrupt and listen must preserve hands-free capture during a reply.
+        assert_eq!(press(snapshot(phase)), Some(Event::StopSpeaking));
     }
     assert_eq!(press(snapshot(Phase::Paused(Pause::Person))), Some(Event::Resume));
     let mut hold = snapshot(Phase::Idle);
@@ -158,7 +173,7 @@ fn the_next_direct_press_uses_the_switch_even_before_the_host_acknowledges() {
     use crate::codex_bridge::subscription::{Mic, Stage};
     for requested in [false, true] {
         let model = model(What::Direct { call: 3, scoped: false, stage: Stage::Listening,
-            mic: Mic { requested, applied: !requested, peaks: 0 }, history: false, window: false });
+            mic: Mic { requested, applied: !requested, ..Mic::default() }, history: false, window: false });
         assert_eq!(model.user_muted(), requested);
         assert_eq!(header_actions(&model)[0].event, Some(Event::DirectMute { call: 3, muted: !requested }));
     }

@@ -152,7 +152,8 @@ pub struct Onset {
     leaking_since: Option<Instant>,
     anchor: f32,
     previous_hot: f32,
-    require_words: bool,
+    processed: bool,
+    quiet_since: Option<Instant>,
 }
 
 /// How quickly the floor follows: slowly once it is settled, so that speech does not become the room.
@@ -162,7 +163,7 @@ const SETTLING_PACE: Duration = Duration::from_millis(150);
 
 impl Onset {
     pub fn new(tuning: Tuning, now: Instant) -> Onset {
-        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None, anchor: 0.0, previous_hot: 0.0, require_words: false }
+        Onset { tuning, opened: now, floor: 0.0, last: None, stretch: None, leaking_since: None, anchor: 0.0, previous_hot: 0.0, processed: false, quiet_since: None }
     }
 
     pub fn tuning(&self) -> &Tuning {
@@ -196,10 +197,10 @@ impl Onset {
         Sight::Nothing
     }
 
-    /// When a local recognizer has the playback transcript, let it confirm
-    /// the interruption. Levels still detect a leak or a stalled input.
+    /// A processed watch can also supply independent words. Until a quiet
+    /// baseline is established only those words may interrupt playback.
     pub(super) fn require_words(&mut self) {
-        self.require_words = true;
+        self.processed = true;
     }
 
     /// Takes the next level.
@@ -217,7 +218,14 @@ impl Onset {
             self.stretch = None;
         }
         self.last = Some(now);
-        if self.require_words {
+        if self.processed && (unseen.is_some() || self.quiet_since.is_none_or(|since|
+            now.saturating_duration_since(since) < self.tuning.settle))
+        {
+            if unseen.is_some() || level > self.tuning.leak {
+                self.quiet_since = None;
+            } else {
+                self.quiet_since.get_or_insert(now);
+            }
             // The local recognizer can open mid-syllable. Learn the troughs
             // immediately. Peaks can raise the estimate but only a sustained
             // loud floor without speech-like variation closes this watch.
@@ -242,6 +250,9 @@ impl Onset {
         }
         if hot {
             self.extend(level, now, unseen);
+        } else if self.processed {
+            // A click must not disqualify the next sustained syllable.
+            self.stretch = None;
         } else if let Some(stretch) = &mut self.stretch {
             stretch.skip(level);
             if now.saturating_duration_since(stretch.last_hot) >= self.tuning.gap {
@@ -251,7 +262,12 @@ impl Onset {
         self.settle_a_steady_stretch(now);
         let previous = std::mem::replace(&mut self.previous_hot, if hot { level } else { 0.0 });
         match &self.stretch {
-            Some(stretch) if hot && stretch.confirms(previous, level, &self.tuning) => Sight::Person { began: stretch.onset },
+            // With a playback reference, require consecutive hot frames and
+            // a sustained crest. A sparse or rapidly changing signal still
+            // needs independent words, even after the ordinary guard expires.
+            Some(stretch) if hot && stretch.confirms(previous, level, &self.tuning)
+                && (!self.processed || previous.min(level) >= stretch.high * 0.8) =>
+                Sight::Person { began: stretch.onset },
             _ => Sight::Nothing,
         }
     }
@@ -485,6 +501,19 @@ mod tests {
             assert_eq!(feed.levels(&[peak, peak * 0.8, 0.07, peak, 0.09]), Sight::Nothing);
         }
         assert_eq!(feed.levels(&[0.48; 48]), Sight::Leak);
+    }
+
+    #[test]
+    fn processed_speech_after_a_quiet_baseline_can_beat_the_decoder() {
+        let mut feed = Feeder::new();
+        feed.onset.require_words();
+        assert_eq!(feed.quiet(0.5), Sight::Nothing);
+        assert_eq!(feed.levels(&[0.8, 0.18, 0.02]), Sight::Nothing);
+        assert_eq!(feed.quiet(0.4), Sight::Nothing);
+        let began = feed.at + FRAME;
+        assert_eq!(feed.levels(&SPEECH[..2]), Sight::Nothing);
+        assert_eq!(feed.levels(&SPEECH[2..3]), Sight::Person { began });
+        assert!(feed.at - began <= feed.onset.tuning().confirm + FRAME);
     }
 
     #[test]

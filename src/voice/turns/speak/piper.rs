@@ -87,33 +87,89 @@ impl Source {
     }
 
     pub(super) fn start_for(self, id: SpeechId, text: &str, pace: Pace, hint: &str) -> Result<Reply, NoVoice> {
-        let wanted = super::language_of(text, hint);
-        let line = line(text).ok_or_else(|| NoVoice::Failed(
-            tr!("Try a shorter passage with Piper").to_string()
-        ))?;
+        Worker::default().start(self, id, text, pace, hint)
+    }
+}
+
+struct Sentence {
+    source: Source,
+    wanted: Option<String>,
+    pace: Pace,
+    line: Vec<u8>,
+    cancel: Arc<AtomicBool>,
+    send: mpsc::SyncSender<Chunk>,
+    start: Instant,
+}
+
+#[derive(Default)]
+struct Worker {
+    inbox: Option<mpsc::SyncSender<Sentence>>,
+}
+
+impl Worker {
+    fn start(&mut self, source: Source, id: SpeechId, text: &str, pace: Pace, hint: &str) -> Result<Reply, NoVoice> {
+        let line = line(text).ok_or_else(|| NoVoice::Failed(tr!("Try a shorter passage with Piper").to_string()))?;
         let cancel = Arc::new(AtomicBool::new(false));
-        let stopped = cancel.clone();
         let (send, receive) = mpsc::sync_channel(256);
         let destination = super::destination::Destination::capture();
         let start = Instant::now();
+        let mut job = Sentence { source, wanted: super::language_of(text, hint), pace, line, cancel: cancel.clone(), send, start };
+        if let Some(inbox) = &self.inbox {
+            match inbox.try_send(job) {
+                Ok(()) => return Ok(Reply { id, destination, receive, cancel, start, began: None, output: None, done: false }),
+                Err(mpsc::TrySendError::Disconnected(old) | mpsc::TrySendError::Full(old)) => job = old,
+            }
+        }
+        // A replaced lookahead may still occupy the sole waiting slot.
+        // Never block the UI while the cancelled worker exits.
+        let (inbox, pending) = mpsc::sync_channel(1);
         std::thread::Builder::new().name("call-voice".into()).spawn(move || {
-            if stopped.load(Ordering::Acquire) { return; }
-            let selected = self.for_sentence(wanted.as_deref());
-            let (command, rate) = match selected.command_for(pace, wanted.as_deref()) {
-                Ok(pair) => pair,
-                Err(reason) => {
-                    let _ = send.try_send(reason);
-                    return;
+            let mut voice = Voice::default();
+            voice.say(job);
+            loop {
+                match pending.recv_timeout(Duration::from_secs(12)) {
+                    Ok(sentence) => voice.say(sentence),
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        voice = Voice::default();
+                        let Ok(sentence) = pending.recv() else { return };
+                        voice.say(sentence);
+                    }
                 }
-            };
-            let complete = pump(command, line, &stopped, start, |bytes| {
-                send.send(Chunk::Pcm(rate, bytes.to_vec())).is_ok()
-            });
-            if complete {
-                let _ = send.send(Chunk::End);
             }
         }).map_err(|_| NoVoice::Failed(tr!("Check Piper and the audio output, then try again").to_string()))?;
+        self.inbox = Some(inbox);
         Ok(Reply { id, destination, receive, cancel, start, began: None, output: None, done: false })
+    }
+}
+
+#[derive(Default)]
+struct Voice {
+    #[cfg(target_os = "macos")]
+    resident: Option<Resident>,
+}
+
+impl Voice {
+    fn say(&mut self, sentence: Sentence) {
+        let Sentence { source, wanted, pace, line, cancel, send, start } = sentence;
+        if cancel.load(Ordering::Acquire) { return }
+        let selected = source.for_sentence(wanted.as_deref());
+        // Keep pack, runtime and language verification on every submission,
+        // including cache hits. Only the pinned runtime has a framed stream.
+        let (command, rate) = match selected.command_for(pace, wanted.as_deref()) {
+            Ok(pair) => pair,
+            Err(reason) => {
+                *self = Self::default();
+                let _ = send.try_send(reason);
+                return
+            }
+        };
+        let emit = |bytes: &[u8]| send.send(Chunk::Pcm(rate, bytes.to_vec())).is_ok();
+        #[cfg(target_os = "macos")]
+        let complete = self.synthesize(selected.resident(pace), command, line, &cancel, start, emit);
+        #[cfg(windows)]
+        let complete = pump(command, line, &cancel, start, emit);
+        if complete { let _ = send.send(Chunk::End); }
     }
 }
 
@@ -128,6 +184,7 @@ struct Prepared {
 
 struct Queue {
     other: Box<dyn super::Speaker>,
+    worker: Worker,
     source: Option<Source>,
     active: Option<Reply>,
     ahead: Option<Prepared>,
@@ -138,7 +195,7 @@ struct Queue {
 }
 
 pub(super) fn queued(other: Box<dyn super::Speaker>) -> Box<dyn super::Speaker> {
-    Box::new(Queue { other, source: None, active: None, ahead: None, remaining: Default::default(),
+    Box::new(Queue { other, worker: Worker::default(), source: None, active: None, ahead: None, remaining: Default::default(),
         hint: String::new(), pace: Pace::Normal, began: false })
 }
 
@@ -148,6 +205,7 @@ impl Queue {
         // worker has a handle to the output, including across SpeechId reuse.
         if let Some(active) = &self.active { active.cancel.store(true, Ordering::Release); }
         if let Some(next) = &self.ahead { next.reply.cancel.store(true, Ordering::Release); }
+        self.worker.inbox = None;
         self.ahead = None;
         self.active = None;
         self.remaining.clear();
@@ -163,7 +221,7 @@ impl Queue {
             next.reply.id = id;
             next.reply
         } else {
-            self.source.clone().ok_or(NoVoice::Unavailable)?.start_for(id, &text, self.pace, &self.hint)?
+            self.worker.start(self.source.clone().ok_or(NoVoice::Unavailable)?, id, &text, self.pace, &self.hint)?
         };
         self.active = Some(reply);
         Ok(())
@@ -174,7 +232,7 @@ impl Queue {
         if !self.active.as_ref().is_some_and(|active| active.id == id && active.output.is_some()) { return }
         if self.ahead.as_ref().is_some_and(|next| next.text == text && next.hint == hint) { return }
         self.ahead = None;
-        if let Ok(reply) = source.start_for(id, text, self.pace, hint) {
+        if let Ok(reply) = self.worker.start(source, id, text, self.pace, hint) {
             self.ahead = Some(Prepared { text: text.into(), hint: hint.into(), pace: self.pace, reply });
         }
     }
@@ -311,6 +369,148 @@ fn fenced(binary: &Path) -> Command {
     command
 }
 
+// Raw Piper stdout has no sentence delimiter. Only the verified private
+// Python runtime can supply one without writing speech to disk. A length
+// of zero ends exactly one request, including its final silence.
+#[cfg(target_os = "macos")]
+const STREAM: &str = r#"
+import struct, sys
+sys.path.insert(0, sys.argv[1])
+from piper_tts import PiperVoice, SynthesisConfig
+voice = PiperVoice.load(sys.argv[2])
+config = SynthesisConfig(length_scale=float(sys.argv[3]) if sys.argv[3] else None)
+out = sys.stdout.buffer
+for line in sys.stdin.buffer:
+    for chunk in voice.synthesize(line.decode('utf-8').rstrip('\n'), syn_config=config):
+        data = chunk.audio_int16_bytes
+        if data:
+            out.write(struct.pack('>I', len(data)))
+            out.write(data)
+            out.flush()
+    out.write(bytes(4))
+    out.flush()
+"#;
+
+#[cfg(target_os = "macos")]
+#[derive(PartialEq, Eq)]
+struct VoiceKey {
+    source: Source,
+    pace: Pace,
+    files: [(u64, u64, i64, i64); 3],
+}
+
+#[cfg(target_os = "macos")]
+impl Source {
+    fn resident(&self, pace: Pace) -> Option<(VoiceKey, Command)> {
+        use std::os::unix::fs::MetadataExt;
+        // The installer adds its private module path only for the pinned
+        // interpreter. Never pass Python source to a custom executable.
+        let mut runtime = Command::new(&self.binary);
+        crate::speech::providers::packs::runtime::arguments(&self.binary, &mut runtime);
+        let root = runtime.get_args().last()?;
+        let stamp = |path: &Path| {
+            let m = path.metadata().ok()?;
+            Some((m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
+        };
+        let files = [stamp(&self.binary)?, stamp(&self.model)?, stamp(&self.model.with_extension("onnx.json"))?];
+        let mut command = fenced(&self.binary);
+        command.args(["-I", "-S", "-B", "-c", STREAM]).arg(root).arg(&self.model)
+            .arg(match pace { Pace::Slow => "1.2", Pace::Normal => "", Pace::Fast => "0.8" });
+        Some((VoiceKey { source: self.clone(), pace, files }, command))
+    }
+}
+
+#[cfg(target_os = "macos")]
+struct Resident {
+    key: VoiceKey,
+    child: std::process::Child,
+    pipe: UnixStream,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Resident {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Resident {
+    fn launch(key: VoiceKey, mut command: Command) -> Option<Self> {
+        let (pipe, other) = UnixStream::pair().ok()?;
+        let tick = Some(Duration::from_millis(8));
+        pipe.set_read_timeout(tick).ok()?;
+        pipe.set_write_timeout(tick).ok()?;
+        let child = command.stdin(OwnedFd::from(other.try_clone().ok()?)).stdout(OwnedFd::from(other)).spawn().ok()?;
+        Some(Self { key, child, pipe })
+    }
+
+    fn stream(&mut self, line: &[u8], cancel: &AtomicBool, start: Instant, mut send: impl FnMut(&[u8]) -> bool) -> bool {
+        if !matches!(self.child.try_wait(), Ok(None)) { return false }
+        let current = |started| !cancel.load(Ordering::Acquire) && start.elapsed() < if started { TOTAL } else { FIRST };
+        // One bounded line fits in a fresh local socket. A partial write
+        // retires the stream so its prefix cannot reach a later request.
+        if !current(false) || self.pipe.write_all(line).is_err() { return false }
+        let mut read = |mut dst: &mut [u8], started| {
+            while !dst.is_empty() && current(started) {
+                match self.pipe.read(dst) {
+                    Ok(0) => return false,
+                    Ok(n) => dst = &mut dst[n..],
+                    Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+                    Err(_) => return false,
+                }
+            }
+            dst.is_empty() && current(started)
+        };
+        let mut frames = pcm::Frames::default();
+        let mut buffer = [0; 12_288];
+        let mut budget = 2_880_000;
+        loop {
+            let mut size = [0; 4];
+            if !read(&mut size, frames.started()) { return false }
+            let mut left = u32::from_be_bytes(size) as usize;
+            if left == 0 { return frames.complete() }
+            if left > budget || left % 2 != 0 { return false }
+            budget -= left;
+            while left != 0 {
+                let offset = frames.prefix(&mut buffer);
+                let n = left.min(buffer.len() - offset);
+                if !read(&mut buffer[offset..offset+n], frames.started())
+                    || !frames.push(&buffer[..offset+n], &mut send) { return false }
+                left -= n;
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Voice {
+    fn synthesize(&mut self, warm: Option<(VoiceKey, Command)>, once: Command, line: Vec<u8>,
+        cancel: &AtomicBool, start: Instant, mut send: impl FnMut(&[u8]) -> bool) -> bool {
+        if cancel.load(Ordering::Acquire) || start.elapsed() >= FIRST { return false }
+        if let Some((key, command)) = warm {
+            if self.resident.as_ref().is_none_or(|voice| voice.key != key) {
+                self.resident = None;
+                self.resident = Resident::launch(key, command);
+            }
+            let mut delivered = false;
+            if let Some(voice) = &mut self.resident {
+                if voice.stream(&line, cancel, start, |bytes| {
+                    delivered = true;
+                    send(bytes)
+                }) { return true }
+                self.resident = None;
+                // A failed/abandoned sentence must never be heard twice.
+                if delivered { return false }
+            }
+        } else {
+            self.resident = None;
+        }
+        pump(once, line, cancel, start, send)
+    }
+}
+
 // A private socket pair gives us nonblocking reads and writes even when a child stops
 // taking input or never closes stdout. No listener or address is opened.
 #[cfg(target_os = "macos")]
@@ -440,6 +640,64 @@ impl Reply {
 impl Drop for Reply {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[cfg(test)]
+mod warm_tests {
+    use super::*;
+
+    fn fake(script: &str, pace: Pace) -> (VoiceKey, Command) {
+        let mut command = fenced(Path::new("/bin/sh"));
+        command.args(["-c", script]);
+        (VoiceKey { source: Source { binary: "/bin/sh".into(), model: "fake.onnx".into() },
+            pace, files: [(0, 0, 0, 0); 3] }, command)
+    }
+
+    #[test]
+    fn consecutive_sentences_share_one_child_and_a_new_pace_replaces_it() {
+        let mut voice = Voice::default();
+        let mut heard = Vec::new();
+        let script = r#"while IFS= read -r line; do
+            printf '\000\000\000\004%s\000\000\000\000' "$line"
+        done"#;
+        let mut child = None;
+        for (text, pace) in [("abcd", Pace::Normal), ("efgh", Pace::Normal), ("ijkl", Pace::Fast)] {
+            assert!(voice.synthesize(Some(fake(script, pace)), fenced(Path::new("/usr/bin/false")),
+                line(text).unwrap(), &AtomicBool::new(false), Instant::now(), |part| {
+                    heard.extend_from_slice(part);
+                    true
+                }));
+            let id = voice.resident.as_ref().unwrap().child.id();
+            if let Some(previous) = child { assert_eq!(previous == id, pace == Pace::Normal); }
+            child = Some(id);
+        }
+        assert_eq!(heard, b"abcdefghijkl");
+    }
+
+    #[test]
+    fn a_dead_child_falls_back_only_before_the_first_sample_and_a_cut_reaps_it() {
+        let mut voice = Voice::default();
+        let mut heard = Vec::new();
+        for (script, cut, ok) in [
+            ("exit 1", false, true),
+            (r#"read -r line; printf '\000\000\000\004abcd'; exit 1"#, false, false),
+            (r#"read -r line; printf '\000\000\000\004efgh'; while :; do :; done"#, true, false),
+        ] {
+            let cancel = AtomicBool::new(false);
+            let start = Instant::now();
+            let result = voice.synthesize(Some(fake(script, Pace::Normal)), fenced(Path::new("/bin/cat")),
+                line("one").unwrap(), &cancel, start, |part| {
+                    heard.extend_from_slice(part);
+                    cancel.store(cut, Ordering::Release);
+                    true
+                });
+            assert_eq!(result, ok);
+            assert!(start.elapsed() < crate::testkit::slack_for(Duration::from_secs(3)));
+            assert!(voice.resident.is_none());
+        }
+        assert_eq!(heard, b"one\nabcdefgh");
     }
 }
 

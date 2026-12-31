@@ -41,14 +41,11 @@ pub(in crate::chat_ui) fn actions(model: &Model) -> Vec<Pressing> {
     };
     let mut ways = Vec::with_capacity(2);
     ways.extend(mic);
-    // The same switch controls input while the agent is working or speaking.
+    // A playback interruption keeps hands-free armed. Only capture controls mute.
     if let What::Call { snapshot } = &model.what
         && snapshot.mode == Mode::HandsFree
         && let Some(mic) = ways.iter_mut().find(|way| way.probe == "call-main")
     {
-        if mic.event == Some(CallPanelEvent::StopSpeaking) {
-            mic.event = Some(CallPanelEvent::StopListening);
-        }
         if matches!(mic.event, Some(CallPanelEvent::StopListening | CallPanelEvent::CancelPhrase)) {
             mic.label = tr!("Mute");
         } else if model.user_muted() {
@@ -107,13 +104,40 @@ impl ChatView {
         })
     }
 
+    pub(in crate::chat_ui) fn call_hold_button(button: gpui_kit::Stateful<Div>, shown: Option<(bool, u64)>,
+        cx: &mut Context<Self>) -> gpui_kit::Stateful<Div> {
+        // A hold can cross frames, including the transition into listening.
+        let hold = move |this: &mut ChatView, down: bool, window: &mut Window, cx: &mut Context<ChatView>| {
+            if let Some(event) = this.call_hold_event(shown, down) {
+                this.call_pressed(event, window, cx);
+            }
+        };
+        button.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, true, window, cx)))
+            .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, false, window, cx)))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, false, window, cx)))
+            .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if !event.is_held && matches!(event.keystroke.key.as_str(), "space" | "enter") {
+                    hold(this, true, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .on_key_up(cx.listener(move |this, event: &gpui_kit::KeyUpEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "space" | "enter") {
+                    hold(this, false, window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+    }
+
     fn header_press(&self, model: &Model, action: Pressing, muted: bool, cx: &mut Context<Self>) -> AnyElement {
         let id = action.probe;
         let shown = identity(Some(model));
         let theme = self.theme;
         let end = action.danger;
         let ink = if end { theme.danger } else if muted { theme.danger.opacity(0.78) } else { theme.text_dim };
-        let icon = if end { assets::CALL_END } else { assets::MIC };
+        let icon = if end { assets::CALL_END } else if action.event == Some(CallPanelEvent::StopSpeaking) {
+            assets::STOP
+        } else { assets::MIC };
         let tip = action.label;
         let face = div().id(id).relative().size(px(24.0)).flex_none().flex().items_center().justify_center()
             .role(gpui_kit::Role::Button).aria_label(tip).rounded_full().cursor_pointer()
@@ -131,26 +155,7 @@ impl ChatView {
                 cx.refresh_windows();
             }))
         } else {
-            // A hold can cross frames, including the transition into listening.
-            let hold = move |this: &mut ChatView, down: bool, window: &mut Window, cx: &mut Context<ChatView>| {
-                if shown != identity(this.call.as_ref()) || !holds_to_talk(this.call.as_ref()) || this.call_held.replace(down) == down { return }
-                this.call_pressed(if down { CallPanelEvent::TalkDown } else { CallPanelEvent::TalkUp }, window, cx);
-            };
-            button.on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, true, window, cx)))
-                .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, false, window, cx)))
-                .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, _, window, cx| hold(this, false, window, cx)))
-                .on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-                    if !event.is_held && matches!(event.keystroke.key.as_str(), "space" | "enter") {
-                        hold(this, true, window, cx);
-                        cx.stop_propagation();
-                    }
-                }))
-                .on_key_up(cx.listener(move |this, event: &gpui_kit::KeyUpEvent, window, cx| {
-                    if matches!(event.keystroke.key.as_str(), "space" | "enter") {
-                        hold(this, false, window, cx);
-                        cx.stop_propagation();
-                    }
-                }))
+            Self::call_hold_button(button, shown, cx)
         };
         let button = button.when(!end, |button| named(button, || "call-mic".into()));
         named(button, || id.into()).into_any_element()

@@ -14,6 +14,10 @@ struct Whisper {
     quiet_since: Option<Instant>,
 }
 
+fn voicing(snapshot: Option<&crate::voice::turns::Snapshot>, direct: bool) -> bool {
+    snapshot.map_or(direct, |s| s.phase == Phase::Speaking && s.last.as_ref().is_some_and(|last| last.voicing))
+}
+
 impl Whisper {
     // A snapshot can repeat the last exchange indefinitely. Only new words
     // or a speech transition restart the clock, never a repaint or mic level.
@@ -42,24 +46,30 @@ impl ChatView {
     pub(in crate::chat_ui) fn whisper(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let model = self.call.as_ref()?;
         let call = self.screen_call()?;
-        let snapshot = match &model.what {
-            What::Call { snapshot } => Some(snapshot.as_ref()),
+        let (snapshot, direct) = match &model.what {
+            What::Call { snapshot } => (Some(snapshot.as_ref()), false),
             #[cfg(any(target_os = "macos", windows))]
-            What::Direct { .. } => None,
+            What::Direct { mic, .. } => (None, mic.playing),
             _ => return None,
         };
         let transcript = if snapshot.is_none() {
             self.terminal.read(cx).chat().and_then(|log| self.last_exchange(log, call))
         } else { None };
         let [now, _] = call_strip::captions(snapshot, transcript);
-        let speaking = snapshot.is_some_and(|s| s.phase == Phase::Speaking && s.last.as_ref().is_some_and(|last| last.voicing)
-            && s.saying.as_deref().is_some_and(|text| !text.trim().is_empty()));
+        let speaking = voicing(snapshot, direct);
         let hearing = snapshot.is_some_and(|s| matches!(s.phase, Phase::Listening | Phase::Finalizing | Phase::Pending)
             && !s.words.trim().is_empty());
         // A local reply only becomes a caption when voiced. Direct calls
         // deliver both sides as transcript rows without a local snapshot.
-        let phrase = if hearing || speaking {
-            now.map(|words| (words.to_owned(), hearing))
+        let phrase = if speaking {
+            // Never promote the question to the answering speaker during
+            // an inter-sentence gap or a delayed Direct transcript.
+            snapshot.and_then(|s| s.saying.as_deref().filter(|s| !s.trim().is_empty())
+                .or_else(|| s.last.as_ref()?.reply.as_deref()))
+                .or_else(|| transcript?.1).map(str::trim).filter(|s| !s.is_empty())
+                .map(|words| (words.to_owned(), false))
+        } else if hearing {
+            now.map(|words| (words.to_owned(), true))
         } else if snapshot.is_none() {
             now.map(|words| (words.to_owned(), transcript.is_some_and(|(_, reply)| reply.is_none())))
         } else { None };
@@ -67,8 +77,13 @@ impl ChatView {
         let state = window.use_keyed_state(key, cx, |_, _| (Whisper::default(), None::<gpui_kit::Task<()>>));
         let enabled = call_gear::captions_enabled(cx) && !model.is_paused();
         state.update(cx, |(line, timer), cx| {
+            if !enabled {
+                *line = Whisper::default();
+                *timer = None;
+                return
+            }
+            if speaking && line.user && phrase.is_none() { line.visible = false; }
             let arm = line.follow(phrase.as_ref().map(|(words, user)| (words.as_str(), *user)), speaking, widgets::now());
-            if !enabled { line.visible = false; }
             if !line.visible || speaking {
                 *timer = None;
             } else if arm && !widgets::step_mode() {
@@ -131,6 +146,26 @@ mod tests {
             kept: None, ask_waits: false, reply_held: false, cut_in: CutIn::Off, kept_ways: Default::default(),
             message: None, message_caret: 0, message_blocked: None, last: None,
         }
+    }
+
+    #[test]
+    fn missing_sentence_text_and_direct_playout_hold_the_answer_until_quiet() {
+        let mut s = snapshot();
+        s.phase = Phase::Speaking;
+        s.last = Some(Last { said: "question".into(), reply: Some("answer".into()), voicing: true });
+        for speaking in [voicing(Some(&s), false), voicing(None, true)] {
+            let mut line = Whisper::default();
+            let start = Instant::now();
+            assert!(!line.follow(Some(("answer", false)), speaking, start));
+            assert!(!line.follow(None, speaking, start + QUIET * 3));
+            assert!(line.visible && !line.user);
+            assert!(line.follow(None, false, start + QUIET * 4));
+            line.follow(None, false, start + QUIET * 5);
+            assert!(!line.visible);
+        }
+        s.phase = Phase::Listening;
+        assert!(!voicing(Some(&s), true));
+        assert!(!voicing(None, false));
     }
 
     #[test]
