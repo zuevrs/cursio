@@ -57,7 +57,7 @@ mod preview;
 mod thread_rows;
 #[cfg(all(test, feature = "offscreen"))]
 mod stability_tests;
-mod suggestions;
+pub(super) mod suggestions;
 
 fn can_begin(pulse: Pulse) -> bool {
     !matches!(pulse, Pulse::Working | Pulse::Waiting)
@@ -99,8 +99,52 @@ fn assistant_mark(pulse: Pulse, stem: &str, theme: &Theme) -> Option<gpui_kit::A
 }
 
 pub(super) struct Heading {
+    inboxes: Entity<suggestions::Inboxes>,
     pointed: gpui_kit::Entity<bool>,
     shown: f32,
+}
+
+/// Keep the same destinations and the original automation keys in both layouts.
+pub(super) fn creation_menu(mut menu: PopupMenu, owner: gpui_kit::WeakEntity<Workspace>,
+    anchor: Option<gpui_kit::Point<gpui_kit::Pixels>>, theme: Theme) -> PopupMenu
+{
+    #[derive(Clone, Copy)]
+    enum Create { Bot, Template, Room }
+    for (pick, side, bar, label, icon) in [
+        (Create::Bot, "side-assistants-new", "bar-new-bot", tr!("New bot"), assets::BOT),
+        (Create::Template, "side-assistants-template", "bar-bot-template", tr!("From template / Import…"), assets::FILE_PLUS),
+        (Create::Room, "side-new-room", "bar-new-room", tr!("New room"), assets::CHAT),
+    ] {
+        let key = if anchor.is_some() { side } else { bar };
+        let owner = owner.clone();
+        menu = menu.item(controls::menu_item(move |_, _| {
+            let look = controls::MenuLook { icon: Some(icon), ..Default::default() };
+            probe::named(controls::menu_line(label, look, true, theme), || key.to_owned())
+        }).on_click(move |_, window, cx| {
+            owner.update(cx, |this, cx| {
+                this.close_tab_menu(window, cx);
+                match pick {
+                    Create::Bot => this.open_assistant_sheet_at(None, anchor, window, cx),
+                    Create::Template => this.bot_template_choices(anchor, window, cx),
+                    Create::Room => this.open_room(None, window, cx),
+                }
+            }).ok();
+        }));
+    }
+    menu
+}
+
+pub(super) fn room_count(unread: u64) -> String {
+    if unread > 99 { "99+".to_owned() } else { unread.to_string() }
+}
+
+pub(super) fn room_badge(unread: u64, theme: Theme) -> gpui_kit::Div {
+    div().flex_none().px(px(design::XS)).shaped(Form::Press).bg(theme.accent).text_color(theme.on_fill)
+        .font_features(controls::card_kit::tabular()).text_size(px(11.0)).child(room_count(unread))
+}
+
+pub(super) fn room_unread(rooms: &[super::assistant_room_host::SidebarRoom]) -> u64 {
+    rooms.iter().fold(0u64, |sum, room| sum.saturating_add(room.unread))
 }
 
 /// Resolve ownership once for both the bot row and the list of ordinary tabs.
@@ -159,7 +203,8 @@ impl Workspace {
         let handle = self.assistants.stop_of("side-assistants-toggle", cx);
         let pointed = window.use_keyed_state("side-assistants-pointed", cx, |_, _| false);
         let brought = super::quiet::brought(*pointed.read(cx), handle.is_focused(window) && window.last_input_was_keyboard(), false);
-        Heading { pointed, shown: super::quiet::reveal(("side-assistants-shown", 0), brought, window, cx) }
+        let inboxes = window.use_keyed_state("side-bot-inboxes", cx, |_, _| suggestions::Inboxes::default());
+        Heading { inboxes, pointed, shown: super::quiet::reveal(("side-assistants-shown", 0), brought, window, cx) }
     }
 
     pub(super) fn assistant_strip_with(
@@ -191,6 +236,8 @@ impl Workspace {
             input.iter().map(|&(id, _)| id.to_owned()).collect::<std::collections::BTreeSet<_>>(),
         );
         let people = self.assistants_seen().snapshot;
+        let inboxes = visibility.as_ref().map(|head| &head.inboxes);
+        if let Some(cache) = inboxes { suggestions::Inboxes::follow(cache, &people, cx); }
         for entry in ordered {
             let index = match entry {
                 priority::Row::Header(n, depth, counts) => {
@@ -217,7 +264,8 @@ impl Workspace {
                 reveal = Some((line.id.as_str().to_owned(), rows.len()));
             }
             let remote = people.get(&line.id).and_then(|one| self.remote_summary(one, cx));
-            rows.push((card() + CARD_GAP, self.assistant_row(line, groups.group(line.id.as_str()), current, &branch, remote, cx)));
+            let pending = inboxes.map_or(0, |cache| cache.read(cx).pending(&line.id));
+            rows.push((card() + CARD_GAP, self.assistant_row(line, groups.group(line.id.as_str()), current, &branch, remote, pending, cx)));
             rows.extend(branch.rows);
         }
         if let Some(pulse) = hidden {
@@ -321,6 +369,31 @@ impl Workspace {
         probe::named(row, move || key).into_any_element()
     }
 
+    fn bot_template_choices(&mut self, anchor: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        let theme = self.theme;
+        let at = anchor.unwrap_or_else(|| window.mouse_position());
+        let popup = controls::build_menu(window, cx, None, move |mut menu, _, _| {
+            for (import, key, label) in [(false, "bot-create-template", tr!("Start from a template")), (true, "bot-create-import", tr!("Import…"))] {
+                let owner = owner.clone();
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label, Default::default(), true, theme), || key.to_owned())
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        // The new sheet owns both the starter templates and the import preview.
+                        this.open_assistant_sheet_at(None, anchor, window, cx);
+                        if import && this.assistants.sheet.as_ref().is_some_and(|sheet| sheet.package_owner() == Some(None)) {
+                            this.bot_package(false, window, cx);
+                        }
+                    }).ok();
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu("bot-template-choices", None, at, popup, window, cx);
+    }
+
     fn assistant_head(&self, mut previews: Vec<(&Line, Pulse, bool, BloubState)>, visibility: Option<Heading>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let search = head_button("side-assistants-search", assets::SEARCH, theme)
@@ -336,27 +409,8 @@ impl Workspace {
                 let at = event.position();
                 let theme = this.theme;
                 let owner = cx.weak_entity();
-                let popup = controls::build_menu(window, cx, Some(210.0), move |mut menu, _, _| {
-                    for (key, title, icon) in [
-                        ("side-assistants-new", tr!("New bot"), assets::BOT),
-                        ("side-new-room", tr!("New room"), assets::CHAT),
-                    ] {
-                        let owner = owner.clone();
-                        menu = menu.item(controls::menu_item(move |_, _| {
-                            let look = controls::MenuLook { icon: Some(icon), ..Default::default() };
-                            probe::named(controls::menu_line(title, look, true, theme), || key.to_owned())
-                        }).on_click(move |_, window, cx| {
-                            owner.update(cx, |this, cx| {
-                                this.close_tab_menu(window, cx);
-                                if key == "side-new-room" {
-                                    this.open_room(None, window, cx);
-                                } else {
-                                    this.open_assistant_sheet_at(None, Some(at), window, cx);
-                                }
-                            }).ok();
-                        }));
-                    }
-                    menu
+                let popup = controls::build_menu(window, cx, Some(210.0), move |menu, _, _| {
+                    creation_menu(menu, owner, Some(at), theme)
                 });
                 this.show_tab_menu("assistant-create", None, at, popup, window, cx);
             }));
@@ -365,7 +419,7 @@ impl Workspace {
         let handle = self.assistants.stop_of(key, cx);
         let mut heading = div().id("side-assistants-heading").w_full().flex_none().h(px(HEADING)).pt(px(HEADING_TOP))
             .flex().items_center().justify_between().px(px(sidebar::SIDE + design::SM - design::XS));
-        let shown = if let Some(Heading { pointed, shown }) = visibility {
+        let shown = if let Some(Heading { pointed, shown, .. }) = visibility {
             heading = heading.on_hover(move |now, _, cx| {
                 pointed.update(cx, |pointed, cx| {
                     if *pointed != *now {
@@ -390,8 +444,39 @@ impl Workspace {
         if closed {
             previews.sort_by_key(|(_, pulse, unread, _)| preview::rank(*pulse == Pulse::Waiting, *unread, *pulse == Pulse::Working));
             let count = previews.len();
-            let shown = preview::fit(count, self.assistants.branches.width.get() - 92.0);
+            let rooms = self.room_summaries(cx);
+            let unread = room_unread(&rooms);
+            let current = rooms.iter().find(|room| room.focused.is_some());
+            let mut available = self.assistants.branches.width.get() - 92.0;
             end = end.gap(px(preview::GAP));
+            if unread > 0 {
+                available -= 2.0 * design::XS + 8.0 * room_count(unread).len() as f32 + preview::GAP;
+            }
+            if let Some(room) = current {
+                let width = (available - 36.0).clamp(0.0, 100.0);
+                available -= width + preview::GAP;
+                let title = room.title.clone();
+                let identity = div().id("assistant-preview-room").flex().items_center().gap(px(design::XS))
+                    .max_w(px(width)).min_w_0().text_size(px(WORDS)).text_color(theme.text_dim).cursor_pointer()
+                    .child(glyph(assets::CHAT, controls::ICON_SMALL, theme.text_dim))
+                    .child(div().min_w_0().truncate().child(title.clone()))
+                    .tooltip(widgets::tip_with(tr!("Room").into(), title, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_bot_section(cx);
+                    }));
+                end = end.child(probe::named(identity, || "assistant-preview-room".into()));
+            }
+            if unread > 0 {
+                let badge = room_badge(unread, theme).id("assistant-preview-room-unread").cursor_pointer()
+                    .tooltip(widgets::tip_of(format!("{} · {unread}", tr!("Unread Room messages")), None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.toggle_bot_section(cx);
+                    }));
+                end = end.child(probe::named(badge, || "assistant-preview-room-unread".into()));
+            }
+            let shown = preview::fit(count, available);
             for (line, pulse, _, state) in previews.into_iter().take(shown) {
                 let key = format!("assistant-preview-{}", line.id.as_str());
                 let id = line.id.clone();
@@ -434,7 +519,7 @@ impl Workspace {
     }
 
     fn assistant_row(&self, line: &Line, group: Option<u64>, current: bool, branch: &Branch,
-        remote: Option<super::assistant_computer::RemoteSummary<'_>>, cx: &mut Context<Self>) -> gpui_kit::AnyElement
+        remote: Option<super::assistant_computer::RemoteSummary<'_>>, pending: usize, cx: &mut Context<Self>) -> gpui_kit::AnyElement
     {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
@@ -551,6 +636,7 @@ impl Workspace {
         let second = div().w_full().h(px(16.0)).flex().items_center().gap(px(design::XS))
             .text_size(px(12.0)).line_height(px(16.0)).text_color(ink)
             .child(div().flex_1().min_w_0().truncate().child(crate::graphemes::on_one_line(&words).into_owned()))
+            .children(self.inbox_badge(line, pending, cx))
             .children(self.suggestion_badge(line, cx));
         let mut row = div().id(SharedString::from(stem.clone())).relative().group(stem.clone())
             .w_full().flex_none().h(px(card())).mb(px(CARD_GAP)).flex().items_center().gap(px(design::SM))
@@ -816,7 +902,7 @@ impl Workspace {
         }
     }
 
-    fn new_sidebar_thread(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_sidebar_thread(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if self.assistants.store.read().get(id).is_some_and(|one| !one.host.is_empty()) {
             let _ = self.open_remote_bot(id, cx);
         } else {
@@ -1390,6 +1476,19 @@ impl Workspace {
 mod tests {
     use super::*;
 
+    #[test]
+    fn horizontal_threads_keep_pins_ahead_of_recent_history_and_omit_archived_rows() {
+        let project = ProjectId::of("", Path::new("/project"));
+        let item = |age: u64, pinned, archived| Item {
+            live: None, key: age.to_string(), title: String::new(), detail: String::new(),
+            action: Action::Thread(project.clone(), age.to_string()),
+            order: thread_rows::Order { age, pinned, archived, ..Default::default() },
+        };
+        let mut rows = vec![item(1, true, true), item(7, false, false), item(100, true, false), item(2, false, false)];
+        recent_threads(&mut rows);
+        assert_eq!(rows.iter().map(|r| r.order.age).collect::<Vec<_>>(), [100, 2, 7]);
+    }
+
     #[gpui_kit::test]
     fn the_split_count_follows_the_bot_through_focus_changes_and_close(cx: &mut gpui_kit::TestAppContext) {
         use crate::testkit::assistants::of_project;
@@ -1610,7 +1709,70 @@ struct Destination {
     index: String,
 }
 
+/// Keep the same owner and revision checks as search, even if a pane is
+/// reassigned while the menu is open.
+pub(super) struct BarThread {
+    pub key: String,
+    pub pinned: bool,
+    destination: Destination,
+}
+
+impl BarThread {
+    pub(super) fn title(&self) -> &str { &self.destination.title }
+
+    pub(super) fn visit(&self, ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) {
+        ws.visit_destination(&self.destination, window, cx);
+    }
+}
+
+fn recent_threads(items: &mut Vec<Item>) {
+    items.retain(|item| !item.order.archived && !matches!(item.action, Action::Held(..)));
+    items.sort_by_key(|item| (!item.order.pinned, item.order.age));
+    let pinned = items.iter().take_while(|item| item.order.pinned).count();
+    items.truncate(pinned + MOST);
+}
+
 impl Workspace {
+    pub(super) fn bar_threads(&self, line: &Line, cx: &gpui_kit::App) -> Vec<BarThread> {
+        let snapshot = self.assistants_seen().snapshot;
+        let Some(one) = snapshot.get(&line.id).filter(|one| one.is_active()) else { return Vec::new() };
+        let mut items = self.assistant_items(line, None, cx);
+        for item in &mut items {
+            if let Action::Pending(_, pane) = &item.action {
+                if let Some(name) = self.given_name(*pane) { item.title = name.to_owned(); }
+                item.order.pinned = self.tab_of_pane(*pane).is_some_and(|ix| self.tabs[ix].pinned);
+            }
+        }
+        recent_threads(&mut items);
+        items.into_iter().filter_map(|item| {
+            let key = item.key.clone();
+            let pinned = item.order.pinned;
+            let destination = self.thread_destination(line, one, item)?;
+            Some(BarThread { key, pinned, destination })
+        }).collect()
+    }
+
+    fn thread_destination(&self, line: &Line, one: &crate::assistants::record::Assistant, item: Item) -> Option<Destination> {
+        let (thread, pending, context) = match item.action {
+            Action::Pending(project, pane) => {
+                let folder = one.allowed.iter().find(|f| f.project == project)?;
+                let place = if one.allowed.len() == 1 { self.folder_label(Path::new(&folder.root)) } else { folder.root.clone() };
+                (None, Some((project, pane)), format!("{} · {}", line.name, place))
+            }
+            Action::Thread(project, key) => {
+                let binding = one.bindings.iter().find(|b| b.id.as_str() == key && b.project == project)?;
+                let context = format!("#{} · {} · {}", binding.generation, line.name, item.detail);
+                let context = if item.order.archived { format!("{} · {context}", tr!("Archived")) } else { context };
+                (Some(binding.clone()), None, context)
+            }
+            Action::Held(..) => return None,
+        };
+        Some(Destination {
+            assistant: line.id.clone(), revision: one.revision, thread, pending, work: None, home: false, archived: item.order.archived,
+            index: search::index(&[&line.name, &line.role, &item.title, &context]), title: item.title, context,
+        })
+    }
+
     fn assistant_destinations(&self, cx: &gpui_kit::App) -> Vec<Destination> {
         self.search_destinations(None, cx)
     }
@@ -1624,33 +1786,8 @@ impl Workspace {
             let Some(one) = snapshot.get(&line.id).filter(|one| one.is_active()) else { continue };
             let mut threads = Vec::new();
             for item in self.assistant_items(&line, None, cx) {
-                if let Action::Pending(project, pane) = item.action {
-                    let Some(folder) = one.allowed.iter().find(|f| f.project == project) else { continue };
-                    let label = self.folder_label(std::path::Path::new(&folder.root));
-                    let place = if one.allowed.len() == 1 { label } else { folder.root.clone() };
-                    let context = format!("{} · {}", line.name, place);
-                    threads.push(Destination {
-                        assistant: line.id.clone(), revision: one.revision, thread: None,
-                        pending: Some((project, pane)), work: None, home: false, archived: false,
-                        index: search::index(&[&line.name, &line.role, &item.title, &context]),
-                        title: item.title, context,
-                    });
-                    continue;
-                }
-                let Action::Thread(project, key) = item.action else { continue };
-                let Some(binding) = one.bindings.iter().find(|b| b.id.as_str() == key && b.project == project) else { continue };
-                let context = format!("#{} · {} · {}", binding.generation, line.name, item.detail);
-                let Some(session) = binding.conversation.as_deref() else { continue };
-                let Ok(past) = self.assistant_resume_row(&binding.who.agent, session) else { continue };
-                let (_, archived) = self.thread_marks(&binding.who.agent, session, past.map(|p| p.at));
-                let context = if archived { format!("{} · {context}", tr!("Archived")) } else { context };
-                let list = if archived { &mut folded } else { &mut threads };
-                list.push(Destination {
-                    archived,
-                    assistant: line.id.clone(), revision: one.revision, thread: Some(binding.clone()), pending: None, work: None, home: false,
-                    index: search::index(&[&line.name, &line.role, &item.title, &context]),
-                    title: item.title, context,
-                });
+                let Some(row) = self.thread_destination(&line, one, item) else { continue };
+                if row.archived { folded.push(row); } else { threads.push(row); }
             }
             if let Some(list) = self.assistants.branches.lists.borrow().get(line.id.as_str()) {
                 threads.sort_by_cached_key(|row| row.thread.as_ref().map(|binding| {
@@ -1725,7 +1862,7 @@ impl Workspace {
         }
     }
 
-    fn open_assistant_search(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_assistant_search(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.bot_search(None, at, window, cx);
     }
 

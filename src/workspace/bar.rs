@@ -1,4 +1,6 @@
 use super::overview::Alerts;
+use super::assistant_strip::{creation_menu, room_badge, room_count, room_unread, suggestions::{Inboxes, inbox_button}};
+use super::assistant_room_host::SidebarRoom;
 use crate::assistants::{id::AssistantId, lines::{Line as BotLine, Pulse}};
 use super::*;
 use crate::chrome_buttons::{self, Hidden, Slot};
@@ -10,7 +12,40 @@ use crate::design::Form;
 const BOTS_MENU: &str = "bar-bots-menu";
 
 /// The popup keeps its row order while the bar updates activity on each frame.
-type BotActivity = HashMap<AssistantId, (Pulse, usize)>;
+type BotActivity = HashMap<AssistantId, (Pulse, usize, usize)>;
+
+struct BotSummary<'a> {
+    current: Option<&'a SidebarRoom>,
+    unread: u64,
+    unseen: usize,
+}
+
+fn bot_summary(rooms: &[SidebarRoom], unseen: usize) -> BotSummary<'_> {
+    BotSummary { current: rooms.iter().find(|room| room.focused.is_some()), unread: room_unread(rooms), unseen }
+}
+
+fn room_faces(faces: &[AssistantId], size: f32, theme: Theme) -> gpui_kit::Div {
+    let mut stack = div().relative().flex_none().w(px(size * 1.5)).h(px(size * 1.25));
+    for (n, member) in faces.iter().take(2).enumerate() {
+        stack = stack.child(div().absolute().left(px(size * 0.5 * n as f32)).top(px(size * 0.25 * n as f32))
+            .child(assistant_identity::still_avatar(member, size, theme)));
+    }
+    if faces.is_empty() { stack = stack.child(glyph(assets::CHAT, size, theme.text_dim)); }
+    stack
+}
+
+fn child_thread(key: String, title: String, pinned: bool, selected: bool, unread: u64, theme: Theme) -> PopupMenuItem {
+    controls::menu_item(move |_, _| {
+        let icon = if pinned { assets::PINNED } else { assets::CHAT };
+        let row = div().w_full().h(px(28.0)).pl(px(24.0)).shaped(Form::Card).flex().items_center().gap(px(design::XS))
+            .when(selected, |row| row.bg(design::picked_tab(&theme)))
+            .child(glyph(icon, controls::ICON_SMALL, theme.text_dim))
+            .child(div().min_w_0().flex_1().truncate().text_size(px(12.5))
+                .text_color(if selected || unread > 0 { theme.text } else { theme.text_dim }).child(title.clone()))
+            .when(unread > 0, |row| row.child(room_badge(unread, theme)));
+        probe::named(row, || key.clone())
+    })
+}
 
 fn strip_pulse(pulses: impl IntoIterator<Item = Pulse>) -> Pulse {
     let mut result = Pulse::Quiet;
@@ -51,32 +86,47 @@ fn unseen_bulb(count: usize, theme: Theme) -> gpui_kit::Div {
 }
 
 #[derive(Clone, Copy)]
-enum BotPick { Home, NewThread, Settings, Suggestions }
+enum BotPick { Home, NewThread, Settings, Suggestions, Inbox }
 
 impl Workspace {
-    fn bar_bots(&self, lines: &[BotLine], active: Option<&AssistantId>, width: f32, window: &mut Window, cx: &mut Context<Self>)
+    fn bar_bots(&self, lines: &[BotLine], width: f32, window: &mut Window, cx: &mut Context<Self>)
         -> (gpui_kit::AnyElement, f32)
     {
         let theme = self.theme;
-        let current = lines.iter().find(|line| Some(&line.id) == active);
+        let rooms = self.room_summaries(cx);
+        let inboxes = window.use_keyed_state("bar-bot-inboxes", cx, |_, _| Inboxes::default());
+        let active = if lines.is_empty() { None } else {
+            let people = self.assistants_seen().snapshot;
+            Inboxes::follow(&inboxes, &people, cx);
+            self.tabs.get(self.active).and_then(|tab| self.sidebar_bot_owner(tab.focused, &people, cx))
+        };
+        let current = lines.iter().find(|line| Some(&line.id) == active.as_ref());
         let pulse = strip_pulse(lines.iter().map(|line| line.pulse));
         let open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == BOTS_MENU);
         let activity = window.use_keyed_state("bar-bot-activity", cx, |_, _| BotActivity::new());
         let unseen = if open {
-            activity.update(cx, |rows, _| {
+            activity.update(cx, |rows, cx| {
                 rows.clear();
-                rows.extend(lines.iter().map(|line| (line.id.clone(), (line.pulse, self.unseen_up_next_count(&line.id)))));
-                rows.values().map(|(_, count)| count).sum::<usize>()
+                let inboxes = inboxes.read(cx);
+                rows.extend(lines.iter().map(|line| (line.id.clone(),
+                    (line.pulse, self.unseen_up_next_count(&line.id), inboxes.pending(&line.id)))));
+                rows.values().map(|(_, count, _)| count).sum::<usize>()
             })
         } else {
             lines.iter().map(|line| self.unseen_up_next_count(&line.id)).sum()
         };
-        let title = current.filter(|_| width >= 980.0).map_or(tr!("Bots"), |line| line.name.as_str());
+        let BotSummary { current: focused_room, unread, unseen } = bot_summary(&rooms, unseen);
+        let title = focused_room.map(|room| room.title.as_str())
+            .or_else(|| current.filter(|_| width >= 980.0).map(|line| line.name.as_str())).unwrap_or(tr!("Bots"));
+        let mut label = tr!("Bots").to_owned();
+        if let Some(room) = focused_room { label.push_str(&format!(" · {}", room.title)); }
+        if unread > 0 { label.push_str(&format!(" · {} · {unread}", tr!("Unread Room messages"))); }
         let words = width >= 620.0;
         let height = self.capsule_height();
         let capsules = self.strip_in_capsules();
         let inner = if capsules { strip_capsules::whole_chip(height) } else { height };
-        let mut room = 2.0 * controls::CAPSULE_ROOM + 16.0;
+        let mut room = 2.0 * controls::CAPSULE_ROOM + if focused_room.is_some() { 18.0 } else { 16.0 };
+        if unread > 0 { room += text_width(window, &room_count(unread), 11.0, false) + 3.0 * design::XS; }
         if words {
             room += text_width(window, title, 12.5, true).min(100.0) + design::XS;
         }
@@ -85,22 +135,24 @@ impl Workspace {
         if unseen > 0 { room += text_width(window, &format!("\u{1f4a1} {unseen}"), 11.0, false) + design::XS; }
         let left = Rc::new(Cell::new(gpui_kit::px(0.0)));
         let anchor = left.clone();
-        let face = match current {
-            Some(line) => bot_face(&line.id, line.pulse, 16.0, theme),
-            None => div().size(px(16.0)).flex().items_center().justify_center().child(glyph(assets::BOT, 14.0, theme.chrome_rest)),
+        let face = match (focused_room, current) {
+            (Some(room), _) => room_faces(&room.faces, 12.0, theme),
+            (_, Some(line)) => bot_face(&line.id, line.pulse, 16.0, theme),
+            _ => div().size(px(16.0)).flex().items_center().justify_center().child(glyph(assets::BOT, 14.0, theme.chrome_rest)),
         };
         let chip = div().id("bar-bots").relative().flex_none().flex().items_center().gap(px(design::XS))
             .h(px(inner)).w(px(room)).px(px(controls::CAPSULE_ROOM)).shaped(Form::Press)
-            .role(gpui_kit::Role::Button).aria_label(tr!("Bots")).cursor_pointer()
+            .role(gpui_kit::Role::Button).aria_label(SharedString::from(label.clone())).cursor_pointer()
             .when(open, |chip| chip.bg(design::picked_tab(&theme))).lit_shaped(&theme, Lit::Row)
             .child(canvas(move |bounds, _, _| anchor.set(bounds.origin.x), |_, _, _, _| {}).absolute().inset_0())
             .child(face.flex_none())
             .when(words, |chip| chip.child(div().flex_1().min_w_0().truncate().text_size(px(12.5))
                 .font_weight(crate::theme::medium()).text_color(theme.text_dim).child(title.to_owned())))
             .children(bot_dot(pulse, theme))
+            .when(unread > 0, |chip| chip.child(room_badge(unread, theme)))
             .when(unseen > 0, |chip| chip.child(unseen_bulb(unseen, theme)))
             .when(width >= 480.0, |chip| chip.child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, theme.text_faint)))
-            .tooltip(widgets::tip_of(tr!("Bots").to_owned(), None, theme))
+            .tooltip(widgets::tip_of(label, None, theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 if this.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == BOTS_MENU) {
@@ -116,19 +168,41 @@ impl Workspace {
         (chip, room + height - inner + design::rhythm::BETWEEN_THINGS)
     }
 
+    /// The Room host only materializes children for disclosed Rooms. Request
+    /// them for this menu snapshot without changing the saved sidebar tree.
+    fn bar_rooms(&mut self, cx: &gpui_kit::App) -> Vec<SidebarRoom> {
+        let rooms = self.room_summaries(cx);
+        if rooms.iter().all(|room| !room.threads.is_empty()) { return rooms }
+        let expanded = std::mem::replace(&mut self.assistants.branches.rooms,
+            rooms.iter().map(|room| room.id.as_str().to_owned()).collect());
+        let rooms = self.room_summaries(cx);
+        self.assistants.branches.rooms = expanded;
+        rooms
+    }
+
     fn show_bar_bots(&mut self, left: gpui_kit::Pixels, activity: Entity<BotActivity>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.assistants_can_be_made() { return }
         let theme = self.theme;
         let owner = cx.weak_entity();
         let at = point(left, self.bar_menu_y(window));
         let bots = self.assistant_lines(cx);
-        let rooms: Vec<_> = self.room_summaries(cx).into_iter()
-            .map(|row| (row.id, row.title, row.unread, row.faces))
-            .collect();
-        let menu = controls::build_menu(window, cx, None, |menu, _, _| {
-            let mut menu = menu.min_w(px(260.0)).max_w(px(260.0));
+        let rooms = self.bar_rooms(cx);
+        let search = owner.clone();
+        let menu = controls::build_menu(window, cx, None, |menu, _, cx| {
+            let mut menu = menu.min_w(px(320.0)).max_w(px(320.0));
+            menu = menu.item(controls::menu_item(move |_, _| {
+                let look = controls::MenuLook { icon: Some(assets::SEARCH), ..Default::default() };
+                probe::named(controls::menu_line(format!("{}…", tr!("Search bots")), look, true, theme), || "bar-bots-search".into())
+            }).on_click(move |_, window, cx| {
+                search.update(cx, |this, cx| {
+                    this.close_tab_menu(window, cx);
+                    this.open_assistant_search(at, window, cx);
+                }).ok();
+            })).separator();
             let have_bots = !bots.is_empty();
             for bot in bots {
+                let threads = self.bar_threads(&bot, cx);
+                let bot_key = format!("bar-bot-{}", bot.id.as_str());
                 let (ws, id) = (owner.clone(), bot.id.clone());
                 let action = move |pick, window: &mut Window, cx: &mut gpui_kit::App| {
                     ws.update(cx, |this, cx| {
@@ -139,7 +213,7 @@ impl Workspace {
                 let home = action.clone();
                 let activity = activity.clone();
                 menu = menu.item(controls::menu_item(move |_, cx| {
-                    let (pulse, unseen) = activity.read(cx).get(&bot.id).copied().unwrap_or((bot.pulse, 0));
+                    let (pulse, unseen, pending) = activity.read(cx).get(&bot.id).copied().unwrap_or((bot.pulse, 0, 0));
                     let key = format!("bar-bot-{}", bot.id.as_str());
                     let quick = |pick, suffix: &str, icon, tip| {
                         let name = format!("{key}-{suffix}");
@@ -159,6 +233,16 @@ impl Workspace {
                         .child(bot_face(&bot.id, pulse, 20.0, theme))
                         .child(div().min_w_0().flex_1().truncate().text_size(px(12.5)).text_color(theme.text).child(title))
                         .children(bot_dot(pulse, theme))
+                        .when(pending > 0, |row| {
+                            let name = format!("{key}-inbox");
+                            let action = action.clone();
+                            let inbox = inbox_button(name.clone(), &bot.name, pending, theme)
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    action(BotPick::Inbox, window, cx);
+                                });
+                            row.child(probe::named(inbox, || name))
+                        })
                         .when(unseen > 0, |row| {
                             let name = format!("{key}-suggestions");
                             let action = action.clone();
@@ -174,45 +258,57 @@ impl Workspace {
                         .child(quick(BotPick::Settings, "settings", assets::MORE, tr!("Settings")));
                     probe::named(row, || key)
                 }).on_click(move |_, window, cx| home(BotPick::Home, window, cx)));
+                for thread in threads {
+                    let ws = owner.clone();
+                    let key = format!("{bot_key}-thread-{}", thread.key);
+                    let row = child_thread(key, thread.title().to_owned(), thread.pinned, false, 0, theme);
+                    menu = menu.item(row.on_click(move |_, window, cx| {
+                        ws.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            thread.visit(this, window, cx);
+                        }).ok();
+                    }));
+                }
             }
             if have_bots && !rooms.is_empty() { menu = menu.separator(); }
             let has_rows = have_bots || !rooms.is_empty();
-            for (id, title, count, faces) in rooms {
+            for SidebarRoom { id, title, unread, faces, archived, focused, threads, .. } in rooms {
                 let key = format!("bar-room-{}", id.as_str());
                 let ws = owner.clone();
+                let open = id.clone();
+                let selected = focused.is_some();
                 menu = menu.item(controls::menu_item(move |_, _| {
-                    let mut stack = div().relative().flex_none().w(px(24.0)).h(px(20.0));
-                    for (n, member) in faces.iter().take(2).enumerate() {
-                        stack = stack.child(div().absolute().left(px(8.0 * n as f32)).top(px(4.0 * n as f32))
-                            .child(assistant_identity::still_avatar(member, 16.0, theme)));
-                    }
-                    if faces.is_empty() { stack = stack.child(glyph(assets::BOT, 16.0, theme.text_dim)); }
                     let row = div().w_full().h(px(30.0)).shaped(Form::Card).flex().items_center().gap(px(design::XS))
-                        .child(stack).child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(title.clone()))
-                        .when(count > 0, |row| row.child(div().flex_none().px(px(design::XS)).shaped(Form::Press)
-                            .bg(theme.accent).text_color(theme.on_fill).text_size(px(11.0)).child(count.to_string())));
+                        .when(selected, |row| row.bg(design::picked_tab(&theme)))
+                        .child(room_faces(&faces, 16.0, theme))
+                        .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(title.clone()))
+                        .when(archived, |row| row.child(div().flex_none().text_size(px(11.0)).text_color(theme.text_dim).child(tr!("Archived"))))
+                        .when(unread > 0, |row| row.child(room_badge(unread, theme)));
                     probe::named(row, || key.clone())
                 }).on_click(move |_, window, cx| {
                     ws.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
-                        this.open_room(Some(id.clone()), window, cx);
+                        this.open_room(Some(open.clone()), window, cx);
                     }).ok();
                 }));
+                if threads.len() < 2 { continue }
+                for thread in threads {
+                    let key = format!("bar-room-{}-thread-{}", id.as_str(), thread.id.as_str());
+                    let selected = focused.as_ref() == Some(&thread.id);
+                    let title = if thread.title.is_empty() { tr!("New Thread").to_owned() } else { thread.title };
+                    let row = child_thread(key, title, false, selected, thread.unread, theme);
+                    let room = id.clone();
+                    let ws = owner.clone();
+                    menu = menu.item(row.on_click(move |_, window, cx| {
+                        ws.update(cx, |this, cx| {
+                            this.close_tab_menu(window, cx);
+                            this.visit_room_thread(&room, Some(&thread.id), window, cx);
+                        }).ok();
+                    }));
+                }
             }
             if has_rows { menu = menu.separator(); }
-            for (room, key, label) in [(false, "bar-new-bot", tr!("New bot")), (true, "bar-new-room", tr!("New room"))] {
-                let ws = owner.clone();
-                menu = menu.item(controls::menu_item(move |_, _| {
-                    let look = controls::MenuLook { icon: Some(assets::PLUS), ..Default::default() };
-                    probe::named(controls::menu_line(label, look, true, theme), || key.to_owned())
-                }).on_click(move |_, window, cx| {
-                    ws.update(cx, |this, cx| {
-                        this.close_tab_menu(window, cx);
-                        if room { this.open_room(None, window, cx); } else { this.open_assistant_sheet(None, window, cx); }
-                    }).ok();
-                }));
-            }
-            menu
+            creation_menu(menu, owner, None, theme)
         });
         self.show_tab_menu(BOTS_MENU, None, at, menu, window, cx);
     }
@@ -220,9 +316,10 @@ impl Workspace {
     fn pick_bar_bot(&mut self, id: &AssistantId, pick: BotPick, window: &mut Window, cx: &mut Context<Self>) {
         match pick {
             BotPick::Settings => self.open_assistant_sheet(Some(id.clone()), window, cx),
+            BotPick::Inbox => self.open_bot_inbox(id, window, cx),
             BotPick::Suggestions => self.open_up_next(id, window, cx),
             BotPick::Home => self.rail_home(id, window.mouse_position(), window, cx),
-            BotPick::NewThread => self.new_bot_thread(id, None, window.mouse_position(), window, cx),
+            BotPick::NewThread => self.new_sidebar_thread(id, window.mouse_position(), window, cx),
         }
     }
 }
@@ -836,14 +933,9 @@ impl Workspace {
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
         let bots = (draw_strip && self.assistants_can_be_made()).then(|| self.assistant_lines(cx));
-        let people = bots.as_ref().filter(|lines| !lines.is_empty()).map(|_| self.assistants_seen().snapshot);
-        let active_bot = people.as_ref().and_then(|snapshot| {
-            let tab = self.tabs.get(self.active)?;
-            self.sidebar_bot_owner(tab.focused, snapshot, cx).filter(|_| self.focused_room(cx).is_none())
-        });
         let (bots_chip, bots_room) = match bots.as_deref() {
             Some(lines) => {
-                let (chip, room) = self.bar_bots(lines, active_bot.as_ref(), window_width, window, cx);
+                let (chip, room) = self.bar_bots(lines, window_width, window, cx);
                 (Some(chip), room)
             }
             None => (None, 0.0),
@@ -2734,6 +2826,44 @@ pub(super) struct StripThumbCard {
 mod tests {
     use super::*;
     use gpui_kit::AssetSource;
+
+    #[test]
+    fn room_receipts_change_only_the_room_total_and_keep_the_focused_identity() {
+        use crate::assistant_rooms::{record::RoomId, threads::RoomThreadId};
+        let room = |unread, focused| SidebarRoom {
+            id: RoomId::fresh().unwrap(), title: String::new(), count: 2, faces: Vec::new(), preview: String::new(),
+            age: String::new(), unread, archived: false, threads: Vec::new(), focused,
+        };
+        let mut rooms = [room(4, None), room(3, Some(RoomThreadId::Main))];
+        let before = bot_summary(&rooms, 2);
+        assert_eq!((before.unread, before.unseen), (7, 2));
+        assert_eq!(before.current.unwrap().id, rooms[1].id);
+        rooms[1].unread = 0;
+        let after = bot_summary(&rooms, 2);
+        assert_eq!((after.unread, after.unseen), (4, 2));
+        assert_eq!(after.current.unwrap().id, rooms[1].id);
+    }
+
+    #[cfg(feature = "offscreen")]
+    #[gpui_kit::test]
+    fn horizontal_room_children_do_not_expand_the_sidebar(cx: &mut gpui_kit::TestAppContext) {
+        use crate::assistant_rooms::{record::{Room, RoomId}, store::RoomStore, threads::RoomThreadId};
+        use crate::workspace::assistants_tests::{scene, with};
+        let id = RoomId::fresh().unwrap();
+        let bot = AssistantId::fresh(|_| false).unwrap();
+        let room = Room::new(id.clone(), "Design", Room::home_project().clone(), vec![bot]);
+        let path = RoomStore::folder(&crate::config::data_dir(), Room::home_project()).join(id.as_str()).with_extension("json");
+        let mut store = RoomStore::create(path, room).unwrap();
+        let child = RoomThreadId::fresh().unwrap();
+        store.create_thread(store.room().revision, child.clone()).unwrap();
+        let ((_guard, handle, ws, _clock), _) = scene(cx, "bar-room-children", &[(78968, "outside")]);
+        with(cx, handle, &ws, |ws, _, cx| {
+            let disclosure = ws.assistants.branches.rooms.clone();
+            let room = ws.bar_rooms(cx).into_iter().find(|room| room.id == id).unwrap();
+            assert_eq!(room.threads.into_iter().map(|t| t.id).collect::<Vec<_>>(), [RoomThreadId::Main, child]);
+            assert_eq!(ws.assistants.branches.rooms, disclosure);
+        });
+    }
 
     #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
