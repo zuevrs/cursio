@@ -11,6 +11,10 @@ struct Changes {
 
 pub struct Branches {
     pub collapsed: bool,
+    // A missing history file alone does not prove that an old Thread is blank.
+    pub(super) fresh: std::cell::RefCell<BTreeMap<u32, String>>,
+    pub(super) closing: Option<gpui_kit::Subscription>,
+    pub(super) renaming: Option<super::thread_menu::Target>,
     pub(in crate::workspace) width: std::cell::Cell<f32>,
     pub(in crate::workspace) cover: std::cell::Cell<crate::workspace::sidebar::Cover>,
     pub(super) previews: std::cell::RefCell<BTreeMap<u32, (crate::chat::RowsMark, Option<String>)>>,
@@ -49,7 +53,7 @@ fn path() -> std::path::PathBuf {
 impl Branches {
     fn decode(text: &str, valid: impl Fn(&str) -> bool) -> Self {
         let mut state = Self {
-            collapsed: false, width: Default::default(), cover: Default::default(),
+            fresh: Default::default(), closing: None, renaming: None, collapsed: false, width: Default::default(), cover: Default::default(),
             previews: Default::default(), conflicts: Default::default(),
             room_faces: Default::default(),
             workers_closed: Default::default(),
@@ -118,6 +122,7 @@ impl Branches {
     }
 
     pub fn attached(&self, owner: &str, pane: u32, binding: &str) {
+        self.fresh.borrow_mut().insert(pane, binding.to_owned());
         let mut lists = self.lists.borrow_mut();
         if let Some(list) = lists.get_mut(owner) {
             list.bind(pane, binding);

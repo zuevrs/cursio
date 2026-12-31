@@ -132,3 +132,99 @@ fn search_from_a_bot_only_lists_its_own_threads(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(ws.read_with(cx, |ws, _| ws.sidebar.menu.as_ref().is_some_and(|menu| menu.field.is_some())));
 }
+
+#[gpui_kit::test]
+fn the_hover_menu_follows_an_unsent_pane_through_session_assignment_and_close(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "blank-bot-row", &[(71887, "blank"), (71888, "outside")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let root = project_folder("blank-bot-row");
+    let owner = store.create(of_project("River", &root.to_string_lossy())).unwrap();
+    found_agents(cx, &ws, &["claude"]);
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.config.ask_before_archive = false;
+        ws.select_tab_at(0, window, cx);
+        ws.wait_for_test_assistant(71887, owner.clone(), &root);
+        ws.panes[&71887].terminal.update(cx, |terminal, cx| {
+            terminal.cwd = Some(root.clone());
+            terminal.hears(&[crate::chat::Event::Reset, crate::chat::Event::Hello {
+                who: "Claude Code".into(), cwd: root.to_string_lossy().into_owned(), ready: true, session: None,
+            }], cx);
+        });
+        ws.toggle_threads(owner.as_str(), cx);
+    });
+    changed(cx, &ws);
+    let more = |cx: &mut TestAppContext, key: &str| {
+        let button = format!("branch-{}-{key}-more", owner.as_str());
+        let [x, y, w, h] = boxes(cx, handle, &ws)[&button];
+        crate::workspace::sidebar_hide_tests::point_at(cx, handle, x + w / 2.0, y + h / 2.0);
+        click(cx, handle, "", &button);
+    };
+    more(cx, "pending-71887");
+    click(cx, handle, "", "assistant-thread-open");
+    assert!(store.read().get(&owner).unwrap().bindings.is_empty());
+    claude_thread(cx, &ws, 71887, &root, "blank-bot-session", AgentState::Done);
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.assistant_thread_told(71887, cx);
+        ws.chat_changed(71887, window, cx);
+    });
+    changed(cx, &ws);
+    let id = store.read().get(&owner).unwrap().bindings[0].id.clone();
+    more(cx, id.as_str());
+    click(cx, handle, "", "assistant-thread-close");
+    changed(cx, &ws);
+    ws.read_with(cx, |ws, cx| {
+        assert!(!ws.panes.contains_key(&71887));
+        assert!(ws.panes.contains_key(&71888));
+        assert!(ws.search_destinations(Some(&owner), cx).is_empty());
+    });
+    assert!(store.read().sole_holder_of("blank-bot-session").is_none());
+}
+
+#[gpui_kit::test]
+fn right_click_archives_the_home_pane_and_can_restore_or_remove_its_history(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::InputEvent as _;
+    let (opened, store) = scene(cx, "archive-bot-row", &[(71889, "home"), (71890, "outside")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let root = project_folder("archive-bot-row");
+    let owner = store.create(of_project("River", &root.to_string_lossy())).unwrap();
+    found_agents(cx, &ws, &["claude"]);
+    tie(&store, &owner, &root, "claude", "archive-bot-session");
+    claude_thread(cx, &ws, 71889, &root, "archive-bot-session", AgentState::Done);
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.config.ask_before_archive = false;
+        ws.chat_changed(71889, window, cx);
+        ws.select_tab_at(0, window, cx);
+        ws.toggle_threads(owner.as_str(), cx);
+        ws.assistants.branches.toggle_all(owner.as_str());
+    });
+    changed(cx, &ws);
+    let key = format!("branch-{}-{}", owner.as_str(), store.read().get(&owner).unwrap().bindings[0].id.as_str());
+    let choose = |cx: &mut TestAppContext, action: &str| {
+        let [x, y, w, h] = boxes(cx, handle, &ws)[&key];
+        let position = gpui_kit::point(px(x + w / 2.0), px(y + h / 2.0));
+        cx.update_window(handle, |_, window, cx| {
+            let down = MouseDownEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false };
+            let up = gpui_kit::MouseUpEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1 };
+            let _ = window.dispatch_event(down.to_platform_input(), cx);
+            let _ = window.dispatch_event(up.to_platform_input(), cx);
+            window.render_frame(cx);
+        }).unwrap();
+        click(cx, handle, "", action);
+        changed(cx, &ws);
+    };
+    choose(cx, "assistant-thread-archive");
+    ws.read_with(cx, |ws, cx| {
+        assert!(!ws.panes.contains_key(&71889));
+        assert!(ws.search_destinations(Some(&owner), cx)[0].archived);
+    });
+    assert!(store.read().sole_holder_of("archive-bot-session").is_none());
+    choose(cx, "assistant-thread-restore");
+    assert!(!ws.read_with(cx, |ws, cx| ws.search_destinations(Some(&owner), cx)[0].archived));
+    choose(cx, "assistant-thread-home");
+    assert!(store.read().sole_holder_of("archive-bot-session").is_some());
+    choose(cx, "assistant-thread-archive");
+    choose(cx, "assistant-thread-remove");
+    assert!(!boxes(cx, handle, &ws).contains_key(&key));
+    assert!(ws.read_with(cx, |ws, cx| ws.search_destinations(Some(&owner), cx).is_empty()));
+}

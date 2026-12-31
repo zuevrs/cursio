@@ -10888,6 +10888,8 @@ On: past {gb} GB together, the least used goes; one with changes stays	Вклю�
 Drop agent credit	Убирать строку агента
 A merge leaves the Co-Authored-By line out of its commit message	При слиянии строка Co-Authored-By не попадёт в сообщение коммита
 Open Thread	Открыть Тред
+Set as Home	Сделать основным
+Remove from list	Убрать из списка
 An agent writes it for you	Его напишет агент
 Changed since you turned it on	Изменился после включения
 Looks at where each plugin came from	Смотрит, откуда пришёл каждый плагин

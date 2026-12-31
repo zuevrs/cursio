@@ -129,6 +129,25 @@ mod ui {
                 self.visit_pending(id, project, pane, window, cx);
                 return self.notice_error(tr!("Wait until the bot is idle and try again."), cx);
             }
+            // Some providers issue a session at startup, before a single message.
+            // Reuse a blank child just as we do while its session is pending.
+            if let Some(project) = project
+                && !self.assistants.branches.fresh.borrow().is_empty()
+                && let Some(pane) = one.bindings.iter().rev().filter(|tie| &tie.project == project
+                    && tie.part == Part::Talks && tie.is_active() && tie.generation > 1)
+                    .find_map(|tie| {
+                        let session = tie.conversation.as_deref()?;
+                        let (key, archived) = self.thread_marks(&tie.who.agent, session, None);
+                        if archived || self.thread_pinned(&key) || self.session_given(&key).is_some()
+                            || one.thread_seat(tie).as_ref() != Some(&one.talks) { return None }
+                        let folder = one.allowed.iter().find(|f| &f.project == project)?;
+                        let (pane, _) = self.strip_holder(tie, session, &folder.root, cx).ok()??;
+                        (self.empty_bot_thread(pane, tie, cx) && self.tab_of_pane(pane).is_some()
+                            && self.tie_of_pane(pane, &people, cx)?.binding.as_ref() == Some(&tie.id)).then_some(pane)
+                    })
+            {
+                return self.visit_pending(id, project, pane, window, cx);
+            }
             let action = self.assistant_act_in(id.as_str(), project, cx);
             let pane = match action {
                 Act::Front(pane) => pane,
@@ -155,6 +174,7 @@ mod ui {
         ) {
             let state = &self.assistants.branches;
             let show_all = state.all.contains(line.id.as_str());
+            state.fresh.borrow_mut().retain(|pane, _| self.panes.contains_key(pane));
             let mut older = 0;
             let workers = std::mem::take(&mut branch.rows);
             let parents = std::mem::take(&mut branch.parents);
@@ -166,6 +186,12 @@ mod ui {
             let focused = self.tabs.get(self.active).filter(|_| self.focused_room(cx).is_none()).map(|tab| tab.focused);
             for item in &mut items {
                 let order = &mut item.order;
+                if let Action::Pending(_, pane) | Action::Held(_, pane, _) = &item.action {
+                    if let Some(name) = self.given_name(*pane) { item.title = name.to_owned(); }
+                    if matches!(&item.action, Action::Pending(..) | Action::Held(_, _, None)) {
+                        order.pinned = self.tab_of_pane(*pane).is_some_and(|ix| self.tabs[ix].pinned);
+                    }
+                }
                 order.selected = focused.is_some() && item.live == focused;
                 let pulse = item.live.and_then(|pane| self.panes.get(&pane)).map(|pane| pulse_of(pane, pane.terminal.read(cx)));
                 order.waiting = pulse == Some(Pulse::Waiting) || branch.questions.contains(&item.key);
@@ -253,16 +279,12 @@ mod ui {
                 Action::Held(project, pane, binding) => Some((project.clone(), *pane, binding.clone())),
                 _ => None,
             };
-            let (thread, pending) = match &item.action {
-                Action::Held(..) => (None, None),
-                Action::Pending(project, pane) => (None, Some((project.clone(), *pane))),
-                Action::Thread(project, key) => (Some(one.bindings.iter()
-                    .find(|b| b.id.as_str() == key && &b.project == project)?.clone()), None),
+            let (project, binding, pending) = match &item.action {
+                Action::Held(project, _, id) => (project, id.as_ref().and_then(|id| one.bindings.iter().find(|tie| &tie.id == id)), None),
+                Action::Pending(project, pane) => (project, None, Some((project.clone(), *pane))),
+                Action::Thread(project, key) => (project, Some(one.bindings.iter()
+                    .find(|b| b.id.as_str() == key && &b.project == project)?), None),
             };
-            let binding = thread.as_ref().or_else(|| {
-                let key = held.as_ref()?.2.as_ref()?;
-                one.bindings.iter().find(|tie| &tie.id == key)
-            });
             let terminal = item.live.and_then(|pane| self.panes.get(&pane)).map(|pane| pane.terminal.read(cx));
             let seat = binding.and_then(|tie| one.thread_seat(tie));
             let agent = binding.map(|tie| tie.who.agent.as_str()).or_else(|| terminal.and_then(Self::assistant_provider))
@@ -271,9 +293,11 @@ mod ui {
                 .or_else(|| seat.as_ref()?.model.as_deref());
             let (logo, ink, tag, mut detail) = identity(agent, model, theme);
             if !item.detail.is_empty() { detail.push_str(&format!(" · {}", item.detail)); }
-            let dest = Destination { assistant: line.id.clone(), revision: line.revision, thread, pending, work: None,
+            let dest = Destination { assistant: line.id.clone(), revision: line.revision, thread: binding.cloned(), pending, work: None,
                 home: false, archived: order.archived, title: item.title.clone(), context: String::new(), index: String::new() };
-            let target = dest.target();
+            let target = thread_menu::RowMenu::new(&dest, project.clone(), item.live);
+            let previous = binding.is_some_and(|tie| tie.retired.is_some_and(|end|
+                end.why == crate::assistants::binding::Ended::AgentChanged));
             let parent = line.id.clone();
             let key = key.to_owned();
             let pulse = if order.waiting { Pulse::Waiting } else if order.active { Pulse::Working }
@@ -308,35 +332,37 @@ mod ui {
                         } else { this.notice_error(tr!("Search bots again"), cx); }
                         return;
                     }
+                    if previous && let Some(target) = dest.target() {
+                        return this.thread_menu(target, window.mouse_position(), window, cx);
+                    }
                     this.visit_destination(&dest, window, cx);
                 }));
             let mut end = div().relative().flex_none().min_w(px(HEAD_BUTTON)).h(px(HEAD_BUTTON)).flex().items_center().justify_end()
                 .child(div().text_size(px(10.5)).font_features(controls::card_kit::tabular()).text_color(theme.text_faint)
-                    .when(target.is_some(), |el| el.group_hover(key.clone(), |s| s.opacity(0.0)))
+                    .group_hover(key.clone(), |s| s.opacity(0.0))
                     .child(crate::elapsed::short(order.age)));
-            if let Some(ticket) = target.clone() {
-                let context = ticket.clone();
-                let more = head_button(SharedString::from(format!("{key}-more")), assets::MORE, theme)
-                    .tooltip(widgets::tip(tr!("Thread actions"), None, None, theme))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        this.thread_menu(ticket.clone(), event.position(), window, cx);
-                    }));
-                end = end.child(div().absolute().right_0().top_0().opacity(0.0).group_hover(key.clone(), |s| s.opacity(1.0))
-                    .child(probe::named(more, || format!("{key}-more"))));
-                row = row.on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            let target = Rc::new(target);
+            let ticket = target.clone();
+            let context = target.clone();
+            let more = head_button(SharedString::from(format!("{key}-more")), assets::MORE, theme)
+                .tooltip(widgets::tip(tr!("Thread actions"), None, None, theme))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    this.thread_menu(context.clone(), event.position, window, cx);
+                    this.thread_row_menu((*ticket).clone(), event.position(), window, cx);
                 }));
-            }
+            end = end.child(div().absolute().right_0().top_0().opacity(0.0).group_hover(key.clone(), |s| s.opacity(1.0))
+                .child(probe::named(more, || format!("{key}-more"))));
+            row = row.on_mouse_down(MouseButton::Right, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.thread_row_menu((*context).clone(), event.position, window, cx);
+            }));
             let row = row.child(end).on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "left" {
                     cx.stop_propagation();
                     window.focus(&this.assistants.stop_of(parent.as_str(), cx), cx);
-                } else if (event.keystroke.key == "contextmenu" || event.keystroke.key == "f10" && event.keystroke.modifiers.shift)
-                    && let Some(ticket) = &target {
+                } else if event.keystroke.key == "contextmenu" || event.keystroke.key == "f10" && event.keystroke.modifiers.shift {
                     cx.stop_propagation();
-                    this.thread_menu(ticket.clone(), window.mouse_position(), window, cx);
+                    this.thread_row_menu((*target).clone(), window.mouse_position(), window, cx);
                 }
             }));
             let handle = self.assistants.stop_of(&key, cx);

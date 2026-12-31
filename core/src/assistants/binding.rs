@@ -71,6 +71,8 @@ pub enum Ended {
     ProjectTakenBack,
     /// Another agent was set up for the part: a conversation of the old agent is not one of the new.
     AgentChanged,
+    /// Removed from the bot's history. Keep the claim so a late reply cannot recreate it.
+    Removed,
 }
 
 /// When and why a binding ended.
@@ -130,6 +132,7 @@ pub enum Mismatch {
 impl std::fmt::Display for Mismatch {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         out.write_str(match self {
+            Mismatch::Retired(Ended::Removed) => "the Thread was removed",
             Mismatch::Retired(Ended::Closed) => "the binding was closed: bind again",
             Mismatch::Retired(Ended::Replaced) => "the binding was replaced by a newer one: use that one",
             Mismatch::Retired(Ended::AccountGone) => "the account that the binding was made on is gone: bind again on the account in use",
@@ -150,6 +153,7 @@ pub fn valid_session(session: &str) -> bool {
 // Keep the choice in the owner's extension map so older records and callers
 // constructing an ordinary binding need no new field. A provider mismatch
 // alone is never evidence that a person picked a different seat.
+const THREAD_HOMES: &str = "thread_homes_v1";
 const THREAD_SEATS: &str = "thread_seats_v1";
 
 #[derive(Serialize, Deserialize)]
@@ -165,9 +169,10 @@ impl Assistant {
     /// Visits move a binding to the end of the record. Its generation stays
     /// fixed even if the clock goes back or several Threads start in one second.
     pub fn home_binding(&self, project: &ProjectId, archived: impl Fn(&Binding) -> bool) -> Option<&Binding> {
+        let preferred = self.other.get(THREAD_HOMES).and_then(|map| map.get(project.as_str())).and_then(|id| id.as_str());
         self.bindings.iter().filter(|tie| tie.part == Part::Talks && &tie.project == project
             && tie.is_active() && tie.conversation.is_some() && !archived(tie))
-            .min_by_key(|tie| (tie.generation, tie.id.as_str()))
+            .min_by_key(|tie| (Some(tie.id.as_str()) != preferred, tie.generation, tie.id.as_str()))
     }
 
     pub fn thread_seat(&self, tie: &Binding) -> Option<super::record::Seat> {
@@ -434,11 +439,59 @@ impl Snapshot {
         Ok(())
     }
 
+    /// Local history edits may include the previous agent. They never grant permission to resume it.
+    pub fn can_manage_thread(&self, id: &AssistantId, revision: u64, tie: &Binding) -> bool {
+        let Some(one) = self.get(id).filter(|one| one.is_active() && one.revision == revision) else { return false };
+        if super::reopen::eligible(self, id, tie) { return true }
+        let Some(session) = tie.conversation.as_deref().filter(|s| valid_session(s)) else { return false };
+        tie.part == Part::Talks && tie.retired.is_some_and(|end| end.why == Ended::AgentChanged)
+            && super::opening::readable(self) && one.host.is_empty() && tie.who.host.is_empty() && tie.who.account.is_empty()
+            && one.bindings.contains(tie)
+            && one.allowed.iter().any(|place| place.project == tie.project
+                && one.check_use("", std::path::Path::new(&place.root)).is_ok_and(|clear| clear.project == tie.project))
+            && self.all().iter().flat_map(|owner| &owner.bindings).filter(|other|
+                other.id == tie.id || other.conversation.as_deref() == Some(session)).count() == 1
+    }
+
+    /// Keep a deliberate Home choice independent of visit order and provider identity.
+    pub fn set_thread_home(&mut self, id: &AssistantId, revision: u64, tie: &Binding) -> Result<(), Fault> {
+        let (at, slot) = self.slot_of(id, &tie.id)?;
+        if self.assistants[at].revision != revision || !super::reopen::eligible(self, id, tie) {
+            return Err(Fault::NoBinding(tie.id.clone()));
+        }
+        let owner = &mut self.assistants[at];
+        let homes = owner.other.entry(THREAD_HOMES).or_insert_with(|| serde_json::json!({}))
+            .as_object_mut().ok_or(Fault::Scope("invalid Thread choices"))?;
+        homes.retain(|project, _| owner.allowed.iter().any(|p| p.project.as_str() == project));
+        homes.insert(tie.project.as_str().to_owned(), tie.id.as_str().into());
+        // Explicitly choosing a closed conversation restores it as the Project's Home.
+        owner.bindings[slot].retired = None;
+        Ok(())
+    }
+
+    /// Archive releases the active route but remains recoverable through an explicit visit.
+    /// Removal also retires closed rows so neither a refresh nor a stale visit can restore one.
+    pub fn put_thread_away(&mut self, id: &AssistantId, revision: u64, tie: &Binding, remove: bool, now: u64) -> Result<(), Fault> {
+        let (at, slot) = self.slot_of(id, &tie.id)?;
+        if !self.can_manage_thread(id, revision, tie) { return Err(Fault::NoBinding(tie.id.clone())) }
+        if !remove { return self.close_binding(id, &tie.id, now) }
+        let owner = &mut self.assistants[at];
+        owner.bindings[slot].retired = Some(Retired { at: now, why: Ended::Removed });
+        if let Some(homes) = owner.other.get_mut(THREAD_HOMES).and_then(|map| map.as_object_mut())
+            && homes.get(tie.project.as_str()).and_then(|key| key.as_str()) == Some(tie.id.as_str())
+        {
+            homes.remove(tie.project.as_str());
+        }
+        Ok(())
+    }
+
     /// Ends the binding `binding` on purpose. One that ended already stays as it ended.
     pub fn close_binding(&mut self, id: &AssistantId, binding: &BindingId, now: u64) -> Result<(), Fault> {
         let (at, slot) = self.slot_of(id, binding)?;
         let one = &mut self.assistants[at].bindings[slot];
-        if one.is_active() {
+        if one.is_active() && one.part == Part::Talks && one.conversation.is_none() && one.tasks.is_empty() {
+            self.assistants[at].bindings.remove(slot);
+        } else if one.is_active() {
             one.retired = Some(Retired { at: now, why: Ended::Closed });
         }
         Ok(())

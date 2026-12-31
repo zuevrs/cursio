@@ -477,3 +477,92 @@ fn an_archived_or_closed_duplicate_never_transfers_ownership_by_row_order() {
     assert!(all.sole_holder_of("provider-session").is_none());
     assert_eq!(good.sole_holder_of("provider-session").unwrap().1.id, first);
 }
+
+#[test]
+fn removing_home_and_archived_threads_survives_reload_and_late_provider_replies() {
+    use super::{opening, reopen};
+    let path = place("remove-thread");
+    let store = store_at(&path);
+    let id = store.create(personal("Mira")).unwrap();
+    let root = path.parent().unwrap().join("work");
+    std::fs::create_dir_all(&root).unwrap();
+    store.allow_folder(&id, 1, &root).unwrap();
+    let clear = store.clear(&id, "", &root).unwrap();
+    let who = on("");
+    let first = opening::remember(&store, &id, &clear, &who, "first").unwrap();
+    let second = opening::save_session(&store, &id, &clear, &who, "second", Some(&first)).unwrap();
+    let load = || store_at(&path).read().get(&id).unwrap().clone();
+    let home = || load().home_binding(&clear.project, |_| false).map(|tie| tie.id.clone());
+    let owner = load();
+    let picked = &owner.bindings[1];
+    store.change(|all, _| all.set_thread_home(&id, owner.revision, picked)).unwrap();
+    opening::visited(&store, &id, &first).unwrap();
+    assert_eq!(home(), Some(second.clone()));
+    let put = |tie: &Binding, remove| store.change(|all, now| all.put_thread_away(&id, owner.revision, tie, remove, now));
+    put(picked, true).unwrap();
+    assert_eq!(home(), Some(first.clone()));
+    let after = store_at(&path).read();
+    assert!(after.sole_holder_of("second").is_none());
+    assert!(reopen::visit(&store, after.revision(), &id, picked).is_err());
+    assert!(opening::save_session(&store, &id, &clear, &who, "second", Some(&first)).is_err());
+
+    let original = &owner.bindings[0];
+    put(original, false).unwrap();
+    assert!(home().is_none());
+    let history = store_at(&path).read();
+    let archived = history.owner_of_conversation("", "claude", "first").unwrap().1;
+    assert!(reopen::eligible(&history, &id, archived));
+    assert!(put(original, true).is_err());
+    reopen::visit(&store, history.revision(), &id, archived).unwrap();
+    assert_eq!(home(), Some(first));
+    put(original, false).unwrap();
+    let history = store.read();
+    put(history.owner_of_conversation("", "claude", "first").unwrap().1, true).unwrap();
+    let after = store_at(&path).read();
+    for tie in &after.get(&id).unwrap().bindings {
+        assert_eq!(tie.retired.unwrap().why, Ended::Removed);
+        assert!(!reopen::eligible(&after, &id, tie));
+    }
+    assert!(home().is_none());
+    assert!(opening::remember(&store, &id, &clear, &who, "fresh").is_ok());
+}
+
+#[test]
+fn closing_an_unnamed_launch_leaves_no_slot_and_does_not_remove_work() {
+    let mut all = empty();
+    let id = in_two_projects(&mut all, "Mira");
+    let a = project("/work/a");
+    let blank = all.bind(&id, Part::Talks, &a, &on(""), 1).unwrap();
+    all.close_binding(&id, &blank, 2).unwrap();
+    assert!(all.get(&id).unwrap().bindings.is_empty());
+    assert!(all.attach_conversation(&id, &blank, "late").is_err());
+    let used = all.bind(&id, Part::Talks, &a, &on(""), 3).unwrap();
+    all.attach_task(&id, &used, "job", None, 4).unwrap();
+    all.close_binding(&id, &used, 5).unwrap();
+    assert_eq!(all.owner_of_task("job").unwrap().1.id, used);
+}
+
+#[test]
+fn a_provider_change_allows_removal_but_not_resume_or_transfer_of_the_previous_thread() {
+    use super::{lifecycle::Edit, opening, reopen};
+    let path = place("previous-provider-thread");
+    let store = store_at(&path);
+    let id = store.create(personal("River")).unwrap();
+    let root = path.parent().unwrap().join("work");
+    std::fs::create_dir_all(&root).unwrap();
+    store.allow_folder(&id, 1, &root).unwrap();
+    let clear = store.clear(&id, "", &root).unwrap();
+    opening::remember(&store, &id, &clear, &on(""), "old-provider").unwrap();
+    let before = store.read();
+    let old = before.get(&id).unwrap();
+    store.edit(&id, old.revision, Edit { talks: Some(seat("codex")), ..Default::default() }).unwrap();
+    let after = store.read();
+    let one = after.get(&id).unwrap();
+    let previous = &one.bindings[0];
+    assert!(!after.can_manage_thread(&id, old.revision, &old.bindings[0]));
+    assert!(after.can_manage_thread(&id, one.revision, previous));
+    assert!(!reopen::eligible(&after, &id, previous));
+    assert!(store.change(|all, _| all.set_thread_home(&id, one.revision, previous)).is_err());
+    store.change(|all, now| all.put_thread_away(&id, one.revision, previous, true, now)).unwrap();
+    assert!(!store_at(&path).read().can_manage_thread(&id, one.revision, previous));
+}
