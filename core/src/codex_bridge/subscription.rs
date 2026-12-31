@@ -58,6 +58,8 @@ impl Mic {
 struct Capture {
     requested: AtomicBool,
     barge_in: AtomicBool,
+    fence: Arc<assignment::Fence>,
+    stop_share: std::sync::Mutex<Option<(u64, u64)>>,
     changes: std::sync::Mutex<std::collections::VecDeque<bool>>,
     interrupted: AtomicBool,
     applied: AtomicBool,
@@ -65,10 +67,22 @@ struct Capture {
 }
 
 impl Capture {
+    fn invalidate(&self) {
+        self.interrupted.store(true, Ordering::Release);
+        self.fence.invalidate();
+    }
+
+    fn discarding(&self) -> bool {
+        self.requested.load(Ordering::Acquire) || self.applied.load(Ordering::Acquire)
+            || self.interrupted.load(Ordering::Acquire)
+    }
+
+    fn take_barge_in(&self) -> bool { self.barge_in.swap(false, Ordering::AcqRel) }
+
     fn request(&self, muted: bool) -> bool {
         let mut changes = self.changes.lock().unwrap_or_else(|e| e.into_inner());
         if self.requested.swap(muted, Ordering::AcqRel) == muted { return true }
-        if muted { self.interrupted.store(true, Ordering::Release); }
+        if muted { self.invalidate(); }
         // Never skip an ordered privacy transition. Close on saturation,
         // as the native Codex controls channel does.
         if changes.len() >= 8 { return false }
@@ -76,6 +90,7 @@ impl Capture {
         true
     }
 
+    #[cfg(test)]
     fn controls(&self, mut write: impl FnMut(bool) -> Result<()>) -> Result<()> {
         loop {
             let Some(muted) = self.changes.lock().map_err(|_| DEVICE_CHANGED)?.pop_front() else { return Ok(()) };
@@ -95,7 +110,7 @@ pub struct Preview {
 impl Drop for Preview {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Release);
-        self.capture.interrupted.store(true, Ordering::Release);
+        self.capture.invalidate();
     }
 }
 
@@ -126,12 +141,14 @@ impl Preview {
     }
 
     pub fn attach(&self, press: WindowPress) -> bool {
-        !self.stop.load(Ordering::Acquire) && self.attach.send(Some(press)).is_ok()
+        if self.stop.load(Ordering::Acquire) { return false }
+        self.capture.invalidate();
+        self.attach.send(Some(press)).is_ok()
     }
 
     pub fn detach_window(&self) {
+        self.capture.invalidate();
         let _ = self.attach.send(None);
-        self.capture.interrupted.store(true, Ordering::Release);
     }
 
     fn launch(saved: Choice, source: Option<Invitation>, press: Option<WindowPress>) -> Option<Self> {
@@ -158,13 +175,13 @@ impl Preview {
         }
     }
 
-    pub fn take_barge_in(&self) -> bool {
-        self.capture.barge_in.swap(false, Ordering::AcqRel)
+    pub fn take_share_stop(&self) -> Option<(u64, u64)> {
+        self.capture.stop_share.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
 
     pub fn mute(&self, muted: bool) {
         if !self.stop.load(Ordering::Acquire) && !self.capture.request(muted) {
-            self.capture.interrupted.store(true, Ordering::Release);
+            self.capture.invalidate();
             self.stop.store(true, Ordering::Release);
         }
     }
@@ -596,9 +613,10 @@ fn window_result(v: &Value, id: &str, press: &mut Option<WindowPress>, stop: &At
     let key = title.to_lowercase().replace('ё', "е");
     if action.used.contains(&key) { return None }
     action.used.push(key);
-    let answer = (action.apply)(&title, stop);
-    if answer != Ok(Some(true)) { *press = None; }
     if stop.load(Ordering::Acquire) { return None }
+    let answer = (action.apply)(&title, stop);
+    if stop.load(Ordering::Acquire) { return None }
+    if answer != Ok(Some(true)) { *press = None; }
     let Ok(answer) = answer else { return Some(crate::screen::attended_host::station::covered_words(russian)) };
     Some(match (answer, russian) {
         (Some(true), true) => "Кнопка нажата.",
@@ -753,6 +771,92 @@ fn endpoints(host: &mut Pipe, stop: &AtomicBool, choice: &Choice) -> Result<(Str
     Ok((microphone, speaker))
 }
 
+// The host and app-server already have bounded writer threads. While
+// listening, poll their replies instead of waiting behind a device or write.
+#[derive(Default)]
+struct Playout {
+    inspecting: Option<Instant>,
+    control: Option<(Instant, bool)>,
+    inspected: Option<Instant>,
+    suppressed: bool,
+    cut: bool,
+    resume: bool,
+    finished: bool,
+}
+
+impl Playout {
+    fn interrupt(&mut self, input: &Capture) {
+        input.barge_in.store(true, Ordering::Release);
+        self.finished = false;
+        self.resume = false;
+    }
+
+    fn observe(&mut self, frame: &Value) {
+        let p = &frame["params"];
+        match frame["method"].as_str() {
+            Some("thread/realtime/transcript/done") if p["role"] == "user" => self.finished = true,
+            Some("thread/realtime/item/completed") if p["item"]["role"] == "user" => self.finished = true,
+            Some("thread/realtime/itemAdded") if p["item"]["type"] == "handoff_request"
+                || p["item"]["type"] == "input_audio_buffer.speech_stopped" => self.finished = true,
+            Some("thread/realtime/transcript/delta" | "thread/realtime/transcript/done")
+                if self.finished && p["role"] == "assistant" => self.resume = true,
+            Some("thread/realtime/outputAudio/delta") if self.finished => self.resume = true,
+            _ => {}
+        }
+    }
+
+    fn poll(&mut self, host: &Pipe, input: &Capture) -> Result<Option<Value>> {
+        self.cut |= input.take_barge_in();
+        let now = Instant::now();
+        let mut sample = None;
+        // A control may overtake a pending meter sample. Keep at most
+        // one of each in flight and match the distinct host reply types.
+        while self.inspecting.is_some() || self.control.is_some() {
+            if self.inspecting.is_some_and(|end| now >= end) || self.control.is_some_and(|(end, _)| now >= end) {
+                return Err(DEVICE_CHANGED)
+            }
+            match host.output.try_recv() {
+                Ok(reply) if reply["type"] == "audioState" && self.inspecting.take().is_some() => {
+                    sample = Some(reply);
+                }
+                Ok(reply) if reply["type"] == "audioControlsApplied" => {
+                    let (_, muted) = self.control.take().ok_or(DEVICE_CHANGED)?;
+                    input.applied.store(muted, Ordering::Release);
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                _ => return Err(DEVICE_CHANGED),
+            }
+        }
+        if self.control.is_some() { return Ok(sample) }
+        let change = input.changes.lock().map_err(|_| DEVICE_CHANGED)?.pop_front();
+        // Always issue the cut, even if a new answer arrived in the same
+        // batch. Resume only after the host acknowledged suppression.
+        let suppress = self.cut || self.suppressed && !self.resume;
+        self.cut = false;
+        let until = now + SECOND * 2;
+        if change.is_some() || suppress != self.suppressed {
+            let muted = change.unwrap_or_else(|| input.applied.load(Ordering::Acquire));
+            host.queue(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":suppress}}))?;
+            self.control = Some((until, muted));
+            self.suppressed = suppress;
+        } else if self.inspecting.is_none() && self.inspected.is_none_or(|last| now.duration_since(last) >= Duration::from_millis(50)) {
+            host.queue(json!({"type":"inspectAudio"}))?;
+            self.inspecting = Some(until);
+            self.inspected = Some(now);
+        }
+        Ok(sample)
+    }
+}
+
+fn written(pending: &mut Option<(Receiver<()>, Instant)>) -> Result<bool> {
+    let Some((receipt, until)) = pending else { return Ok(true) };
+    match receipt.try_recv() {
+        Ok(()) => { *pending = None; Ok(true) }
+        Err(mpsc::TryRecvError::Empty) if Instant::now() < *until => Ok(false),
+        Err(_) => Err("Voice write failed"),
+    }
+}
+
 fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe, host: &mut Pipe, thread: &str, session: &str, sdp: &str, items: Vec<Value>, stop: &AtomicBool, ui: Option<CallUi<'_>>, mut press: Option<WindowPress>) -> Result<()> {
     current(stop)?;
     // A multi-action trial needs time for the agent's own approval review.
@@ -823,18 +927,17 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
     let mut next: Option<sequence::Next> = None;
     let mut dialogue = dialogue::Dialogue::default();
     let mut reported_audio = false;
-    let mut inspected = None;
+    let mut playout = Playout { inspected: Some(Instant::now()), ..Default::default() };
+    let mut actions = sequence::Actions::new(input.fence.clone(), thread)?;
+    let mut writing = None;
+    let mut announcement = None;
 
     let mut tail = drain::Drain::default();
     while deadline.is_none_or(|limit| Instant::now() < limit ||
         (Instant::now() < limit + SECOND * 30 && (tail.pending(Instant::now()) || waiting))) {
         current(stop)?;
-        server.until = Instant::now() + connection::TRANSPORT;
-        host.until = Instant::now() + SECOND * 2;
-        input.controls(|muted| {
-            host.exchange(json!({"type":"setAudioControls","controls":{"microphoneMuted":muted,"speakerSuppressed":false}}),
-                "audioControlsApplied", stop).map(|_| ())
-        })?;
+        let mut generation = input.fence.generation();
+        dialogue.attached = press.is_some() || actions.restore;
         let mut drained = false;
         for _ in 0..64 {
             current(stop)?;
@@ -858,21 +961,27 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                         continue;
                     }
                     {
-                        // Handle call controls even without an executor, before a grant,
-                        // handoff or retry can consume the same utterance.
-                        if dialogue.ends_call(&v, thread, session) {
-                            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
-                            input.interrupted.store(true, Ordering::Release);
-                            stop.store(true, Ordering::Release);
-                            return Ok(());
-                        }
                         event(&v,thread)?;
-                        if input.requested.load(Ordering::Acquire) || input.interrupted.load(Ordering::Acquire) {
+                        // Retire muted handoff IDs before interpreting even an
+                        // empty final that could complete a pre-mute goodbye.
+                        if input.discarding() {
                             dialogue.discard(&v);
                             continue
                         }
+                        if dialogue.ends_call(&v, thread, session) && !input.discarding() {
+                            input.invalidate();
+                            dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
+                            stop.store(true, Ordering::Release);
+                            return Ok(());
+                        }
+                        let playing = output_active(delivery.last, Instant::now());
                         if dialogue.interrupts(&v, thread, session, &mut delivery) {
-                            input.barge_in.store(true, Ordering::Release);
+                            input.fence.invalidate();
+                            generation = input.fence.generation();
+                            announcement = None;
+                            if playing && (signals.answer || signals.output) || v["method"] != "thread/realtime/transcript/done" {
+                                playout.interrupt(input);
+                            }
                             if probe.is_some() && dispatch.busy() {
                                 println!("Window interrupted {}", match v["method"].as_str() {
                                     Some("thread/realtime/itemAdded") => "onset",
@@ -885,13 +994,24 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
                                 signals = Signals::default();
                             }
                         }
+                        playout.observe(&v);
                         signals.observe(&v);
-                        if !handover.observe(&v) { dialogue.discard(&v); }
+                        if !handover.observe(&v) && !dialogue.stops(&v, session) { dialogue.discard(&v); }
                         else if let Some(line) = dialogue.observe(&v, thread, session, &mut dispatch, &mut next, &press) {
                             if probe.is_some() { println!("Window turn complete"); }
-                            interrupt.pending.push_back(line);
+                            if interrupt.pending.len() < connection::BACKLOG { interrupt.pending.push_back(line); }
                         }
                         if std::mem::take(&mut dialogue.cut) {
+                            input.fence.invalidate();
+                            generation = input.fence.generation();
+                            announcement = None;
+                            playout.interrupt(input);
+                            if std::mem::take(&mut dialogue.stop_share) {
+                                let stamp = crate::screen::attended_ui::with(|ui| ui.live().map(|_| ui.control_stamp()));
+                                *input.stop_share.lock().unwrap_or_else(|e| e.into_inner()) = stamp;
+                                actions.restore = false;
+                                press = None;
+                            }
                             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
                         }
                     }
@@ -904,79 +1024,72 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             }
         }
         current(stop)?;
-        if let Some(connection) = &mut catalog && let Some((id, step)) = connection.poll(Instant::now()) {
-            let params = match step {
-                presets::Read::Voices => json!({}),
-                _ => json!({"refreshToken":false}),
-            };
-            server.send(json!({"id":id,"method":step.method(),"params":params}), stop)?;
-        }
-        // Under sustained traffic yield to audio inspection and Stop, but never
-        // advance a grant or another click ahead of a queued interruption.
-        // Keep the cut latched through a synchronous host press and until
-        // the event loop has discarded the rest of that utterance.
-        if input.interrupted.swap(false, Ordering::AcqRel) || input.requested.load(Ordering::Acquire) {
+        let state = playout.poll(host, input)?;
+        if input.discarding() {
+            announcement = None;
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
+            // Keep the fence through every queued privacy transition and
+            // through all batches of a backlog that predates the unmute.
+            if drained && playout.control.is_none()
+                && input.changes.lock().map_err(|_| DEVICE_CHANGED)?.is_empty()
+                && input.fence.generation() == generation {
+                input.interrupted.store(false, Ordering::Release);
+            }
         }
-        current(stop)?;
-        let action_stop = if ui.is_some() { &input.interrupted } else { stop };
-        // Drain events received before the grant, then accept only a new turn.
         if drained && let Some((_, grants, _)) = ui && let Some(grant) = grants.try_iter().last() {
-            // A revoked window must never fall back to Thread tools. Keep the
-            // transport, but require a new turn for each explicit handover.
-            dispatch.interrupt();
+            input.fence.invalidate();
+            actions.restore = false;
+            announcement = None;
             press = grant;
             handover.grant();
             dialogue.silence(&mut interrupt, &mut dispatch, &mut next, &mut waiting);
         }
         dispatch.expire_speech(&mut waiting, Instant::now());
-        if drained && next.as_ref().is_some_and(sequence::Next::ready) && !waiting
-            && deadline.is_none_or(|limit| Instant::now() < limit)
-            && let Some(result) = sequence::Next::advance(&mut next, &mut press, action_stop)
-            && !action_stop.load(Ordering::Acquire) {
-            current(stop)?;
-            waiting = true;
-            speech_id += 2;
-            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
-            tail.appended(Instant::now());
-            dispatch.await_speech(Instant::now());
-            println!("Window result sent");
+        let writable = written(&mut writing)?;
+        if writable && let Some(connection) = &mut catalog && let Some((id, step)) = connection.poll(Instant::now()) {
+            let params = match step {
+                presets::Read::Voices => json!({}),
+                _ => json!({"refreshToken":false}),
+            };
+            let receipt = server.queue(json!({"id":id,"method":step.method(),"params":params}))?;
+            writing = Some((receipt, Instant::now() + connection::TRANSPORT));
         }
-        let ready = (drained && !dispatch.busy() && next.is_none()).then(|| interrupt.pending.pop_front()).flatten();
-        if let Some((text, handoff)) = ready && !dispatch.busy() && next.is_none()
-            && deadline.is_none_or(|at| Instant::now() < at) {
-            let outcome = route_order(&text, thread, &mut press, action_stop, &mut next, &mut dispatch, handoff);
-            if probe.is_some() && dispatch.busy() { println!("Thread request sent"); }
-            if let Some(result) = outcome && !action_stop.load(Ordering::Acquire) {
-                waiting = true;
+        if drained && !input.discarding() && input.fence.generation() == generation
+            && connection::still_drained(&server.output, &mut pending)? {
+            if let Some(result) = actions.poll(&mut press, &mut next, &mut dispatch)? {
+                announcement = Some((generation, result, false));
+            }
+            if !actions.busy && !waiting && announcement.is_none() {
+                if let Some(result) = dispatch.result() {
+                    announcement = Some((generation, result, true));
+                } else if !dispatch.busy() && deadline.is_none_or(|end| Instant::now() < end) {
+                    if next.as_ref().is_some_and(sequence::Next::ready) {
+                        actions.submit(generation, None, &mut press, &mut next, &mut dispatch)?;
+                    } else if next.is_none() && let Some(order) = interrupt.pending.pop_front() {
+                        actions.submit(generation, Some(order), &mut press, &mut next, &mut dispatch)?;
+                    }
+                }
+            }
+            if !waiting && writing.is_none() && announcement.is_some()
+                && connection::still_drained(&server.output, &mut pending)?
+                && let Some((issued, result, status)) = announcement.take()
+                && issued == input.fence.generation() && !input.discarding() {
                 current(stop)?;
                 speech_id += 2;
-                server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
+                let receipt = server.queue(json!({"id":speech_id,"method":"thread/realtime/appendSpeech",
+                    "params":{"threadId":thread,"text":result}}))?;
+                writing = Some((receipt, Instant::now() + connection::TRANSPORT));
+                waiting = true;
+                playout.resume = true;
                 tail.appended(Instant::now());
-                dispatch.await_speech(Instant::now());
-                println!("Window result sent");
+                if status { dispatch.sent(speech_id); } else { dispatch.await_speech(Instant::now()); }
+                if probe.is_some() { println!("Window result sent"); }
             }
         }
-        host.until = Instant::now() + SECOND * 2;
-        // Remote speech and capture share the host echo reference. An
-        // interruption retires the receipt even if the tool finished first.
-        let reply = if drained && !waiting && !action_stop.load(Ordering::Acquire)
-            && connection::still_drained(&server.output, &mut pending)? { dispatch.result() } else { None };
-        if let Some(result) = reply {
-            current(stop)?;
-            waiting = true;
-            speech_id += 2;
-            server.send(json!({"id":speech_id,"method":"thread/realtime/appendSpeech","params":{"threadId":thread,"text":result}}), stop)?;
-            tail.appended(Instant::now());
-            dispatch.sent(speech_id);
-            if probe.is_some() { println!("Thread status sent"); }
-        }
-        if inspected.is_some_and(|last: Instant| last.elapsed() < Duration::from_millis(50)) {
-            std::thread::sleep(Duration::from_millis(10));
+        let Some(state) = state else {
+            if drained { std::thread::sleep(Duration::from_millis(10)); }
             continue
-        }
-        inspected = Some(Instant::now());
-        let state = host.exchange(json!({"type":"inspectAudio"}),"audioState", stop)?;
+        };
         let audio = &state["state"];
         let mic = audio["microphonePeak"].as_u64().ok_or("Missing microphone level")?;
         let speaker = audio["speakerPeak"].as_u64().ok_or("Missing speaker level")?;
@@ -991,7 +1104,7 @@ fn connect(timing: &Timing, v3: Vec<String>, choice: &Choice, server: &mut Pipe,
             println!("{}", if reported_audio { "Output active" } else { "Output quiet" });
         }
         if ui.is_none() && drained && delivery.last.is_some() && !tail.pending(Instant::now())
-            && !waiting && !dispatch.busy() && next.is_none() && interrupt.pending.is_empty() { break }
+            && !waiting && !actions.busy && announcement.is_none() && !dispatch.busy() && next.is_none() && interrupt.pending.is_empty() { break }
 
     }
     if tail.pending(Instant::now()) || waiting { return Err("Voice playback timed out") }
@@ -1166,6 +1279,100 @@ fn perform(timing: Timing, saved: &Choice, call: bool, stop: &AtomicBool, ui: Op
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spoken_stop_reaches_a_blocked_press_during_a_stalled_meter_read() {
+        struct Wire(mpsc::Sender<Value>);
+        impl std::io::Write for Wire {
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                let _ = self.0.send(serde_json::from_slice(data).unwrap());
+                Ok(data.len())
+            }
+        }
+        fn pair() -> (Pipe, Receiver<Value>, mpsc::Sender<Value>) {
+            let (tx, rx) = mpsc::channel();
+            let (reply, output) = mpsc::channel();
+            let input = connection::Writer::new(Wire(tx)).unwrap();
+            (Pipe { child: None, owner: None, audio: None, input, output, media: false,
+                start_queued: false, failed: Arc::default(), until: Instant::now() + SECOND * 5 }, rx, reply)
+        }
+        let done = |text: &str| json!({"method":"thread/realtime/transcript/done",
+            "params":{"threadId":"t","role":"user","text":text}});
+        for cancel in ["Stop!", "Стоп!"] {
+            let time = crate::testkit::slack_for(SECOND * 4);
+            let (mut host, controls, media) = pair();
+            let (mut server, commands, remote) = pair();
+            let (tx, stages) = mpsc::channel();
+            let (_grant, grants) = mpsc::channel();
+            let (started, applying) = mpsc::channel();
+            let (seen, cancelled) = mpsc::channel();
+            let press = WindowPress { used: vec![], task: None,
+                parse: |line| line.strip_prefix("press button ").map(str::to_owned),
+                apply: Box::new(move |name, stop| {
+                    started.send(name.to_owned()).unwrap();
+                    let end = Instant::now() + time;
+                    while !stop.load(Ordering::Acquire) && Instant::now() < end {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    seen.send(stop.load(Ordering::Acquire)).unwrap();
+                    Ok(Some(true))
+                }) };
+            let input = Arc::new(Capture::default());
+            let listening = input.clone();
+            let call = std::thread::spawn(move || {
+                let choice = Choice::default();
+                choice.order.set(vec![]).unwrap();
+                connect(&Timing::new(false), vec![], &choice, &mut server, &mut host, "t", "s", "m=audio",
+                    vec![], &AtomicBool::new(false), Some((&tx, &grants, &listening)), Some(press))
+            });
+            assert_eq!(commands.recv_timeout(time).unwrap()["method"], "thread/realtime/start");
+            remote.send(json!({"method":"thread/realtime/started","params":{"threadId":"t","version":"v3","realtimeSessionId":"s"}})).unwrap();
+            remote.send(json!({"method":"thread/realtime/sdp","params":{"threadId":"t","sdp":"v=0"}})).unwrap();
+            remote.send(json!({"id":8,"result":{}})).unwrap();
+            for reply in ["transportReady", "deviceList", "deviceList", "devicesOpened", "audioControlsApplied"] {
+                controls.recv_timeout(time).unwrap();
+                media.send(json!({"type":reply,"devices":[{"name":"test","isDefault":true}]})).unwrap();
+            }
+            assert_eq!(stages.recv_timeout(time).unwrap(), Stage::Listening);
+            assert_eq!(controls.recv_timeout(time).unwrap()["type"], "inspectAudio");
+            remote.send(json!({"method":"thread/realtime/itemAdded","params":{"threadId":"t","item":{
+                "type":"handoff_request","item_id":"a","handoff_id":"a","input_transcript":"press button lime then button apple"}}})).unwrap();
+            assert_eq!(applying.recv_timeout(time).unwrap(), "lime");
+            for _ in 0..80 { remote.send(json!({"method":"ping"})).unwrap(); }
+            remote.send(done(cancel)).unwrap();
+            assert!(cancelled.recv_timeout(time).unwrap());
+            let cut = controls.recv_timeout(time).unwrap();
+            assert_eq!(cut["controls"]["speakerSuppressed"], true);
+            assert_eq!(cut["controls"]["microphoneMuted"], false);
+            input.request(true);
+            remote.send(done("hang up")).unwrap();
+            input.request(false);
+            media.send(json!({"type":"audioState","state":{"microphonePeak":80,"speakerPeak":900}})).unwrap();
+            media.send(json!({"type":"audioControlsApplied"})).unwrap();
+            for muted in [true, false] {
+                let change = controls.recv_timeout(time).unwrap();
+                assert_eq!(change["controls"]["microphoneMuted"], muted);
+                media.send(json!({"type":"audioControlsApplied"})).unwrap();
+            }
+            let end = Instant::now() + time;
+            while input.discarding() && Instant::now() < end { std::thread::sleep(Duration::from_millis(1)); }
+            assert!(!input.discarding());
+            remote.send(done("next question")).unwrap();
+            remote.send(json!({"method":"thread/realtime/transcript/delta","params":{"threadId":"t","role":"assistant","delta":"yes"}})).unwrap();
+            loop {
+                let frame = controls.recv_timeout(time).unwrap();
+                if frame["type"] != "inspectAudio" {
+                    assert_eq!(frame["controls"]["speakerSuppressed"], false);
+                    break
+                }
+                media.send(json!({"type":"audioState","state":{"microphonePeak":100,"speakerPeak":0}})).unwrap();
+            }
+            remote.send(done("end call")).unwrap();
+            assert_eq!(call.join().unwrap(), Ok(()));
+            assert!(commands.try_recv().is_err() && applying.try_recv().is_err());
+        }
+    }
+
     #[test]
     fn a_grant_mid_phrase_never_acts_on_the_old_phrase() {
         let mut h = Handover::default();

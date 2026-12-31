@@ -67,7 +67,7 @@ struct Request {
         if (sep == line.npos || !number(line.substr(0, sep), id)) return false;
         line.remove_prefix(sep + 1);
         sep = line.find(' ');
-        if (sep < 2 || sep > 3) return false;
+        if ((sep < 2 || sep > 3) && line.substr(0, sep) != "auto") return false;
         language = line.substr(0, sep);
         for (char c : language) if (c < 'a' || c > 'z') return false;
         return number(line.substr(sep + 1), bytes) && bytes <= max_bytes && bytes % 2 == 0;
@@ -95,7 +95,7 @@ bool decode(FILE *out, transcribe_session *session, const Request &request) {
     if (!silent) {
         transcribe_run_params params;
         transcribe_run_params_init(&params);
-        params.language = request.language.c_str();
+        params.language = request.language == "auto" ? nullptr : request.language.c_str();
         auto status = transcribe_run(session, pcm.data(), static_cast<int>(pcm.size()), &params);
         if (status == TRANSCRIBE_OK || status == TRANSCRIBE_ERR_OUTPUT_TRUNCATED ||
             status == TRANSCRIBE_ERR_OUTPUT_REPETITION) {
@@ -139,11 +139,16 @@ int serve(int argc, const char *const *argv) {
     transcribe_session *raw = nullptr;
     auto status = transcribe_open(argv[3], &load, &options, &raw);
     if (status != TRANSCRIBE_OK) {
-        std::fprintf(stderr, "%s\n", transcribe_status_string(status));
+        const char *kind = status == TRANSCRIBE_ERR_BACKEND ? "backend" :
+                           status == TRANSCRIBE_ERR_OOM ? "memory" : "model";
+        std::fprintf(output.get(), "{\"type\":\"error\",\"version\":1,\"kind\":\"%s\",\"error\":", kind);
+        quoted(output.get(), transcribe_status_string(status));
+        std::fputs("}\n", output.get());
+        std::fflush(output.get());
         return 1;
     }
     std::unique_ptr<transcribe_session, decltype(&transcribe_session_free)> session(raw, transcribe_session_free);
-    if (std::fputs("{\"type\":\"ready\",\"version\":1,\"audio\":\"pcm_s16le\",\"rate\":16000,\"channels\":1}\n",
+    if (std::fputs("{\"type\":\"ready\",\"version\":1,\"audio\":\"pcm_s16le\",\"rate\":16000,\"channels\":1,\"auto\":true,\"warmup\":true}\n",
                    output.get()) < 0 || std::fflush(output.get()) != 0) return 1;
 
     // A malformed header has no trustworthy frame boundary. Never scan PCM for a new line.

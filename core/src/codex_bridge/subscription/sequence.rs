@@ -106,8 +106,10 @@ impl Next {
         let result = if step.at.elapsed() < SECOND * 2 {
             let action = press.as_mut()?;
             action.used.push(key(name));
+            if stop.load(Ordering::Acquire) { return None }
             (action.apply)(name, stop)
         } else { Ok(Some(false)) };
+        if stop.load(Ordering::Acquire) { return None }
         let ru = step.plan.ru;
         let total = step.plan.labels.len();
         if result != Ok(Some(true)) {
@@ -149,7 +151,9 @@ pub(super) fn begin(line: &str, press: &mut Option<WindowPress>, stop: &AtomicBo
     // Reserve only attempted targets. A barge-in drops Next and a fresh
     // explicit order can still name a control we never reached.
     action.used.push(key(&plan.labels[0]));
+    if stop.load(Ordering::Acquire) { return Some(None) }
     let result = (action.apply)(&plan.labels[0], stop);
+    if stop.load(Ordering::Acquire) { return Some(None) }
     if result == Ok(Some(true)) {
         *next = Some(Next { at: Instant::now(), plan, completed: 1 });
         return Some(None)
@@ -162,6 +166,85 @@ pub(super) fn begin(line: &str, press: &mut Option<WindowPress>, stop: &AtomicBo
         (_,true) => "Не удалось проверить первое нажатие.",
         (_,false) => "Could not verify the first press.",
     }))
+}
+
+// Transfer the grant itself, including its spent titles, for just one
+// step. Only the ingestion loop can authorize a subsequent step.
+struct Work {
+    generation: u64,
+    cancelled: Arc<AtomicBool>,
+    press: Option<WindowPress>,
+    next: Option<Next>,
+    order: Option<(String, bool)>,
+    dispatch: assignment::Dispatch,
+    speech: Option<String>,
+}
+
+pub(super) struct Actions {
+    fence: Arc<assignment::Fence>,
+    send: mpsc::SyncSender<Work>,
+    done: Receiver<Work>,
+    pub(super) busy: bool,
+    pub(super) restore: bool,
+}
+
+impl Actions {
+    pub(super) fn new(fence: Arc<assignment::Fence>, thread: &str) -> Result<Self> {
+        let (send, jobs) = mpsc::sync_channel::<Work>(1);
+        let (answers, done) = mpsc::sync_channel(1);
+        let owner = thread.to_owned();
+        let guard = fence.clone();
+        std::thread::Builder::new().name("Voice window action".into()).spawn(move || {
+            for mut job in jobs {
+                if guard.generation() == job.generation && !job.cancelled.load(Ordering::Acquire) {
+                    job.speech = if let Some((text, handoff)) = job.order.take() {
+                        job.dispatch.armed = Some(job.cancelled.clone());
+                        route_order(&text, &owner, &mut job.press, &job.cancelled, &mut job.next, &mut job.dispatch, handoff)
+                            .map(str::to_owned)
+                    } else {
+                        Next::advance(&mut job.next, &mut job.press, &job.cancelled)
+                    };
+                }
+                if answers.send(job).is_err() { break }
+            }
+        }).map_err(|_| "Voice window worker")?;
+        Ok(Self { fence, send, done, busy: false, restore: false })
+    }
+
+    pub(super) fn submit(&mut self, generation: u64, order: Option<(String, bool)>, press: &mut Option<WindowPress>,
+        next: &mut Option<Next>, dispatch: &mut assignment::Dispatch) -> Result<()> {
+        if self.busy || press.is_none() { return Ok(()) }
+        let Some(cancelled) = self.fence.register(generation) else { return Ok(()) };
+        let job = Work { generation, cancelled, order, press: press.take(), next: next.take(),
+            dispatch: std::mem::take(dispatch), speech: None };
+        self.send.try_send(job).map_err(|_| "Voice window worker")?;
+        self.busy = true;
+        self.restore = true;
+        Ok(())
+    }
+
+    pub(super) fn poll(&mut self, press: &mut Option<WindowPress>, next: &mut Option<Next>,
+        dispatch: &mut assignment::Dispatch) -> Result<Option<String>> {
+        if !self.busy { return Ok(None) }
+        let job = match self.done.try_recv() {
+            Ok(job) => job,
+            Err(mpsc::TryRecvError::Empty) => return Ok(None),
+            Err(mpsc::TryRecvError::Disconnected) => return Err("Voice window worker"),
+        };
+        self.busy = false;
+        if !std::mem::take(&mut self.restore) { return Ok(None) }
+        // Even a cancelled attempt may have clicked. Preserve the spent
+        // target, but never its continuation, receipt or success speech.
+        *press = job.press;
+        if self.fence.generation() != job.generation || job.cancelled.load(Ordering::Acquire) { return Ok(None) }
+        *next = job.next;
+        *dispatch = job.dispatch;
+        Ok(job.speech)
+    }
+}
+
+impl Drop for Actions {
+    fn drop(&mut self) { self.fence.invalidate(); }
 }
 
 #[cfg(test)]

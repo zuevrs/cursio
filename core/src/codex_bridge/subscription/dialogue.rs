@@ -10,6 +10,8 @@ pub(super) struct Dialogue {
     seen: HashSet<String>,
     paused: bool,
     pub(super) cut: bool,
+    pub(super) stop_share: bool,
+    pub(super) attached: bool,
     speaking: bool,
     before_final: bool,
 }
@@ -64,18 +66,35 @@ impl Dialogue {
         item["text"].as_str()
     }
 
+    // A grant can arrive mid-phrase. Only cancellation may cross that
+    // boundary, never a request to resume, repeat or start work.
+    pub(super) fn stops(&self, frame: &Value, session: &str) -> bool {
+        let p = &frame["params"];
+        let line = match frame["method"].as_str() {
+            Some("thread/realtime/transcript/done") if p["role"] == "user" => p["text"].as_str(),
+            Some("thread/realtime/item/completed") => Self::segment(p, session),
+            Some("thread/realtime/itemAdded") => Self::item(frame).map(|(_, line)| line),
+            _ => None,
+        };
+        line.is_some_and(|s| hang_up::enough(s) || control::control(s) == Some(control::Control::Cancel))
+    }
+
+    fn goodbye(&self, line: &str) -> bool {
+        if self.attached { hang_up::ends(line, true) } else { spoken_hang_up(line) }
+    }
+
     pub(super) fn ends_call(&self, frame: &Value, thread: &str, session: &str) -> bool {
         let p = &frame["params"];
         if p["threadId"] != thread || frame.get("id").is_some() || connection::check_session(frame,session).is_err() { return false }
         let text = match frame["method"].as_str() {
             Some("thread/realtime/transcript/done") if p["role"] == "user" => p["text"].as_str(),
             Some("thread/realtime/item/completed") => Self::segment(p, session),
-            Some("thread/realtime/itemAdded") => return Self::item(frame).is_some_and(|(_, line)| spoken_hang_up(line)),
+            Some("thread/realtime/itemAdded") => return Self::item(frame).is_some_and(|(_, line)| self.goodbye(line)),
             _ => None,
         };
         text.is_some_and(|text| if text.trim().is_empty() {
-            !self.order.overflow && spoken_hang_up(&self.order.words)
-        } else { spoken_hang_up(text) })
+            !self.order.overflow && self.goodbye(&self.order.words)
+        } else { self.goodbye(text) })
     }
 
     // One Dialogue and one owner per connection. A new window grant cannot
@@ -103,6 +122,13 @@ impl Dialogue {
             self.before_final = false;
             (line, false)
         };
+        if hang_up::enough(&line) {
+            self.stop_share = true;
+            self.cut = true;
+            dispatch.interrupt();
+            *next = None;
+            return None
+        }
         if let Some(command) = control::control(&line) {
             match command {
                 control::Control::Pause => self.paused = true,
@@ -115,14 +141,15 @@ impl Dialogue {
             return None
         }
         if self.paused || spoken_hang_up(&line) { return None }
-        if !delegated && press.is_some() && matches!(line.trim().trim_end_matches(['.', '!']).to_lowercase().as_str(),
+        let attached = self.attached || press.is_some();
+        if !delegated && attached && matches!(line.trim().trim_end_matches(['.', '!']).to_lowercase().as_str(),
             "repeat the result" | "read the result again" | "повтори результат" | "озвучь результат ещё раз") {
             dispatch.repeat();
             return None
         }
         // The server already owns a Thread delegation. Only a separate window
         // grant has a client-side recipient. Audio-only has neither.
-        (delegated && press.is_some() && intent::eligible(&line)).then_some((line, true))
+        (delegated && attached && intent::eligible(&line)).then_some((line, true))
     }
 }
 
@@ -181,6 +208,20 @@ mod tests {
                 assert!(d.ends_call(&handoff("h", command), "t", "s"));
             }
         }
+    }
+
+    #[test]
+    fn an_attached_window_gets_the_short_stop_and_an_explicit_goodbye_ends_audio() {
+        let mut d = Dialogue { attached: true, ..Default::default() };
+        let mut dispatch = assignment::Dispatch::default();
+        for frame in [done("Хватит!"), handoff("h", "хватит")] {
+            assert!(d.stops(&frame, "s"));
+            assert!(!d.ends_call(&frame, "t", "s"));
+            assert!(d.observe(&frame, "t", "s", &mut dispatch, &mut None, &None).is_none());
+            assert!(std::mem::take(&mut d.stop_share) && std::mem::take(&mut d.cut));
+        }
+        assert!(!d.stops(&done("don't stop"), "s"));
+        assert!(d.ends_call(&done("отбой"), "t", "s"));
     }
 
     #[test]

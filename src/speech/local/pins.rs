@@ -65,7 +65,7 @@ pub const MODEL: Model = Model {
 impl Model {
     /// Whether the model takes `language` (any way it is written: `ru`, `ru-RU`).
     pub fn takes(&self, language: &str) -> bool {
-        super::catalogue::base_language(language).is_some_and(|language| self.languages.contains(&language.as_str()))
+        language.trim().eq_ignore_ascii_case("auto") || super::catalogue::base_language(language).is_some_and(|language| self.languages.contains(&language.as_str()))
     }
 }
 
@@ -473,7 +473,9 @@ mod tests {
         for language in ["ru", "ru-RU", "en-US", "EN", "uk_UA"] {
             assert!(MODEL.takes(language), "{language}");
         }
-        for language in ["", "auto", "ja", "zh-CN", "ko", "ar", "x"] {
+        // Auto omits the hint and is independent of the named languages.
+        assert!(MODEL.takes("Auto"));
+        for language in ["", "ja", "zh-CN", "ko", "ar", "x"] {
             assert!(!MODEL.takes(language), "{language}");
         }
     }

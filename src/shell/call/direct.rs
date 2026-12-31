@@ -556,6 +556,22 @@ impl Shell {
             return false;
         };
         let (Some(direct), Some(seat)) = (&mut self.talk.direct, &mut self.talk.seat) else { return false };
+        // A spoken screen stop belongs to the lease that was live when
+        // the words arrived. A later share must never inherit the stop.
+        if let Some(channel) = &direct.channel && let Some(stamp) = channel.take_share_stop()
+            && let Some(request) = share::with(|ui| {
+                if ui.control_stamp() != stamp { return None }
+                ui.finish_call_share(&thread, seat.number)
+            }) {
+            channel.detach_window();
+            direct.tasks.clear();
+            if let Some(mut control) = direct.control.take() {
+                if let Some(grant) = control.grant { direct.recovery.retire(grant); }
+                control.release_on_drop = false;
+            }
+            direct.window_call = None;
+            share::send(request);
+        }
         // A share may begin while a Thread request is queued or history is
         // being confirmed. Retire that route before polling either inbox.
         if direct.thread_tasks && share::with(|ui| ui.scopes_voice_work(&thread)) {
@@ -640,8 +656,11 @@ impl Shell {
                         used: Vec::new(),
                         parse: crate::press_order::exact_order,
                         apply: Box::new(move |title, stop| {
-                            if !WindowCall::granted(&owner, call, key) { return Ok(None) }
-                            station::press_result(&owner, &mark, title, stop)
+                            let current = || !stop.load(Ordering::Acquire) && WindowCall::granted(&owner, call, key)
+                                && station::tool_wait_of(Agent::Codex.key(), &owner).1.as_ref() == Some(&mark);
+                            if !current() || stop.load(Ordering::Acquire) { return Ok(None) }
+                            let result = station::press_result(&owner, &mark, title, stop);
+                            if current() { result } else { Ok(None) }
                         }),
                     };
                     if let Some(channel) = direct.channel.as_ref() {

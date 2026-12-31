@@ -65,11 +65,15 @@ pub(crate) fn cloud_access(config: &CloudInput) -> Access {
 }
 
 pub(crate) fn listen(config: &CloudInput, settings: &Settings, sink: Sink) -> Result<Box<dyn Ear>, String> {
+    listen_call(config, settings, sink, false)
+}
+
+pub(crate) fn listen_call(config: &CloudInput, settings: &Settings, sink: Sink, continuous: bool) -> Result<Box<dyn Ear>, String> {
     if cfg!(feature = "offscreen") || cloud_access(config) != Access::Ready { return Err(super::INTERRUPTED.into()) }
     let (stream, reader) = super::local::stream::stream();
     let mic = super::system::open_microphone(stream.clone(), settings.keep.clone())?;
     let config = config.clone();
-    let capture = capture::Capture::start(stream, reader, mic, sink, move |samples, stop| {
+    let capture = capture::Capture::start(stream, reader, mic, sink, continuous, move |samples, stop| {
         Some(cloud::transcribe(&config, &samples, stop).map(Heard::Said)
             .unwrap_or_else(|| Heard::Failed(super::INTERRUPTED.into())))
     })?;
@@ -126,7 +130,7 @@ pub(crate) fn record<A: Clone + Send + 'static>(config: &VoiceConfig, target: &c
     let (stream, reader) = super::local::stream::stream();
     let mic = super::system::open_microphone(stream.clone(), None)?;
     let target = target.clone();
-    let capture = capture::Capture::start(stream, reader, mic, sink, move |samples, stop| {
+    let capture = capture::Capture::start(stream, reader, mic, sink, false, move |samples, stop| {
         if samples.is_empty() { return Some(Heard::Failed(super::NO_SPEECH.into())) }
         let wav = audio::wav::encode(&samples);
         if !stop.load(std::sync::atomic::Ordering::Acquire) && draft.try_send(Recording { target, wav }).is_err() {

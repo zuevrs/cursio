@@ -64,6 +64,32 @@ impl Status {
     }
 }
 
+// A flag belongs to exactly one attempt. Reopening the microphone or
+// granting a new window can never clear the flag seen by an old station.
+#[derive(Default)]
+pub(super) struct Fence {
+    generation: std::sync::atomic::AtomicU64,
+    active: std::sync::Mutex<Option<Arc<AtomicBool>>>,
+}
+
+impl Fence {
+    pub(super) fn generation(&self) -> u64 { self.generation.load(Ordering::Acquire) }
+
+    pub(super) fn invalidate(&self) {
+        let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        if let Some(flag) = active.take() { flag.store(true, Ordering::Release); }
+    }
+
+    pub(super) fn register(&self, generation: u64) -> Option<Arc<AtomicBool>> {
+        let mut active = self.active.lock().unwrap_or_else(|e| e.into_inner());
+        if self.generation() != generation { return None }
+        let flag = Arc::new(AtomicBool::new(false));
+        *active = Some(flag.clone());
+        Some(flag)
+    }
+}
+
 struct Pending {
     reply: Receiver<Status>,
     ru: bool,
@@ -73,6 +99,7 @@ struct Pending {
 #[derive(Default)]
 pub(super) struct Dispatch {
     pending: Option<Pending>,
+    pub(super) armed: Option<Arc<AtomicBool>>,
     receipt: Option<(WindowReceipt, bool)>,
     replay: bool,
     status_id: Option<u64>,
@@ -91,7 +118,8 @@ impl Dispatch {
         let Some(send) = window.and_then(|w| w.task.as_ref()) else { return false };
         let ru = line.contains(|c| matches!(c, 'а'..='я' | 'А'..='Я' | 'Ё' | 'ё'));
         let (answer, reply) = mpsc::sync_channel(2);
-        let cancelled = Arc::new(AtomicBool::new(false));
+        let cancelled = self.armed.take().unwrap_or_default();
+        if cancelled.load(Ordering::Acquire) { return false }
         let accepted = send.try_send(Request {
             words: line.to_owned(), answer, cancelled: cancelled.clone(), expires: Instant::now() + SECOND * 4,
         }).is_ok();

@@ -292,6 +292,7 @@ impl Host {
         if samples.len() > self.setup.limits.most_samples {
             return Err(Trouble::TooLong);
         }
+        let language = if language.trim().is_empty() { "auto" } else { language };
         if !self.setup.model.takes(language) {
             return Err(Trouble::Language);
         }
@@ -300,7 +301,7 @@ impl Host {
         }
         let started = Instant::now();
         let was_ready = self.state() == Some(RecognizerState::Ready);
-        let _in_use = self.setup.store.use_model();
+        let _in_use = self.setup.store.use_model(&self.setup.model);
         let mut session = self.wait_turn(ticket)?;
         self.verify(&mut session)?;
         let mut first = lock(&ticket.first);
@@ -371,7 +372,7 @@ impl Host {
     /// A concurrent load or recognition already owns this turn. Never supersede a capture.
     pub(super) fn prewarm(&self) -> Result<(), Trouble> {
         let Ok(mut session) = self.turn.try_lock() else { return Ok(()) };
-        let _in_use = self.setup.store.use_model();
+        let _in_use = self.setup.store.use_model(&self.setup.model);
         self.verify(&mut session)?;
         self.load(&mut session, None)
     }
@@ -398,9 +399,10 @@ impl Host {
         let result = Worker::start(&self.setup, self.backend(), ticket, &self.stop_loading);
         match result {
             Ok(worker) => {
-                // The greeting alone does not prove that the loaded model can decode.
+                // Only a completed inference proves readiness.
+                let state = if worker.warmed { RecognizerState::Ready } else { RecognizerState::Verified };
                 session.worker = Some(worker);
-                *lock(&self.state) = Some(RecognizerState::Verified);
+                *lock(&self.state) = Some(state);
                 Ok(())
             }
             Err(error) => {
@@ -570,6 +572,8 @@ fn verified_helper(helper: PathBuf) -> Option<PathBuf> {
 struct Worker {
     child: Child,
     pcm: bool,
+    automatic: bool,
+    warmed: bool,
     input: Option<mpsc::SyncSender<Vec<u8>>>,
     output: mpsc::Receiver<Result<serde_json::Value, Trouble>>,
     id: u64,
@@ -597,7 +601,7 @@ impl Worker {
         let child = command.spawn().map_err(not_started)?;
         let (input, requests) = mpsc::sync_channel::<Vec<u8>>(1);
         let (replies, output) = mpsc::sync_channel(1);
-        let mut worker = Self { child, pcm: false, input: Some(input), output, id: 0, _model: setup.store.use_model() };
+        let mut worker = Self { child, pcm: false, automatic: false, warmed: false, input: Some(input), output, id: 0, _model: setup.store.use_model(&setup.model) };
         let mut stdin = worker.child.stdin.take().ok_or(Trouble::NoAnswer)?;
         let mut stdout = BufReader::new(worker.child.stdout.take().ok_or(Trouble::NoAnswer)?);
         let limits = setup.limits;
@@ -614,6 +618,15 @@ impl Worker {
             Some(ticket) => ticket.over(),
             None => stop.is_cancelled().then_some(Trouble::Cancelled),
         })?;
+        if hello["type"] == "error" && hello["version"] == 1 {
+            let why = graphemes::head(hello["error"].as_str().ok_or(Trouble::NoAnswer)?, 160).to_owned();
+            return Err(match hello["kind"].as_str() {
+                Some("memory") => Trouble::OutOfMemory,
+                Some("backend") => Trouble::Backend(why),
+                Some("model") => Trouble::ModelRefused(why),
+                _ => Trouble::NoAnswer,
+            });
+        }
         if hello["type"] != "ready" || hello["version"] != 1 || !hello["error"].is_null() {
             return Err(hello["error"].as_str().and_then(classify).unwrap_or(Trouble::NoAnswer));
         }
@@ -623,6 +636,15 @@ impl Worker {
             Some(audio) if audio == "pcm_s16le" && hello["rate"] == RATE && hello["channels"] == 1 => true,
             _ => return Err(Trouble::NoAnswer),
         };
+        worker.automatic = hello["auto"] == true;
+        if ticket.is_none() && worker.pcm && worker.automatic && hello["warmup"] == true {
+            // Reserve id zero for a short non-silent signal. No capture, transcript,
+            // disk file or first-word timing is associated with this exchange.
+            let tone: Vec<i16> = (0..RATE / 4).map(|i| if i % 64 < 32 { 128 } else { -128 }).collect();
+            let warm = Limits { base: limits.base.min(Duration::from_secs(5)), ..limits };
+            let answer = worker.decode(&tone, "auto", warm, || stop.is_cancelled().then_some(Trouble::Cancelled))?;
+            worker.warmed = !answer.cut;
+        }
         if !worker.alive() { return Err(Trouble::Crashed(tr!("ended by the system").to_string())) }
         Ok(worker)
     }
@@ -645,7 +667,15 @@ impl Worker {
 
     fn recognize(&mut self, ticket: &Ticket, samples: &[i16], language: &str, limits: Limits) -> Result<Transcript, Trouble> {
         self.id += 1;
-        let language = super::catalogue::base_language(language).ok_or(Trouble::Language)?;
+        self.decode(samples, language, limits, || ticket.over())
+    }
+
+    fn decode(&self, samples: &[i16], language: &str, limits: Limits, stop: impl Fn() -> Option<Trouble>) -> Result<Transcript, Trouble> {
+        if let Some(over) = stop() { return Err(over) }
+        let language = if language.trim().eq_ignore_ascii_case("auto") {
+            if !self.automatic { return Err(Trouble::Language) }
+            "auto".to_owned()
+        } else { super::catalogue::base_language(language).ok_or(Trouble::Language)? };
         let request = if self.pcm {
             let mut frame = format!("{} {language} {}\n", self.id, samples.len() * 2).into_bytes();
             frame.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
@@ -659,7 +689,7 @@ impl Worker {
         self.input.as_ref().ok_or(Trouble::NoAnswer)?.try_send(request)
             .map_err(|_| Trouble::Crashed(tr!("ended by the system").to_string()))?;
         let timeout = limits.base + Duration::from_secs((samples.len() / RATE as usize) as u64);
-        let reply = self.receive(limits, timeout, || ticket.over())?;
+        let reply = self.receive(limits, timeout, stop)?;
         if reply["id"].as_u64() != Some(self.id) { return Err(Trouble::NoAnswer) }
         transcript(&reply, None)
     }
@@ -675,8 +705,10 @@ impl Drop for Worker {
 /// The command line of one run: the list that holds the file, the model, the language and the side that works.
 pub fn arguments(list: &Path, model: &Path, language: &str, backend: Backend, threads: Option<u32>) -> Vec<OsString> {
     let mut words: Vec<OsString> = vec!["-q".into(), "--batch".into(), list.into(), "--batch-jsonl".into(), "-m".into(), model.into()];
-    words.push("-l".into());
-    words.push(super::catalogue::base_language(language).unwrap_or_default().into());
+    if let Some(language) = super::catalogue::base_language(language) {
+        words.push("-l".into());
+        words.push(language.into());
+    }
     words.push("--backend".into());
     words.push(backend.word().into());
     if let Some(threads) = threads {
@@ -954,6 +986,37 @@ done
     }
 
     #[test]
+    fn resident_open_error_arrives_before_exit_and_is_not_a_crash() {
+        let rig = rig_with(r#"echo '{"type":"error","version":1,"kind":"model","error":"bad weights"}'
+exit 1"#, Setup::resident);
+        assert_eq!(rig.host.prewarm(), Err(Trouble::ModelRefused("bad weights".into())));
+        assert_eq!(rig.host.setup.store.users(), 0);
+    }
+
+    #[test]
+    fn optional_warmup_uses_nonzero_pcm_without_consuming_a_capture() {
+        let rig = rig_with(r#"
+echo '{"type":"ready","version":1,"audio":"pcm_s16le","channels":1,"rate":16000,"auto":true,"warmup":true}'
+read -r id lang bytes
+[ "$id $lang" = "0 auto" ] || exit 2
+[ "$(head -c "$bytes" | LC_ALL=C tr -d '\000' | wc -c)" -gt 0 ] || exit 3
+echo '{"id":0,"text":"discard me"}'
+while read -r id lang bytes; do
+    head -c "$bytes" >/dev/null
+    printf '{"id":%s,"text":"%s %s"}\n' "$id" "$id" "$lang"
+done
+"#, Setup::resident);
+        let host = &rig.host;
+        host.prewarm().unwrap();
+        assert_eq!(host.state(), Some(RecognizerState::Ready));
+        assert_eq!(host.times().cold_ms, None);
+        assert_eq!(host.times().warm_ms, None);
+        for (i, language) in ["auto", ""].into_iter().enumerate() {
+            assert_eq!(host.recognize(&host.begin(), &[1], language).unwrap().text, format!("{} auto", i + 1));
+        }
+    }
+
+    #[test]
     fn raw_pcm_requires_an_explicit_mono_16k_greeting() {
         for rate in [16000, 24000] {
             let hello = format!(r#""version":1,"audio":"pcm_s16le","channels":1,"rate":{rate}"#);
@@ -1132,7 +1195,8 @@ done
     fn a_language_the_model_does_not_take_is_refused_before_anything_runs() {
         let rig = rig(&answers("x"));
         assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "ja"), Err(Trouble::Language));
-        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), ""), Err(Trouble::Language));
+        // An absent hint is valid and leaves language selection to the recognizer.
+        assert_eq!(rig.host.recognize(&ticket(&rig), &rig.silence(1600), "").unwrap().text, "x");
     }
 
     #[test]
@@ -1370,7 +1434,8 @@ done
         std::thread::scope(|scope| {
             let running = scope.spawn(|| host.recognize(&claim, &rig.silence(1600), "en"));
             std::thread::sleep(Duration::from_millis(150));
-            assert!(host.setup().store.remove(&model).is_err(), "the model is read by a program now");
+            let settings = Store::new(host.setup().store.root());
+            assert_eq!(settings.remove(&model), Err(super::super::store::NotRemoved::InUse));
             assert!(running.join().expect("the run").is_ok());
         });
         assert!(host.setup().store.remove(&model).is_ok(), "and is free when it has ended");

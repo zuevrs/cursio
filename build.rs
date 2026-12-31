@@ -63,6 +63,12 @@ fn speech_pins(root: &std::path::Path) {
     let program = program.filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()));
     if let Some(path) = &program {
         println!("cargo:rerun-if-changed={}", path.display());
+        // Watch creation of an optional sibling without telling Cargo to
+        // rebuild on every invocation while the helper is absent.
+        if let Some(dir) = path.parent() {
+            let dir = if dir.as_os_str().is_empty() { std::path::Path::new(".") } else { dir };
+            println!("cargo:rerun-if-changed={}", dir.display());
+        }
         if windows {
             println!("cargo:rustc-env=CURSIO_SPEECH_WINDOWS_BYTES={}", path.metadata().unwrap().len());
             println!("cargo:rustc-env=CURSIO_SPEECH_WINDOWS_SHA256={}", speech_digest(path));

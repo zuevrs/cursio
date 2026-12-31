@@ -14,8 +14,8 @@ use super::verify::{self, Wrong};
 use crate::update_check::download;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 /// The note that is written when the model has been checked and put in its place.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,27 +67,36 @@ pub struct Removed {
     pub left_alone: bool,
 }
 
-/// The speech files of Cursio, and a count of who is using the model.
+/// Settings and the recognizer construct independent handles to the same files.
 #[derive(Clone, Debug)]
 pub struct Store {
     root: PathBuf,
-    in_use: Arc<AtomicUsize>,
 }
 
 /// A recognition that uses the model: while it is held the model cannot be taken away.
 #[derive(Debug)]
-pub struct InUse(Arc<AtomicUsize>);
+pub struct InUse(PathBuf);
+
+static USERS: LazyLock<Mutex<HashMap<PathBuf, usize>>> = LazyLock::new(Default::default);
+
+fn canonical(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.to_owned())
+}
 
 impl Drop for InUse {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        let mut users = USERS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(count) = users.get_mut(&self.0) {
+            *count -= 1;
+            if *count == 0 { users.remove(&self.0); }
+        }
     }
 }
 
 impl Store {
     /// The store under `root` (`speech` in Cursio's own folder). Nothing is made until something is written.
     pub fn new(root: impl Into<PathBuf>) -> Store {
-        Store { root: root.into(), in_use: Arc::new(AtomicUsize::new(0)) }
+        Store { root: root.into() }
     }
 
     pub fn root(&self) -> &Path {
@@ -123,14 +132,18 @@ impl Store {
     }
 
     /// Notes that the model is in use, for as long as the value lives.
-    pub fn use_model(&self) -> InUse {
-        self.in_use.fetch_add(1, Ordering::SeqCst);
-        InUse(self.in_use.clone())
+    pub fn use_model(&self, model: &Model) -> InUse {
+        let mut users = USERS.lock().unwrap_or_else(|e| e.into_inner());
+        let path = canonical(&self.path(model));
+        *users.entry(path.clone()).or_default() += 1;
+        InUse(path)
     }
 
-    /// How many recognitions are using the model.
+    #[cfg(test)]
     pub fn users(&self) -> usize {
-        self.in_use.load(Ordering::SeqCst)
+        let root = canonical(self.root());
+        USERS.lock().unwrap_or_else(|e| e.into_inner()).iter()
+            .filter(|(path, _)| path.starts_with(&root)).map(|(_, count)| *count).sum()
     }
 
     /// Whether the note of the model says that this very model was put in its place.
@@ -183,7 +196,10 @@ impl Store {
 
     /// Takes the model away: its file, its part and its note, by name, and then its folder if nothing else is in it. Other files in the folder, and every other folder, are left alone.
     pub fn remove(&self, model: &Model) -> Result<Removed, NotRemoved> {
-        if self.users() > 0 {
+        // Keep acquisition and unlink mutually exclusive. Release the registry
+        // before retiring a host, which may itself drop a model guard.
+        let users = USERS.lock().unwrap_or_else(|e| e.into_inner());
+        if users.contains_key(&canonical(&self.path(model))) {
             return Err(NotRemoved::InUse);
         }
         let dir = self.dir(model);
@@ -210,6 +226,7 @@ impl Store {
                 Err(error) => return Err(NotRemoved::Failed(crate::io_words::why(&error))),
             }
         }
+        drop(users);
         drop(lock);
         // Folders go only when empty (`remove_dir` refuses a folder with anything in it).
         let left_alone = dir.exists() && std::fs::remove_dir(&dir).is_err();
@@ -359,8 +376,10 @@ mod tests {
         let model = fake_model(&bytes);
         place(&store, &model, &store.part(&model), &bytes);
         store.install(&model, 5).unwrap();
-        let using = store.use_model();
-        let second = store.use_model();
+        let using = store.use_model(&model);
+        let other = Store::new(store.root().join("models/.."));
+        let second = other.use_model(&model);
+        assert_eq!(other.remove(&model), Err(NotRemoved::InUse));
         assert_eq!(store.users(), 2);
         assert_eq!(store.remove(&model), Err(NotRemoved::InUse));
         drop(using);

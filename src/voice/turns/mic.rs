@@ -370,7 +370,7 @@ impl SenseMic {
         let (sink, heard) = unbounded();
         let settings = settings(language, on_device);
         let ear = if self.local() { self.segment(language, sink, false) } else { match &self.selected {
-            Some((_, Some(cloud))) => crate::speech::providers::listen(cloud, &settings, sink),
+            Some((_, Some(cloud))) => crate::speech::providers::listen_call(cloud, &settings, sink, self.continuous),
             Some((_, None)) => crate::speech::listen_local(&settings, sink),
             None => input(&settings, sink),
         } }?;
