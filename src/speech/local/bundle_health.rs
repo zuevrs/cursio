@@ -152,8 +152,9 @@ impl BundleHealth {
         let (runtime, first_transcript) = live::diagnostics();
         // The CLI usually inspects a fresh process with no cached Host.
         let recognizer = match runtime.recognizer(&program, &model) {
-            Some(RecognizerState::Verified) if pins::program_path(exe_dir, platform)
-                .is_some_and(|path| super::engine::companion(&path).is_none()) => Some(RecognizerState::VerifiedOneShot),
+            Some(RecognizerState::Verified) if super::engine::companion(exe_dir, platform).is_none() => {
+                Some(RecognizerState::VerifiedOneShot)
+            }
             state => state,
         };
         Self { program, notices, model, piper, runtime, recognizer, first_transcript }
@@ -200,7 +201,10 @@ mod tests {
         assert!(health.notices.values().all(|value| *value == ProgramHealth::Missing));
         assert_eq!(inspect(None).program, ProgramHealth::SystemUnknown);
         assert_eq!(inspect(Some(pins::SystemVersion::new(15, 0))).program, ProgramHealth::SystemTooOld);
-        assert_eq!(BundleHealth::inspect(root, root, Platform::WindowsX64, None).program, ProgramHealth::Unsupported);
+        // A Windows package with a pinned CLI can report that it has gone missing.
+        let windows = if pins::staged(Platform::WindowsX64, None) { ProgramHealth::Missing } else { ProgramHealth::Unsupported };
+        assert_eq!(BundleHealth::inspect(root, root, Platform::WindowsX64, None).program, windows);
+        assert_eq!(BundleHealth::inspect(root, root, Platform::Other, None).program, ProgramHealth::Unsupported);
         let json: serde_json::Value = serde_json::from_str(&health.to_json().unwrap()).unwrap();
         assert_eq!(json["program"], "Missing");
         assert_eq!(json["model"], "Missing");

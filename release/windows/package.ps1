@@ -179,6 +179,26 @@ if (-not $target) { $target = 'target' }
 $Exe = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $target, 'release', 'cursio.exe'))
 # The second program of the package (release\windows\cursio_launch.rs): the same build command makes it.
 $Stub = [IO.Path]::GetFullPath([IO.Path]::Combine($Root, $target, 'release', 'cursio-launch.exe'))
+# Optional static x64 builds, staged by CURSIO_SPEECH_PROGRAM or in assets\speech.
+# Build and package the same pair. A loose helper alone cannot satisfy the CLI readiness check.
+$SpeechFiles = @{}
+$SpeechCli = $env:CURSIO_SPEECH_PROGRAM
+if (-not $SpeechCli) {
+    $candidate = Join-Path $Root 'assets\speech\transcribe-cli.exe'
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $SpeechCli = $candidate }
+}
+if ($SpeechCli) {
+    $SpeechCli = (Get-Item -LiteralPath $SpeechCli).FullName
+    $Resident = Join-Path (Split-Path -Parent $SpeechCli) 'transcribe-resident.exe'
+    $SpeechFiles['transcribe-cli.exe'] = $SpeechCli
+    if (Test-Path -LiteralPath $Resident) { $SpeechFiles['transcribe-resident.exe'] = $Resident }
+    $SpeechHashes = @{}
+    foreach ($name in $SpeechFiles.Keys) {
+        $file = Get-Item -LiteralPath $SpeechFiles[$name]
+        if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Fail "Expected a regular file for $name" }
+        $SpeechHashes[$name] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    }
+}
 if (-not $SkipBuild -or -not $NoThirdParty) {
     if (-not $Python) {
         foreach ($name in 'python', 'python3', 'py') {
@@ -197,8 +217,14 @@ if ($SkipBuild) {
     # The Browser's own pages are drawn by the system's web view (WebView2, where the PC has its runtime), and only a program built with the feature `native-browser` can show them: the
     # feature gives the window the layer that a page is put in between its content and its menus, and brings in the binding for WebView2 (Cargo.toml). So the program is built with it, as
     # bundle.sh does on a Mac. CURSIO_NATIVE_BROWSER=0 leaves it out, and the Browser then draws pictures only.
+    $oldProgram = $env:CURSIO_SPEECH_PROGRAM
+    $oldResident = $env:CURSIO_SPEECH_RESIDENT_SHA256
     Push-Location $Root
     try {
+        if ($SpeechCli) {
+            $env:CURSIO_SPEECH_PROGRAM = $SpeechCli
+            $env:CURSIO_SPEECH_RESIDENT_SHA256 = $SpeechHashes['transcribe-resident.exe']
+        }
         $prepared = & $Python (Join-Path $Root 'tools\textarea\build.py') prepare --json
         if ($LASTEXITCODE -ne 0) { Fail 'Could not prepare the draft renderer' }
         $styles = ConvertFrom-Json -InputObject $prepared
@@ -210,7 +236,11 @@ if ($SkipBuild) {
             Say 'cargo build --locked --release --features native-browser --features kit-styles'
             Run { & cargo build --locked --release --features native-browser --features kit-styles --config $styles }
         }
-    } finally { Pop-Location }
+    } finally {
+        $env:CURSIO_SPEECH_PROGRAM = $oldProgram
+        $env:CURSIO_SPEECH_RESIDENT_SHA256 = $oldResident
+        Pop-Location
+    }
     if ($LASTEXITCODE -ne 0) { Fail "cargo build failed (exit $LASTEXITCODE)" }
 }
 if (-not (Test-Path -LiteralPath $Exe)) { Fail "$Exe is not there" }
@@ -278,6 +308,24 @@ Copy-Item -LiteralPath $Exe -Destination (Join-Path $Folder 'cursio.exe')
 foreach ($name in 'LICENSE', 'NOTICES.md') {
     Copy-Item -LiteralPath (Join-Path $Root $name) -Destination (Join-Path $Folder $name)
 }
+if ($SpeechFiles.Count) {
+    $speech = Join-Path $Folder 'speech'
+    $licences = Join-Path $speech 'licences'
+    New-Item -ItemType Directory -Force -Path $licences | Out-Null
+    foreach ($name in $SpeechFiles.Keys) {
+        $copy = Join-Path $speech $name
+        Copy-Item -LiteralPath $SpeechFiles[$name] -Destination $copy
+        if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne $SpeechHashes[$name]) { Fail "$name changed during the build" }
+        if ($dumpbin) { $null = Read-Program $copy }
+    }
+    $pins = Get-Content -LiteralPath (Join-Path $Root 'tools\speech_compare\pins.json') -Raw | ConvertFrom-Json
+    foreach ($notice in $pins.engine.notices.files) {
+        $copy = Join-Path $licences $notice.name
+        Copy-Item -LiteralPath (Join-Path $Root "release\speech_licences\$($notice.name)") -Destination $copy
+        if ((Get-FileHash -LiteralPath $copy -Algorithm SHA256).Hash -ne $notice.sha256) { Fail "Incorrect speech licence $($notice.name)" }
+    }
+}
+
 # The programs for Linux computers, in the folder remote next to the program: the app looks there (helper_dirs in src/remote.rs). They were read above.
 if ($LinuxFiles.Count -gt 0) {
     $Remote = Join-Path $Folder 'remote'

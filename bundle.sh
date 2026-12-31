@@ -99,6 +99,37 @@ elif [ "${CURSIO_FAST:-0}" = 1 ] && [ -z "${CURSIO_RELEASE_REPO:-}" ] && [ -z "$
         fi
     fi
 fi
+sign="${CURSIO_SIGN:-}"
+dev=""
+dev_keychain="${CURSIO_DEV_KEYCHAIN:-$HOME/Library/Keychains/cursio-dev.keychain-db}"
+if [ -z "$sign" ] && [ -f "$dev_keychain" ]; then
+    security unlock-keychain -p "" "$dev_keychain" >/dev/null 2>&1 || true
+    if security find-identity -v -p codesigning "$dev_keychain" 2>/dev/null | grep -q '"Cursio Dev Signing"'; then
+        dev=1
+    else
+        echo "note: the certificate of ./sign-dev.sh is not trusted yet (./sign-dev.sh --trust); the bundle is signed ad hoc"
+    fi
+fi
+sign_bundle_item() {
+    if [ -n "$dev" ]; then
+        ./sign-dev.sh --sign "$1"
+    else
+        codesign --force --sign "${sign:--}" "$1"
+    fi
+}
+
+# Sign before hashing. Never modify the staged original or re-sign the copy after cargo has pinned it.
+resident=""
+if [ -n "$speech_program" ] && [ -f "$(dirname "$speech_program")/transcribe-resident" ]; then
+    speech_tmp=$(mktemp -d "${TMPDIR:-/tmp}/cursio-speech.XXXXXXXX")
+    trap 'rm -rf "$speech_tmp"' EXIT
+    resident="$speech_tmp/transcribe-resident"
+    cp -X "$(dirname "$speech_program")/transcribe-resident" "$resident"
+    chmod 755 "$resident"
+    sign_bundle_item "$resident"
+    digest=$(shasum -a 256 "$resident")
+    export CURSIO_SPEECH_RESIDENT_SHA256="${digest%% *}"
+fi
 styles=$(python3 tools/textarea/build.py prepare)
 cargo build --release --locked $features ${cargo_target:+--target "$cargo_target"} --features kit-styles --config "$styles"
 if [ -n "$arch" ] && [ "$(lipo -archs "$program" 2>/dev/null)" != "$arch" ]; then
@@ -136,7 +167,7 @@ fi
 # Stage the approved helper and licence texts before signing, where src/speech/local/pins.rs looks for them.
 # It is looked at again once it is there, and the signature at the end of this script covers it. Whether the app uses it is `pins::program`'s to say, not this script's.
 if [ -n "$speech_program" ]; then
-    sh release/speech_package.sh put "$speech_program" "$app" || {
+    sh release/speech_package.sh put "$speech_program" "$app" ${resident:+"$resident"} || {
         echo "bundle.sh: the speech program could not be put in the app" >&2
         exit 1
     }
@@ -327,18 +358,10 @@ PLIST
 # certificate that ./sign-dev.sh makes (once, in a keychain file of its own) is
 # used when it is there and trusted; CURSIO_SIGN names another one from the
 # keychain (a self-signed one will do); without either the signature is ad hoc.
-sign="${CURSIO_SIGN:-}"
-dev=""
-dev_keychain="${CURSIO_DEV_KEYCHAIN:-$HOME/Library/Keychains/cursio-dev.keychain-db}"
-if [ -z "$sign" ] && [ -f "$dev_keychain" ]; then
-    security unlock-keychain -p "" "$dev_keychain" >/dev/null 2>&1 || true
-    if security find-identity -v -p codesigning "$dev_keychain" 2>/dev/null | grep -q '"Cursio Dev Signing"'; then
-        dev=1
-    else
-        echo "note: the certificate of ./sign-dev.sh is not trusted yet (./sign-dev.sh --trust); the bundle is signed ad hoc"
-    fi
-fi
-if [ -n "$dev" ]; then
+if [ -n "$resident" ]; then
+    # The helper and the app must keep the same identity. A failed signature cannot silently change it.
+    sign_bundle_item "$app"
+elif [ -n "$dev" ]; then
     # ./sign-dev.sh puts the keychain file in the list for as long as `codesign` takes, and puts the list back.
     if ! ./sign-dev.sh --sign "$app" >/dev/null 2>&1; then
         echo "note: the bundle could not be signed with the certificate; it is signed ad hoc"

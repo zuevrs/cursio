@@ -96,7 +96,7 @@ impl Setup {
     pub fn staged_on(platform: Platform, system: Option<SystemVersion>, exe_dir: &Path, store: Store, work: PathBuf) -> Option<Setup> {
         let pin = pins::program(platform, system)?;
         let program = pins::program_path(exe_dir, platform)?;
-        Some(Setup { helper: companion(&program), program, leading: Vec::new(), pin: Some(pin), model: pins::MODEL, store, work, backend: Backend::Auto, threads: None, limits: Limits::default() })
+        Some(Setup { helper: companion(exe_dir, platform), program, leading: Vec::new(), pin: Some(pin), model: pins::MODEL, store, work, backend: Backend::Auto, threads: None, limits: Limits::default() })
     }
 
     #[cfg(test)]
@@ -122,7 +122,8 @@ impl Setup {
     /// A program that is run as it stands, on the processor and held to no pin: for the test of the real engine, on the files that a person names.
     #[cfg(test)]
     pub fn running(program: &Path, model: Model, store: Store, work: PathBuf) -> Setup {
-        Setup { helper: companion(program), program: program.into(), leading: Vec::new(), pin: None, model, store, work, backend: Backend::Cpu, threads: None, limits: Limits::default() }
+        let helper = pins::resident_file(Platform::this()).and_then(|file| verified_helper(program.with_file_name(file)));
+        Setup { helper, program: program.into(), leading: Vec::new(), pin: None, model, store, work, backend: Backend::Cpu, threads: None, limits: Limits::default() }
     }
 }
 
@@ -294,6 +295,9 @@ impl Host {
         if !self.setup.model.takes(language) {
             return Err(Trouble::Language);
         }
+        if samples.is_empty() {
+            return Ok(Transcript { text: String::new(), load_ms: None, cut: false });
+        }
         let started = Instant::now();
         let was_ready = self.state() == Some(RecognizerState::Ready);
         let _in_use = self.setup.store.use_model();
@@ -410,8 +414,14 @@ impl Host {
         if let Some(over) = ticket.over() { return Err(over) }
         self.load(session, Some(ticket))?;
         let Some(worker) = &mut session.worker else { return self.once(ticket, samples, language, self.backend()) };
+        // Digital silence is not evidence that the worker can decode. Leave its state alone.
+        if worker.pcm && samples.iter().all(|sample| *sample == 0) {
+            return Ok(Transcript { text: String::new(), load_ms: None, cut: false });
+        }
         let result = worker.recognize(ticket, samples, language, self.setup.limits);
-        if result.is_err() || ticket.over().is_some() || !worker.alive() {
+        // A complete, matching per-utterance error leaves the pipe synchronized.
+        let reset = !matches!(&result, Ok(_) | Err(Trouble::Language | Trouble::Engine(_)));
+        if reset || ticket.over().is_some() || !worker.alive() {
             *lock(&self.state) = Some(RecognizerState::Verified);
             session.worker = None;
         } else if result.as_ref().is_ok_and(|words| !words.cut) {
@@ -540,9 +550,12 @@ const RESIDENT: &str = "--resident-stdio-v1";
 
 /// A release can stage the helper beside the CLI without changing the batch
 /// pin. Never execute a file just because it has the right name or a marker.
-pub(super) fn companion(program: &Path) -> Option<PathBuf> {
+pub(super) fn companion(exe_dir: &Path, platform: Platform) -> Option<PathBuf> {
+    verified_helper(pins::resident_path(exe_dir, platform)?)
+}
+
+fn verified_helper(helper: PathBuf) -> Option<PathBuf> {
     let digest = option_env!(stringify!(CURSIO_SPEECH_RESIDENT_SHA256))?;
-    let helper = program.with_file_name(if cfg!(windows) { "transcribe-resident.exe" } else { "transcribe-resident" });
     if !helper.symlink_metadata().ok()?.is_file() { return None }
     (verify::sha256_of(&helper, &mut |_| {}, &Cancel::new()).ok()? == digest).then_some(helper)
 }
@@ -575,7 +588,7 @@ fn read_frame(reader: &mut impl BufRead, cap: usize) -> Result<serde_json::Value
 impl Worker {
     fn start(setup: &Setup, backend: Backend, ticket: Option<&Ticket>, stop: &Cancel) -> Result<Self, Trouble> {
         let helper = setup.helper.as_ref().ok_or(Trouble::ProgramMissing)?;
-        if setup.pin.is_some() && companion(&setup.program).as_ref() != Some(helper) { return Err(Trouble::ProgramWrong) }
+        if setup.pin.is_some() && verified_helper(helper.clone()).is_none() { return Err(Trouble::ProgramWrong) }
         let mut command = os_exec::command(helper);
         command.args(&setup.leading).arg(RESIDENT).arg("-m").arg(setup.store.path(&setup.model))
             .args(["--backend", backend.word()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
@@ -633,15 +646,16 @@ impl Worker {
     fn recognize(&mut self, ticket: &Ticket, samples: &[i16], language: &str, limits: Limits) -> Result<Transcript, Trouble> {
         self.id += 1;
         let language = super::catalogue::base_language(language).ok_or(Trouble::Language)?;
-        let mut request = if self.pcm {
-            format!("{} {language} {}\n", self.id, samples.len() * 2).into_bytes()
+        let request = if self.pcm {
+            let mut frame = format!("{} {language} {}\n", self.id, samples.len() * 2).into_bytes();
+            frame.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
+            frame
         } else {
             let wav = wav::encode(samples);
             let mut frame = format!("{} {language} {}\n", self.id, wav.len()).into_bytes();
             frame.extend_from_slice(&wav);
             frame
         };
-        if self.pcm { request.extend(samples.iter().flat_map(|sample| sample.to_le_bytes())); }
         self.input.as_ref().ok_or(Trouble::NoAnswer)?.try_send(request)
             .map_err(|_| Trouble::Crashed(tr!("ended by the system").to_string()))?;
         let timeout = limits.base + Duration::from_secs((samples.len() / RATE as usize) as u64);
@@ -950,6 +964,55 @@ done
             else { assert_eq!(answer, Err(Trouble::NoAnswer)); }
             assert_eq!(rig.work_entries(), 0);
         }
+    }
+
+    #[test]
+    fn resident_pcm_is_little_endian_and_escaped_replies_keep_their_frame_boundary() {
+        let script = r#"
+echo '{"type":"ready","version":1,"audio":"pcm_s16le","rate":16000,"channels":1}'
+while read -r id lang bytes; do
+    [ "$lang $bytes" = "ru 8" ] || exit 2
+    [ "$(head -c "$bytes" | od -An -tx1 | tr -d ' \n')" = "00800a00ffffff7f" ] || exit 3
+    printf '%s\n' '{"id":'"$id"',"text":"\"Привет\"\\path\n\t\u0001"}'
+done
+"#;
+        let rig = rig_with(script, Setup::resident);
+        for _ in 0..2 {
+            let heard = rig.host.recognize(&ticket(&rig), &[i16::MIN, 10, -1, i16::MAX], "ru-RU").unwrap();
+            assert_eq!(heard.text, "\"Привет\"\\path \u{1}");
+        }
+        assert_eq!(rig.work_entries(), 0);
+    }
+
+    #[test]
+    fn empty_pcm_silence_and_a_recoverable_error_leave_the_worker_available() {
+        let script = r#"
+echo $$ >> "$(dirname "$0")/loads"
+echo '{"type":"ready","version":1,"audio":"pcm_s16le","rate":16000,"channels":1}'
+while read -r id lang bytes; do
+    head -c "$bytes" >/dev/null
+    case "$id" in
+        1) echo '{"id":1,"text":"","error":"unsupported language"}' ;;
+        2) echo '{"id":2,"text":""}' ;;
+        3) echo '{"id":3,"text":"next"}' ;;
+        *) exit 1 ;;
+    esac
+done
+"#;
+        let rig = rig_with(script, Setup::resident);
+        let host = &rig.host;
+        let claim = host.begin();
+        assert_eq!(host.recognize(&claim, &[], "en").unwrap().text, "");
+        assert!(!rig.path("loads").exists());
+        host.prewarm().unwrap();
+        assert_eq!(host.recognize(&claim, &[0; 800], "en").unwrap().text, "");
+        assert_eq!(host.state(), Some(RecognizerState::Verified));
+        assert_eq!(host.recognize(&claim, &[1], "en"), Err(Trouble::Language));
+        assert_eq!(host.recognize(&claim, &[2], "en").unwrap().text, "");
+        assert_eq!(host.times(), TranscriptTimes::default());
+        assert_eq!(host.recognize(&claim, &[3], "en").unwrap().text, "next");
+        assert_eq!(host.state(), Some(RecognizerState::Ready));
+        assert_eq!(std::fs::read_to_string(rig.path("loads")).unwrap().lines().count(), 1);
     }
 
     #[test]
@@ -1342,8 +1405,8 @@ done
     fn setup_requires_an_approved_runtime_for_the_system() {
         let store = Store::new("/nonexistent/store");
         for platform in [Platform::WindowsX64, Platform::MacArm, Platform::Other] {
-            // The optional Mac package now has a pin for macOS 26 and later.
-            let expected = platform == Platform::MacArm && pins::system_allows(platform, pins::this_system());
+            // A Windows package can now provide its own build-time CLI pin.
+            let expected = pins::staged(platform, pins::this_system());
             assert_eq!(Setup::staged(platform, Path::new("/app"), store.clone(), PathBuf::from("/work")).is_some(), expected);
         }
     }

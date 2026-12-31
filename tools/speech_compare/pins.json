@@ -15,11 +15,20 @@
         "cmake --build BUILD -j 6 --target transcribe-cli"
       ],
       "windows_x64": [
-        "cmake -S SRC -B BUILD",
+        "cmake -S SRC -B BUILD -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DTRANSCRIBE_X86_CONSERVATIVE=ON",
         "cmake --build BUILD --target transcribe-cli --config Release"
       ],
-      "result": "BUILD/bin/transcribe-cli (macOS) or BUILD/bin/Release/transcribe-cli.exe (Windows): one self-contained program; on Windows it needs only the Visual C++ runtime",
+      "result": "BUILD/bin/transcribe-cli (macOS) or BUILD/bin/Release/transcribe-cli.exe (Windows): one self-contained program with a static runtime on Windows",
       "needs": {"macos": "Xcode command line tools and CMake 3.16 or newer", "windows": "Visual Studio Build Tools 2022 (C++ workload) and CMake 3.16 or newer"}
+    },
+    "resident": {
+      "macos_arm64": "transcribe-resident",
+      "windows_x64": "transcribe-resident.exe",
+      "protocol": "--resident-stdio-v1",
+      "audio": "pcm_s16le",
+      "rate": 16000,
+      "channels": 1,
+      "build": "Set TRANSCRIBE_CPP_DIR to the pinned checkout and run tools/speech_runtime/build.sh or build.ps1 with the directory containing transcribe-cli. Packaging pins the final executable with CURSIO_SPEECH_RESIDENT_SHA256."
     },
     "checked_on_macos": {
       "cmake": "4.4.3",

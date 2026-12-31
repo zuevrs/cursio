@@ -151,7 +151,7 @@ pub fn this_system() -> Option<SystemVersion> {
 
 /// The rows: the program built for one kind of computer, as it stands once it is staged. None where nobody has built it from `RUNTIME.commit` for that kind of computer and written down what came out.
 /// This is private so that no look at the program can leave the system out: `program` is what the rest of the app asks.
-const fn row(platform: Platform) -> Option<Program> {
+fn row(platform: Platform) -> Option<Program> {
     match platform {
         // The optional executable approved by release/speech_package.sh.
         // Presence and digest are still checked on the actual machine.
@@ -159,7 +159,13 @@ const fn row(platform: Platform) -> Option<Program> {
             file: "transcribe-cli", bytes: 10_379_760,
             sha256: "0c366f7b5d4eb33cfad402d2dbc2ad7fb2df6687c7577b106f0feac5ca9cd04a",
         }),
-        Platform::WindowsX64 | Platform::Other => None,
+        // The optional Windows package pins the exact accompanying CLI at build time.
+        Platform::WindowsX64 => Some(Program {
+            file: program_file(platform)?,
+            bytes: option_env!(stringify!(CURSIO_SPEECH_WINDOWS_BYTES))?.parse().ok()?,
+            sha256: option_env!(stringify!(CURSIO_SPEECH_WINDOWS_SHA256))?,
+        }),
+        Platform::Other => None,
     }
 }
 
@@ -191,6 +197,23 @@ pub fn program_dir(exe_dir: &Path) -> PathBuf {
 /// Where the program of `platform` is looked for, given the folder of Cursio's own program.
 pub fn program_path(exe_dir: &Path, platform: Platform) -> Option<PathBuf> {
     program_file(platform).map(|file| program_dir(exe_dir).join(file))
+}
+
+pub const fn resident_file(platform: Platform) -> Option<&'static str> {
+    match platform {
+        Platform::MacArm => Some("transcribe-resident"),
+        Platform::WindowsX64 => Some("transcribe-resident.exe"),
+        Platform::Other => None,
+    }
+}
+
+/// In an app the signed helper lives with the speech resources. Loose builds stage both programs together.
+pub fn resident_path(exe_dir: &Path, platform: Platform) -> Option<PathBuf> {
+    let file = resident_file(platform)?;
+    if platform == Platform::MacArm && exe_dir.ends_with("MacOS") {
+        return Some(exe_dir.parent()?.join("Resources").join("speech").join(file));
+    }
+    Some(program_dir(exe_dir).join(file))
 }
 
 /// Whether `text` is a SHA-256 as `shasum -a 256` writes it: 64 hexadecimal digits in lower case.
@@ -297,6 +320,19 @@ mod tests {
         assert_eq!(program_path(exe, Platform::WindowsX64), Some(exe.join("speech").join("transcribe-cli.exe")));
         assert_eq!(program_path(exe, Platform::MacArm), Some(exe.join("speech").join("transcribe-cli")));
         assert_eq!(program_path(exe, Platform::Other), None);
+    }
+
+    #[test]
+    fn resident_programs_follow_their_package_layouts() {
+        let engine = &tools()["engine"]["resident"];
+        let exe = Path::new("Contents/MacOS");
+        assert_eq!(resident_file(Platform::MacArm), engine["macos_arm64"].as_str());
+        assert_eq!(resident_file(Platform::WindowsX64), engine["windows_x64"].as_str());
+        assert_eq!(resident_path(exe, Platform::MacArm), Some(PathBuf::from("Contents/Resources/speech/transcribe-resident")));
+        let loose = Path::new("build");
+        assert_eq!(resident_path(loose, Platform::MacArm), Some(loose.join("speech/transcribe-resident")));
+        assert_eq!(resident_path(loose, Platform::WindowsX64), Some(loose.join("speech/transcribe-resident.exe")));
+        assert_eq!(resident_path(loose, Platform::Other), None);
     }
 
     /// `release/speech_package.sh` puts the program of a Mac where `program_path` looks for it, under the name that `program_file` gives: one fact, written in two places.

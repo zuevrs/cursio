@@ -37,11 +37,56 @@ fn said_by_the_environment() -> Option<String> {
     std::env::var("CURSIO_BUILD").ok().map(|said| said.trim().to_string()).filter(|said| !said.is_empty())
 }
 
+fn speech_digest(path: &std::path::Path) -> String {
+    use std::process::Command;
+    let output = if cfg!(windows) {
+        Command::new("certutil.exe").arg("-hashfile").arg(path).arg("SHA256").output()
+    } else {
+        Command::new("shasum").args(["-a", "256"]).arg(path).output()
+    }.expect("could not hash staged speech program");
+    assert!(output.status.success(), "speech program hash failed");
+    String::from_utf8_lossy(&output.stdout).split_ascii_whitespace()
+        .find(|word| word.len() == 64 && word.bytes().all(|c| c.is_ascii_hexdigit()))
+        .expect("missing speech program SHA-256").to_ascii_lowercase()
+}
+
+fn speech_pins(root: &std::path::Path) {
+    const PIN: &str = "CURSIO_SPEECH_RESIDENT_SHA256";
+    println!("cargo:rerun-if-env-changed={PIN}");
+    println!("cargo:rerun-if-env-changed=CURSIO_SPEECH_PROGRAM");
+    let windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    let program = match std::env::var_os("CURSIO_SPEECH_PROGRAM") {
+        Some(path) if path.is_empty() => None,
+        Some(path) => Some(PathBuf::from(path)),
+        None => Some(root.join("assets/speech").join(if windows { "transcribe-cli.exe" } else { "transcribe-cli" })),
+    };
+    let program = program.filter(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()));
+    if let Some(path) = &program {
+        println!("cargo:rerun-if-changed={}", path.display());
+        if windows {
+            println!("cargo:rustc-env=CURSIO_SPEECH_WINDOWS_BYTES={}", path.metadata().unwrap().len());
+            println!("cargo:rustc-env=CURSIO_SPEECH_WINDOWS_SHA256={}", speech_digest(path));
+        }
+    }
+    // A Mac bundle signs a private copy before compiling. Its digest takes precedence over the unsigned sibling.
+    let digest = std::env::var(PIN).ok().filter(|s| !s.is_empty()).or_else(|| {
+        let path = program?.with_file_name(if windows { "transcribe-resident.exe" } else { "transcribe-resident" });
+        if !path.symlink_metadata().is_ok_and(|m| m.is_file()) { return None }
+        println!("cargo:rerun-if-changed={}", path.display());
+        Some(speech_digest(&path))
+    });
+    if let Some(digest) = digest {
+        assert!(digest.len() == 64 && digest.bytes().all(|c| c.is_ascii_hexdigit()), "invalid speech helper SHA-256");
+        println!("cargo:rustc-env={PIN}={}", digest.to_ascii_lowercase());
+    }
+}
+
 fn main() {
     // The scripted binary and the engine's test library share the strict protocol checks.
     println!("cargo:rustc-check-cfg=cfg(test_support)");
     println!("cargo:rerun-if-env-changed=CURSIO_BUILD");
     let root = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    speech_pins(&root);
     // A Mac run straight from the checkout has no Resources folder. Never put the builder's path in a release.
     println!("cargo:rerun-if-env-changed=CURSIO_RELEASE_REPO");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") && std::env::var_os("CURSIO_RELEASE_REPO").is_none() {

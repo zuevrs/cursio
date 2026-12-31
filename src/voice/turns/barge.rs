@@ -85,6 +85,9 @@ pub enum Way {
     /// One device is both where the voice goes and where the microphone is (`Route::Headset`): a headset keeps the voice out and a speakerphone does not, and the system does not say which, so what
     /// was tried on wired headphones is no proof of it.
     Headset,
+    /// Policy only. Accept an already processed capture without granting the speaker probe
+    /// that Machine::can_measure_processing opens for Way::Cancelled.
+    ActiveCancellationOnly,
 }
 
 /// Enabled paths, narrowed by tests or by the host. This list is not hardware evidence.
@@ -95,7 +98,7 @@ pub(super) const BUILT_IN_CALL: Proven = &[(Platform::Mac, Way::Cancelled)];
 
 pub const PROVEN: Proven = &[
     (Platform::Mac, Way::Isolated), (Platform::Mac, Way::Headset), (Platform::Mac, Way::Cancelled),
-    (Platform::Windows, Way::Isolated), (Platform::Windows, Way::Headset),
+    (Platform::Windows, Way::Isolated), (Platform::Windows, Way::Headset), (Platform::Windows, Way::ActiveCancellationOnly),
 ];
 
 pub fn offered(platform: Platform, proven: Proven) -> bool {
@@ -174,8 +177,12 @@ pub fn decide(platform: Platform, asked: bool, hands_free: bool, sound: &Sound, 
     .into_iter()
     .flatten()
     .collect();
-    if let Some(way) = open.iter().find(|way| proven.contains(&(platform, **way))) {
-        return Ok(*way);
+    for &way in &open {
+        if proven.contains(&(platform, way))
+            || (way == Way::Cancelled && proven.contains(&(platform, Way::ActiveCancellationOnly)))
+        {
+            return Ok(way);
+        }
     }
     match open.first() {
         Some(way) => Err(Limit::NotProven(*way)),
@@ -211,12 +218,27 @@ mod tests {
                 assert_eq!(decide(platform, true, true, &sound(route, Processing::Off), PROVEN), Ok(way));
             }
             for route in [Route::Unknown, Route::Other, Route::Speakers] {
-                // Windows has no verified echo cancellation, even if a driver reports processing.
-                let expected = if platform == Platform::Mac { Ok(Way::Cancelled) } else { Err(Limit::NotProven(Way::Cancelled)) };
-                assert_eq!(decide(platform, true, true, &sound(route, Processing::On), PROVEN), expected);
+                // Both platforms now admit cancellation confirmed by the live capture.
+                assert_eq!(decide(platform, true, true, &sound(route, Processing::On), PROVEN), Ok(Way::Cancelled));
             }
         }
         assert!(!offered(Platform::Other, PROVEN));
+    }
+
+    #[test]
+    fn windows_speakers_require_a_live_watch_and_positive_echo_cancellation_readback() {
+        // An unknown route must not authorize opening an unprocessed speaker watch to probe for AEC.
+        assert!(!PROVEN.contains(&(Platform::Windows, Way::Cancelled)));
+        let decide_now = |input: &Sound| decide(Platform::Windows, true, true, input, PROVEN);
+        let mut input = sound(Route::Speakers, Processing::On);
+        assert_eq!(decide_now(&input), Ok(Way::Cancelled));
+        for processing in [Processing::Off, Processing::Unknown] {
+            input.processing = processing;
+            assert_eq!(decide_now(&input), Err(Limit::Speakers));
+        }
+        input.processing = Processing::On;
+        input.watch = false;
+        assert_eq!(decide_now(&input), Err(Limit::NoWatch));
     }
 
     #[test]

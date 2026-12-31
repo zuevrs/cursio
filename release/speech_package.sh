@@ -2,7 +2,7 @@
 # Puts the program that recognizes speech on a Mac into an app that a person builds for themselves, and refuses any program but the one that was approved.
 #
 #   sh release/speech_package.sh check PROGRAM        looks at PROGRAM and at the licence texts; exit 0 when an app could be given them
-#   sh release/speech_package.sh put PROGRAM APP      looks, then puts PROGRAM in APP/Contents/MacOS/speech and the licence texts in APP/Contents/Resources/speech, and looks at the copies
+#   sh release/speech_package.sh put PROGRAM APP [SIGNED_HELPER]    copies the CLI, notices and optional resident helper
 #
 # bundle.sh asks for both when CURSIO_SPEECH_PROGRAM names a file: `check` before it builds anything, and `put` before it signs the app. Without the variable none of this runs and
 # the app is made as it always was: no program, no model, no address. The model is never here: Cursio downloads it when a person presses the button that says so (NOTICES.md).
@@ -33,6 +33,7 @@ pins="$root/tools/speech_compare/pins.json"
 licences="$here/speech_licences"
 # The name of the program and of the folder it stands in beside the program of Cursio: src/speech/local/pins.rs (`program_file`, `program_dir`) says the same.
 program_name=transcribe-cli
+resident_name=transcribe-resident
 folder_name=speech
 
 refuse() {
@@ -154,11 +155,33 @@ check_notices() {
     done
 }
 
+# The optional helper is built locally from the pinned library. Only the signed bytes go into the app.
+check_resident() {
+    [ ! -L "$1" ] && [ -f "$1" ] || refuse "the resident helper must be a regular file"
+    [ "$(lipo -archs "$1")" = arm64 ] || refuse "the resident helper must be arm64"
+    linked=$(minos_of "$1")
+    is_version "$linked" && version_at_least "$minimum" "$linked" || refuse "unsupported resident helper deployment target"
+    libraries=$(otool -L "$1") || refuse "cannot read the resident helper dependencies"
+    if printf '%s\n' "$libraries" | tail -n +2 | awk '{print $1}' | grep -qv -e '^/System/Library/' -e '^/usr/lib/'; then
+        refuse "the resident helper requires a library outside macOS"
+    fi
+    strings -a "$1" | grep -q -F -- '--resident-stdio-v1' || refuse "the resident helper lacks the speech protocol"
+}
+
+find_resident() {
+    resident="$(dirname "$1")/$resident_name"
+    if [ -e "$resident" ] || [ -L "$resident" ]; then
+        check_resident "$resident"
+    else
+        resident=""
+    fi
+}
+
 # the_facts FILE: what was looked at, what the program says it was linked for, and the system that it is held to and that this Mac has.
 the_facts() {
     echo "speech_package: $program_name is the program that was approved: arm64, release $release, commit $short, $program_bytes bytes; its $notice_count licence texts are the pinned ones"
     # Check only the opt-in flag. The app still requires a successful model-load handshake.
-    if strings -a "$1" 2>/dev/null | grep -q -F -- '--resident-stdio-v1'; then
+    if [ -n "$resident" ]; then
         echo "speech_package: resident protocol advertised, runtime handshake required"
     else
         echo "speech_package: one-shot recognition only"
@@ -171,13 +194,20 @@ case "${1:-}" in
         [ $# = 2 ] || { echo "usage: speech_package.sh check PROGRAM" >&2; exit 2; }
         check_program "$2"
         check_notices "$licences"
+        find_resident "$2"
         the_facts "$2"
         ;;
     put)
-        [ $# = 3 ] || { echo "usage: speech_package.sh put PROGRAM APP" >&2; exit 2; }
+        [ $# = 3 ] || [ $# = 4 ] || { echo "usage: speech_package.sh put PROGRAM APP [SIGNED_HELPER]" >&2; exit 2; }
         program=$2
         app=$3
         check_program "$program"
+        find_resident "$program"
+        if [ $# = 4 ]; then
+            resident=$4
+            check_resident "$resident"
+            is_digest "${CURSIO_SPEECH_RESIDENT_SHA256:-}" || refuse "missing signed resident helper digest"
+        fi
         check_notices "$licences"
         [ -f "$app/Contents/MacOS/cursio" ] && [ -d "$app/Contents/Resources" ] || refuse "$app is not an app that bundle.sh made"
         program_folder="$app/Contents/MacOS/$folder_name"
@@ -195,11 +225,23 @@ case "${1:-}" in
             cp -X "$licences/$name" "$notice_folder/$name" && chmod 644 "$notice_folder/$name" || refuse "the licence text $name could not be copied into $notice_folder"
             index=$((index + 1))
         done
+        expected=$notice_count
+        if [ -n "$resident" ]; then
+            copy="$notice_folder/$resident_name"
+            cp -X "$resident" "$copy" && chmod 755 "$copy" || refuse "cannot stage resident helper"
+            if [ $# = 3 ]; then
+                codesign --force --sign "${CURSIO_SIGN:--}" "$copy" || refuse "cannot sign resident helper"
+            fi
+            codesign --verify "$copy" || refuse "invalid resident signature"
+            signed=$(digest_of "$copy")
+            is_digest "$signed" && [ "$signed" = "${CURSIO_SPEECH_RESIDENT_SHA256:-$signed}" ] || refuse "resident helper changed after signing"
+            expected=$((expected + 1))
+        fi
         # What is in the app is what was looked at: the copies are looked at again, and each folder holds these files and no other.
         check_program "$program_folder/$program_name"
         check_notices "$notice_folder"
         [ "$(ls -A "$program_folder" | wc -l | tr -d ' ')" = 1 ] || refuse "$program_folder holds a file that is not the program"
-        [ "$(ls -A "$notice_folder" | wc -l | tr -d ' ')" = "$notice_count" ] || refuse "$notice_folder holds a file that is not one of the licence texts"
+        [ "$(ls -A "$notice_folder" | wc -l | tr -d ' ')" = "$expected" ] || refuse "$notice_folder holds unexpected files"
         trap - EXIT
         the_facts "$program_folder/$program_name"
         echo "speech_package: it is in the app: the program in MacOS/$folder_name beside the program of Cursio, and the licence texts in Resources/$folder_name"
