@@ -6311,8 +6311,8 @@ pub mod tests {
             .collect();
         used.sort_unstable();
         used.dedup();
-        // The host can raise the shared window and verify its focus. Bounded captures use capture::window.
-        assert_eq!(used, ["bring_forward", "can_control", "can_record", "front", "press_element_if", "resize", "tree", "window_focused", "windows"]);
+        // The host can raise the shared window and verify its focus. Bounded captures use capture::window, and trees read through super::tree::mac::read_shared_tree.
+        assert_eq!(used, ["bring_forward", "can_control", "can_record", "front", "press_element_if", "resize", "window_focused", "windows"]);
         // And what it is given to do with the computer is only this. MENDED to the new fact (a screen is given as bytes and never as a file, and
         // nothing is pictured while a password may be being typed): `display_picture` is gone, `display_png` and `secure_input` are new, and
         // both only read: neither moves the mouse, types or posts anything. MENDED again for a window given as bytes: `window_png` is new and
@@ -6352,6 +6352,8 @@ pub mod tests {
                 "started",
                 "tree",
                 "unwatch",
+                // Bounded once-per-launch AX wake for sparse browser or Electron windows. It adds no input capability.
+                "wake_web",
                 "watch",
                 "watching",
                 "window_focused",
