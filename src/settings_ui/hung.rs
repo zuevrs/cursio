@@ -192,6 +192,7 @@ mod tests {
     #[test]
     fn with_every_setting_the_other_way_every_row_of_the_table_but_those_of_the_list_is_left_out_and_no_other_row_is() {
         let config = every_row_left_out();
+        assert!(drawn(&config, Page::Appearance, "Bot avatars"), "bot avatars are independent of agent icons");
         assert_eq!(titles_left_out(&config).len(), HUNG.len() - OF_THE_LIST.len(), "{:?}", titles_left_out(&config));
         // The tabs of that file stand in a list, which is what the three rows of the list wait on.
         for title in OF_THE_LIST {

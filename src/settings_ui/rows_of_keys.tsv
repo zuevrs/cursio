@@ -38,6 +38,7 @@ thread_background	Thread background
 file_icons	File icons
 shell_icons	Shell icons
 agent_icons	Agent icons
+bot_icons	Bot avatars
 tab_icon_colour	Tab icon color
 tab_icon_count	Tab icon count
 tab_icon_tint	Tab icon tint

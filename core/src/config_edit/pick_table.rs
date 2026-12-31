@@ -52,6 +52,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("RailHaptics", vec![Pick::RailHaptics(true), Pick::RailHaptics(false)]),
         ("RailPeeks", vec![Pick::RailPeeks(config::RailPeeks::Briefly), Pick::RailPeeks(config::RailPeeks::Never)]),
         ("AgentIcons", vec![Pick::AgentIcons(config::AgentIcons::Plain), Pick::AgentIcons(config::AgentIcons::Colour)]),
+        ("BotIcons", vec![Pick::BotIcons(config::AgentIcons::Plain), Pick::BotIcons(config::AgentIcons::Colour)]),
         ("UiScale", vec![Pick::UiScale(1), Pick::UiScale(2), Pick::UiScale(5), Pick::UiScale(10), Pick::UiScale(20), Pick::UiScale(50), Pick::UiScale(100), Pick::UiScale(150), Pick::UiScale(200), Pick::UiScale(300), Pick::UiScale(1000)]),
         ("SidebarTextSize", vec![Pick::SidebarTextSize(Some(1)), Pick::SidebarTextSize(Some(2)), Pick::SidebarTextSize(Some(5)), Pick::SidebarTextSize(Some(10)), Pick::SidebarTextSize(Some(20)), Pick::SidebarTextSize(Some(50)), Pick::SidebarTextSize(Some(100)), Pick::SidebarTextSize(Some(150)), Pick::SidebarTextSize(Some(200)), Pick::SidebarTextSize(Some(300)), Pick::SidebarTextSize(Some(1000)), Pick::SidebarTextSize(None)]),
         ("NotifyCommands", vec![Pick::NotifyCommands(true), Pick::NotifyCommands(false)]),

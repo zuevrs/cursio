@@ -513,6 +513,7 @@ pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Color tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
+pub(super) const BOT_ICONS_WORDS: &str = "bot avatars icons bloub calm plain muted colour color";
 /// The rows of the first card of the Appearance page, in the order it draws them: the look, the place of the tabs, the style, the size, the compact layout, what a tab says and the list's own row. The
 /// miniature of the window stands over the card and shows what the first six of them choose, and how much the Glass lets through (`Glass amount`, behind `Window`) as well. The rest of the page is
 /// behind `Advanced`, in the groups it had. The page and the table of its search both read this list.
@@ -625,6 +626,13 @@ impl SettingsView {
             &[(tr!("Calm"), config::FileIcons::Calm), (tr!("Color"), config::FileIcons::Colour)],
             config.file_icons,
             Pick::FileIcons,
+            cx,
+        );
+        let bot_icons = self.segments_said(
+            "settings-bot-icons",
+            &[(tr_const!("Calm"), config::AgentIcons::Plain), (tr_const!("Colour"), config::AgentIcons::Colour)],
+            config.bot_icons,
+            Pick::BotIcons,
             cx,
         );
         // The extended palette for the looks of both modes, one switch that writes both keys (`extended_palette_dark` and `extended_palette_light`): on while both have it.
@@ -864,6 +872,7 @@ impl SettingsView {
             self.row(tr!(super::rail_page::SHELL_ROW.0), tr!(super::rail_page::SHELL_ROW.1), super::rail_page::SHELL_ROW.2, shell_icons),
             // The icons of the other two lists stand beside the icons of the tabs: Calm is what they always were (build148).
             self.row(tr!("File icons"), tr!(FILE_ICONS_ABOUT), FILE_ICONS_WORDS, file_icons),
+            self.row(tr!("Bot avatars"), "", BOT_ICONS_WORDS, bot_icons),
             // The colour of the pictures on the tab icons, after the icons themselves (b3324).
             self.row(tr!("Tab icon tint"), tr!(TAB_ICON_TINT_ABOUT), TAB_ICON_TINT_WORDS, tab_icon_tint),
             // How many pane icons a tab shows, the last row of the card of the icons: what the pile of cards is made of, after the colour of the pictures on them (b3483).

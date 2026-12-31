@@ -1798,6 +1798,19 @@ pub fn agent_icons() -> AgentIcons {
     }
 }
 
+// The avatar cache and all GPUI windows share the UI thread.
+thread_local! {
+    static BOT_ICONS: Cell<AgentIcons> = const { Cell::new(AgentIcons::Plain) };
+}
+
+pub(crate) fn set_bot_icons(icons: AgentIcons) {
+    BOT_ICONS.set(icons);
+}
+
+pub(crate) fn bot_icons() -> AgentIcons {
+    BOT_ICONS.get()
+}
+
 /// The colour of a disc, and whether a person chose a colour or a picture for the pane it stands for. What was chosen is a
 /// filled disc whichever way the agent icons are set (`painted_chosen`); what was not follows the setting. A plain number
 /// is a colour that nobody chose.
@@ -2024,20 +2037,96 @@ use crate::workspace::assistant_identity::{BloubState, Preset as BloubPreset};
 
 type BloubImage = std::sync::Arc<gpui_kit::RenderImage>;
 
+/// Keep the alpha mask intact, including the antialiased edge and shadow. Only
+/// alpha is read from neighbours, so the colour pass can run in place.
+pub(crate) fn tint_bloub(pixels: &mut image::RgbaImage, preset: BloubPreset, calm: bool, dark: bool) {
+    let matrix = preset.is_matrix();
+    if !(calm || matrix && dark) { return }
+    let sticker = preset.is_sticker();
+    let smooth = |t: f32| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let luma_of = |[r, g, b]: [f32; 3]| 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let [_, r, g, b] = preset.accent().to_be_bytes();
+    let base = luma_of([r, g, b].map(f32::from));
+    let (width, height) = pixels.dimensions();
+    for y in 0..height {
+        for x in 0..width {
+            let [r, g, b, alpha] = pixels[(x, y)].0;
+            if alpha == 0 { continue }
+            let rgb = [r, g, b].map(f32::from);
+            let luma = luma_of(rgb);
+            let peak = r.max(g).max(b) as f32;
+            let panel = if matrix {
+                // Expand the graphite grid's narrow tonal range, keeping a dark
+                // edge around the lights so they stay distinct from the casing.
+                let grid = (136.0 + 2.4 * (luma - 27.0)).clamp(90.0, 164.0);
+                if dark {
+                    // Trace the inside of the half-coverage contour. The shadow
+                    // extends beyond it, so testing for zero alpha misses the rim.
+                    let rim = alpha >= 128 && (x == 0 || y == 0 || x + 1 == width || y + 1 == height
+                        || pixels[(x - 1, y)][3] < 128 || pixels[(x + 1, y)][3] < 128
+                        || pixels[(x, y - 1)][3] < 128 || pixels[(x, y + 1)][3] < 128);
+                    if rim {
+                        luma + (grid + 36.0 - luma) * smooth((175.0 - peak) / 35.0)
+                    } else {
+                        luma + (grid - luma) * smooth((100.0 - peak) / 40.0) * smooth(alpha as f32 / 128.0)
+                    }
+                } else {
+                    grid + 10.0
+                }
+            } else {
+                luma
+            };
+            let colour = if !calm {
+                rgb.map(|channel| channel + (panel - luma))
+            } else {
+                // White eyes on Flat and Plush, ink on Sticker, tinted lights
+                // on Matrix. Keep the sticker's white paper border separate.
+                let eye = if matrix {
+                    smooth((peak - 115.0) / 80.0)
+                } else if sticker {
+                    smooth((115.0 - peak) / 55.0)
+                } else {
+                    smooth((r.min(g).min(b) as f32 - 130.0) / 120.0)
+                };
+                let body = if matrix {
+                    panel
+                } else if sticker {
+                    62.0 + luma * 0.38 + 68.0 * smooth((luma - 208.0) / 45.0)
+                } else {
+                    // Preserve the nap and shading around the original swatch.
+                    94.0 + base * 0.24 + ((luma - base) * 0.75).clamp(-36.0, 24.0)
+                };
+                let body = body + if dark || matrix { 0.0 } else { 24.0 };
+                let ink = if dark { 250.0 } else { 25.0 };
+                rgb.map(|channel| (body + (channel - luma) * 0.14) * (1.0 - eye) + ink * eye)
+            };
+            let [r, g, b] = colour.map(|channel| channel.round() as u8);
+            pixels[(x, y)] = image::Rgba([r, g, b, alpha]);
+        }
+    }
+}
+
 // Decode each small embedded PNG once, before replacing the old pose.
 // An asynchronous image miss would flash an empty tile at every blink.
-fn bloub_image(preset: BloubPreset, index: usize, window: &mut Window, cx: &mut App) -> Option<BloubImage> {
+fn bloub_image(preset: BloubPreset, index: usize, calm: bool, dark: bool, window: &mut Window, cx: &mut App) -> Option<BloubImage> {
+    type Key = (BloubPreset, usize, bool, bool);
     thread_local! {
-        static FRAMES: RefCell<std::collections::VecDeque<((BloubPreset, usize), BloubImage)>> = RefCell::default();
+        static FRAMES: RefCell<std::collections::VecDeque<(Key, BloubImage)>> = RefCell::default();
     }
     FRAMES.with_borrow_mut(|cache| {
-        let key = (preset, index);
+        let key = (preset, index, calm, dark);
         if let Some((_, image)) = cache.iter().find(|(slot, _)| *slot == key) {
             return Some(image.clone());
         }
         let png = preset.png(index)?;
-        let image = gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, png.to_vec())
-            .to_image_data(cx.svg_renderer()).ok()?;
+        let mut pixels = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.into_rgba8();
+        tint_bloub(&mut pixels, preset, calm, dark);
+        // GPUI's atlas expects BGRA.
+        for pixel in pixels.pixels_mut() { pixel.0.swap(0, 2); }
+        let image = BloubImage::new(gpui_kit::RenderImage::new([image::Frame::new(pixels)]));
         // Bound CPU and atlas storage even after cycling through all 56 presets.
         if cache.len() >= 160 && let Some((_, old)) = cache.pop_front() {
             cx.drop_image(old, Some(window));
@@ -2067,6 +2156,7 @@ fn bloub_wake(ms: u64, wait: u64, window: &mut Window, cx: &mut App) {
 /// Crossfade only when the expression changes. Blinks and scans keep their own frame timing.
 #[derive(IntoElement)]
 struct LiveBloub {
+    dark: bool,
     preset: BloubPreset,
     state: BloubState,
     offset: u64,
@@ -2075,7 +2165,7 @@ struct LiveBloub {
 
 impl RenderOnce for LiveBloub {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Self { preset, state, offset, side } = self;
+        let Self { preset, state, offset, side, dark } = self;
         let time = now();
         let pose = window.use_state(cx, |_, _| Cell::new((state, None)));
         let pose = pose.read(cx);
@@ -2089,18 +2179,18 @@ impl RenderOnce for LiveBloub {
             level = (time.saturating_duration_since(start).as_secs_f32() / design::motion::NORMAL.as_secs_f32()).min(1.0);
             if level < 1.0 && window.is_window_active() {
                 window.request_animation_frame();
-                tile = tile.child(bloub_frame(preset, old, offset, false, side).absolute().inset_0().opacity(1.0 - level));
+                tile = tile.child(bloub_frame(preset, old, offset, false, side, dark).absolute().inset_0().opacity(1.0 - level));
             } else {
                 previous = None;
                 level = 1.0;
             }
         }
         pose.set((state, previous));
-        tile.child(bloub_frame(preset, state, offset, true, side).opacity(level))
+        tile.child(bloub_frame(preset, state, offset, true, side, dark).opacity(level))
     }
 }
 
-fn bloub_frame(preset: BloubPreset, state: BloubState, offset: u64, animate: bool, side: f32) -> Div {
+fn bloub_frame(preset: BloubPreset, state: BloubState, offset: u64, animate: bool, side: f32, dark: bool) -> Div {
     let avatar = canvas(move |bounds, window, cx| {
         if !bounds.intersects(&window.content_mask().bounds) { return None }
         let elapsed = (animate && window.is_window_active()).then(|| clock_elapsed().as_millis() as u64);
@@ -2108,7 +2198,7 @@ fn bloub_frame(preset: BloubPreset, state: BloubState, offset: u64, animate: boo
         if let (Some(ms), Some(wait)) = (elapsed, wait) {
             bloub_wake(ms, wait, window, cx);
         }
-        bloub_image(preset, index, window, cx)
+        bloub_image(preset, index, bot_icons() == AgentIcons::Plain, dark, window, cx)
     }, |bounds, image, window, _| {
         if let Some(image) = image {
             window.paint_image(bounds, bounds, Default::default(), image, 0, false).ok();
@@ -2117,14 +2207,15 @@ fn bloub_frame(preset: BloubPreset, state: BloubState, offset: u64, animate: boo
     div().flex_none().size(px(side)).child(avatar.size_full())
 }
 
-pub(crate) fn bloub_tile(place: Place, preset: BloubPreset, live: Option<(BloubState, u64)>, _theme: Theme) -> Div {
+pub(crate) fn bloub_tile(place: Place, preset: BloubPreset, live: Option<(BloubState, u64)>, theme: Theme) -> Div {
+    let dark = theme.appearance == crate::theme::Appearance::Dark;
     let tile = div().relative().flex_none().w(px(place.w)).h(px(place.h)).flex().items_center().justify_center();
     let side = place.w.min(place.h);
     let (state, offset) = live.unwrap_or((BloubState::Idle, 0));
     if live.is_some() && moves() && !crate::flavour::scripted() {
-        tile.child(LiveBloub { preset, state, offset, side })
+        tile.child(LiveBloub { preset, state, offset, side, dark })
     } else {
-        tile.child(bloub_frame(preset, state, offset, false, side))
+        tile.child(bloub_frame(preset, state, offset, false, side, dark))
     }
 }
 

@@ -742,6 +742,7 @@ impl Shell {
         #[cfg(target_os = "macos")]
         crate::macos::set_rail_everywhere(config.rail_everywhere());
         widgets::set_agent_icons(config.agent_icons);
+        widgets::set_bot_icons(config.bot_icons);
         // The voice that reads a reply is the one that the file names, from the first reply this window says (`voice::sample::chosen_in`).
         crate::voice::reader::floor::configure(&config.voice);
         crate::mark::set_shell_icons(config.shell_icons);
@@ -2293,6 +2294,7 @@ impl Shell {
         crate::app::show_secure_keyboard_entry_checked(new.secure_keyboard_entry, cx);
         // Every mark that is drawn from now on, in any window, follows it.
         widgets::set_agent_icons(new.agent_icons);
+        widgets::set_bot_icons(new.bot_icons);
         crate::voice::reader::floor::configure(&new.voice);
         crate::mark::set_shell_icons(new.shell_icons);
         // What the libraries say is kept in the window's log from the level that the file names now (`log_level`, b3638).

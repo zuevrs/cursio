@@ -38,7 +38,7 @@ pub(super) static FOLDS: [Fold; 7] = [
         id: ICONS_ID,
         title: tr_const!("Icons"),
         groups: &[tr_const!("Icons")],
-        rows: &[tr_const!("Agent icons"), tr_const!("Tab icon color"), tr_const!("Shell icons"), tr_const!("File icons"), tr_const!("Tab icon tint"), tr_const!("Tab icon count")],
+        rows: &[tr_const!("Agent icons"), tr_const!("Tab icon color"), tr_const!("Shell icons"), tr_const!("File icons"), tr_const!("Bot avatars"), tr_const!("Tab icon tint"), tr_const!("Tab icon count")],
         is_set: icons_are_set,
     },
     Fold {
@@ -106,6 +106,7 @@ pub(super) fn ids() -> Vec<&'static str> {
 fn icons_are_set(config: &Config) -> bool {
     let start = Config::default();
     config.agent_icons != start.agent_icons
+        || config.bot_icons != start.bot_icons
         || config.tab_icon_colour != start.tab_icon_colour
         || config.shell_icons != start.shell_icons
         || config.file_icons != start.file_icons
@@ -264,6 +265,7 @@ mod tests {
     fn a_setting_opens_the_fold_that_its_row_stands_in_and_no_other() {
         assert!(folds_set(&Config::default()).is_empty(), "nothing is set");
         assert_eq!(one(|c| c.agent_icons = crate::config::AgentIcons::Colour), [ICONS_ID]);
+        assert_eq!(one(|c| c.bot_icons = crate::config::AgentIcons::Colour), [ICONS_ID]);
         assert_eq!(one(|c| c.tabs_fill = !c.tabs_fill), [TABS_ID]);
         assert_eq!(one(|c| c.sidebar_text_size = Some(15)), [SIDEBAR_ID]);
         assert_eq!(one(|c| c.pane_head = crate::config::PaneHeadShows::Hidden), [WINDOW_ID]);

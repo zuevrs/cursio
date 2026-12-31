@@ -1018,6 +1018,7 @@ pub enum Pick {
     /// the pick says how many: a Computer is never allowed by being left out of a pick.
     ComputerForWork { name: String, workers: Option<u32>, folders: Option<Vec<String>> },
     VoiceRawAudio(bool),
+    BotIcons(config::AgentIcons),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1255,6 +1256,7 @@ impl Pick {
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
             Pick::ClientPrompt(on) => one("", "client_prompt", Setting::Text(config::ClientPrompt::of(*on).word().to_string())),
             Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
+            Pick::BotIcons(icons) => one("", "bot_icons", Setting::Text(icons.word().to_string())),
             Pick::TabFacts(shown) => one("", "tab_facts", Setting::List(shown.words().into_iter().map(String::from).collect())),
             Pick::UiScale(percent) => one("", "ui_scale", Setting::Int(i64::from(config::UiScale::snapped(i64::from(*percent)).0))),
             // The system's size is what a file that says nothing has, so it takes the key out and leaves no line of its own.
@@ -3571,6 +3573,20 @@ mod tests {
         assert_eq!(Config::parse(&tight).unwrap().ui_scale, config::UiScale(125));
         let back = apply(&tight, &Pick::Density(config::Density::Comfortable).changes()).unwrap();
         assert_eq!(Config::parse(&back).unwrap().density, config::Density::Comfortable);
+    }
+
+    #[test]
+    fn bot_icons_round_trip_independently_of_agent_icons() {
+        use config::AgentIcons::{Colour, Plain};
+        assert_eq!(Config::default().bot_icons, Plain);
+        let mut text = String::from("agent_icons = \"colour\"\n[font]\nsize = 14\n");
+        assert_eq!(Config::parse(&text).unwrap().bot_icons, Plain);
+        for (look, word) in [(Colour, "colour"), (Plain, "plain")] {
+            text = apply(&text, &Pick::BotIcons(look).changes()).unwrap();
+            assert!(text.lines().any(|line| line == format!("bot_icons = \"{word}\"")));
+            let config = Config::parse(&text).unwrap();
+            assert_eq!((config.bot_icons, config.agent_icons), (look, Colour));
+        }
     }
 
     #[test]

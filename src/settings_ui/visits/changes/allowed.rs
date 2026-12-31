@@ -54,6 +54,7 @@ pub(in crate::settings_ui) const GENERAL: &[(&str, &[&str])] = &[
             "file_icons",
             "shell_icons",
             "agent_icons",
+            "bot_icons",
             "tab_icon_colour",
             "tab_icon_count",
             "tab_icon_tint",

@@ -5307,6 +5307,8 @@ pub struct Config {
     /// `plain` (a quiet tile and the logo in the text's colour, the same for every agent; what a file that says nothing gets) or `colour` (the logo in the agent's own colours on the same tile);
     /// `brand`, `tile` and `cards` are read as `colour`. What a person chose for a pane is always a coloured disc. A tab of several panes is a stack of cards in both looks.
     pub agent_icons: AgentIcons,
+    /// Bot avatars start calm (`plain`). Choosing `colour` restores their original palette independently of agent icons.
+    pub bot_icons: AgentIcons,
     /// What a tab says of itself on the card it shows when it is rested on, and under its name in a list that was asked to say it: any of
     /// `branch`, `ports`, `pr` and `last` (the last thing its agent said). Without the key, the branch and the last message on the card and
     /// NOTHING under the name in the list of tabs (one line for every row, `build130_tab_list_one_list`): a person who names the key keeps the
@@ -6124,6 +6126,7 @@ impl Default for Config {
             glass: InterfaceStyle::unsaid().is_glass(),
             tabs: TabsLayout::unsaid(),
             agent_icons: AgentIcons::default(),
+            bot_icons: AgentIcons::default(),
             tab_facts: crate::facts::Shown::default(),
             tab_facts_named: false,
             ui_scale: UiScale::default(),
@@ -7260,6 +7263,10 @@ pub const TEMPLATE: &str = r##"# Cursio settings. Everything is optional; what i
 # was) or "colour" (tinted by what the file is: Rust, Python, Markdown, a lock file ..., and a folder called src, docs, tests
 # or assets). In "colour" the Changes list also shows the icon before each name; in "calm" it has none.
 # file_icons = "calm"
+
+# Bot avatars use muted colours ("plain") or their original colours ("colour"), independently of agent_icons.
+# bot_icons = "plain"
+
 # Whether the Files panel lists what git leaves out: node_modules, target, build output, anything a .gitignore names.
 # true (the default) lists them among the other files, a little quieter, and reads a folder of them only when it is opened;
 # false leaves them out. The folder .git and the file .DS_Store are never listed. Settings, Projects has the switch Show ignored files.

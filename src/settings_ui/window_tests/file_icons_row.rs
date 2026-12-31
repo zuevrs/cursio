@@ -40,6 +40,18 @@ fn the_choice_stands_after_the_shell_icons_says_what_colour_does_and_a_press_pic
 }
 
 #[gpui_kit::test]
+fn bot_icons_can_be_changed_with_agent_icons_still_plain(cx: &mut TestAppContext) {
+    use crate::config::AgentIcons;
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    scrolled_to(cx, handle, &view, "settings-bot-icons-colour");
+    click(cx, handle, "settings-bot-icons-colour");
+    click(cx, handle, "settings-bot-icons-calm");
+    assert_eq!(*picked.borrow(), [Pick::BotIcons(AgentIcons::Colour), Pick::BotIcons(AgentIcons::Plain)]);
+    assert!(found(cx, handle, &view, "bloub").iter().any(|row| row.ends_with("/Bot avatars")));
+}
+
+#[gpui_kit::test]
 fn a_search_for_the_words_of_the_file_icons_finds_their_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["file icons", "tint type", "language extension"] {

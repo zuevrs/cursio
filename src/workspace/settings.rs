@@ -481,7 +481,7 @@ impl Workspace {
             // The head and the foot of the list are drawn in the other order from the next frame (`sidebar.rs` reads it from the config).
             cx.notify();
         }
-        if new.agent_icons != old.agent_icons {
+        if new.agent_icons != old.agent_icons || new.bot_icons != old.bot_icons {
             // The marks are drawn again, as the shell has set (it does so before it tells the windows).
             cx.notify();
         }

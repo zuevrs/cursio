@@ -194,7 +194,8 @@ impl Workspace {
         };
         let profile = one.clone();
         let theme = self.theme;
-        let owner = cx.entity().downgrade();
+        let workspace = cx.entity().downgrade();
+        let owner = workspace.clone();
         let Ok(opened) = choices::record(&file(&id)) else {
             self.say_here(tr!("The avatar was not saved").to_string(), true, cx);
             return;
@@ -235,9 +236,10 @@ impl Workspace {
                 }
             });
             // Only the children handle clicks. The menu row itself has no selection or hover fill.
-            menu.min_w(px(362.0)).max_w(px(362.0)).item(controls::menu_item(move |window, _| {
+            menu.min_w(px(362.0)).max_w(px(362.0)).item(controls::menu_item(move |window, cx| {
                 // Dropping the popup also drops the keyboard subscription.
                 let _keep = &keys;
+                let theme = workspace.read_with(cx, |view, _| view.theme).unwrap_or(theme);
                 grid(&picker, current, theme, &save, window)
             }).disabled(true))
         });

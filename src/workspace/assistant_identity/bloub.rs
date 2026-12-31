@@ -84,6 +84,8 @@ impl Preset {
     }
 
     pub(super) fn finish(self) -> usize { self.0 / SHAPES }
+    pub(crate) fn is_matrix(self) -> bool { self.finish() == 3 }
+    pub(crate) fn is_sticker(self) -> bool { self.finish() == 2 }
     pub(super) fn shape(self) -> usize { self.0 % SHAPES }
     pub(super) fn label(self) -> &'static str {
         static NAMES: std::sync::LazyLock<[String; SHAPES]> = std::sync::LazyLock::new(|| {
@@ -160,6 +162,68 @@ mod tests {
             }
         }
         assert_eq!(next, PACK.len());
+    }
+
+    #[test]
+    fn every_bloub_pose_keeps_its_mask_and_expression_in_both_looks() {
+        use crate::widgets::tint_bloub;
+        // Test actual relative luminance in linear light, including the darkest poses.
+        let linear: [f32; 256] = std::array::from_fn(|i| {
+            let channel = i as f32 / 255.0;
+            if channel <= 0.04045 { channel / 12.92 } else { ((channel + 0.055) / 1.055).powf(2.4) }
+        });
+        let luminance = |[r, g, b, _]: [u8; 4]| {
+            0.2126 * linear[r as usize] + 0.7152 * linear[g as usize] + 0.0722 * linear[b as usize]
+        };
+        let chroma = |[r, g, b, _]: [u8; 4]| (r.max(g).max(b) - r.min(g).min(b)) as u32;
+        for i in 0..COUNT {
+            let preset = Preset(i);
+            for index in 0..FRAMES {
+                let source = image::load_from_memory(preset.png(index).unwrap()).unwrap().into_rgba8();
+                for dark in [false, true] {
+                    let mut colour = source.clone();
+                    let mut calm = source.clone();
+                    tint_bloub(&mut colour, preset, false, dark);
+                    tint_bloub(&mut calm, preset, true, dark);
+                    if !dark || !preset.is_matrix() { assert_eq!(colour, source); }
+                    let (mut original, mut muted) = (0, 0);
+                    let (mut eyes, mut body) = (0, 0);
+                    let (mut light, mut quiet, mut glow) = (0.0, 0.0, 0.0);
+                    for ((raw, full), plain) in source.pixels().zip(colour.pixels()).zip(calm.pixels()) {
+                        let [r, g, b, a] = raw.0;
+                        assert_eq!((full[3], plain[3]), (a, a));
+                        if a == 0 { continue }
+                        original += chroma(full.0);
+                        muted += chroma(plain.0);
+                        if a < 240 { continue }
+                        let peak = r.max(g).max(b);
+                        let eye = match preset.finish() {
+                            2 => peak <= 60,
+                            3 => peak >= 190,
+                            _ => r.min(g).min(b) >= 245,
+                        };
+                        if eye {
+                            eyes += 1;
+                            if preset.is_matrix() {
+                                assert_eq!(raw, full);
+                                glow += luminance(full.0);
+                            }
+                            assert!(if dark { luminance(plain.0) > 0.8 } else { luminance(plain.0) < 0.04 });
+                        } else if preset.is_matrix() && peak <= 60 {
+                            light += luminance(full.0);
+                            quiet += luminance(plain.0);
+                            body += 1;
+                        }
+                    }
+                    assert!(eyes > 0, "{preset:?} frame {index} has no eye samples");
+                    assert!(muted * 4 <= original, "{preset:?} frame {index}: {muted} vs {original}");
+                    if dark && preset.is_matrix() {
+                        assert!(body > 0 && light.min(quiet) / body as f32 >= 0.22, "{preset:?} frame {index}");
+                        assert!(glow / eyes as f32 > light / body as f32, "{preset:?} frame {index} lost its glow");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

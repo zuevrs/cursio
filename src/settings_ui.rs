@@ -5092,6 +5092,7 @@ impl SettingsView {
                 (tr!(rail_page::COLOUR_ROW.0), tr!(rail_page::COLOUR_ROW.1).to_string(), rail_page::COLOUR_ROW.2, None),
                 (tr!(rail_page::SHELL_ROW.0), tr!(rail_page::SHELL_ROW.1).to_string(), rail_page::SHELL_ROW.2, None),
                 (tr!("File icons"), tr!(terminal_page::FILE_ICONS_ABOUT).to_string(), terminal_page::FILE_ICONS_WORDS, None),
+                (tr!("Bot avatars"), String::new(), terminal_page::BOT_ICONS_WORDS, None),
                 // The colour of the pictures on the tab icons, right after them (b3324).
                 (tr!("Tab icon tint"), tr!(terminal_page::TAB_ICON_TINT_ABOUT).to_string(), terminal_page::TAB_ICON_TINT_WORDS, None),
                 // How many pane icons a tab shows, the last row of the card (b3483).
