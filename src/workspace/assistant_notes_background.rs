@@ -48,6 +48,34 @@ use crate::assistants::snapshot::Snapshot;
 use crate::design::{self, Tone, card as anatomy};
 use crate::controls;
 
+/// The service check has its own clock. Local findings never turn a failed
+/// connection green, and a retry sends no Project or Thread data.
+pub(super) fn model_status(state: crate::assistant_space::look_around::assist::Status, now: i64) -> String {
+    use crate::assistant_space::look_around::assist::Failure;
+    let mut parts = Vec::new();
+    if state.checking {
+        parts.push(tr!("Checking…").to_owned());
+    } else if let Some(error) = state.failure {
+        parts.push(match error {
+            Failure::Timeout => tr!("Timed out").to_owned(),
+            Failure::Http(code) => sentence(&tr_f!("the server answered {code}", code = code)),
+            Failure::Transport => tr!("Not connected").to_owned(),
+            Failure::Invalid => tr!("Check failed").to_owned(),
+        });
+        if let Some(wait) = state.retry.and_then(|retry| retry.checked_duration_since(std::time::Instant::now())) {
+            parts.push(tr_f!("Wait {time}", time = crate::elapsed::span(wait.as_secs() as i64 + 1)));
+        }
+    } else if state.success.is_some() {
+        parts.push(tr!("Ready").to_owned());
+    } else {
+        parts.push(tr!("Not checked yet").to_owned());
+    }
+    if let Some(at) = state.success {
+        parts.push(tr_f!("Checked {when}", when = crate::elapsed::ago(now.saturating_sub(at).max(0))));
+    }
+    parts.join(" · ")
+}
+
 const INSPECT: &str = tr_const!("Inspect recent Project changes and report risks and follow-up checks. Do not change files.");
 
 fn inspect_tasks() -> [&'static str; 2] {

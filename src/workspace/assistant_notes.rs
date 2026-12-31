@@ -2738,6 +2738,33 @@ impl Workspace {
         }
     }
 
+    fn set_model_assist(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref() else { return };
+        let owner = card.id.clone();
+        if enabled && (look::assist::endpoint().is_none() || crate::assistant_availability::paused(owner.as_str())) { return }
+        self.edit_activity(cx, |s, _, _| {
+            if !enabled { look::assist::revoke(&owner); }
+            s.llm_assist = enabled;
+            Ok(())
+        });
+    }
+
+    fn retry_model_assist(&mut self, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background && c.activity.data.llm_assist)
+            else { return };
+        if self.machine.is_some() { return }
+        let people = self.assistants.store.inspect();
+        let Some(place) = card.project().and_then(|p| look::grant(&people, &card.id, p)) else { return };
+        if card.activity.scope.as_ref() != Some(&look::key(place)) { return }
+        let Some(runner) = look::assist::Runner::configured(&card.id) else { return };
+        let work = cx.background_executor().spawn(async move { runner.retry() });
+        cx.spawn(async move |this, cx| {
+            work.await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }).detach();
+        cx.notify();
+    }
+
     fn look_section(&self, card: &Card, board: &Board, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let data = &card.activity.data;
@@ -2764,14 +2791,41 @@ impl Workspace {
             }));
         let mut rows = vec![anatomy::row(&theme, tr!("Look around"), Some(tr!("Reads its folder and suggests what to do next").into()),
             probe::named(cadence, || "bot-look-cadence".into())).into_any_element()];
-        // Neither the folder scan nor quote capture has a model runner. A saved opt-in can still be withdrawn.
-        let status = probe::named(anatomy::sub(theme.text_dim).child(tr!("Unavailable")), || "bot-look-llm-on".into());
-        let llm = div().flex().items_center().gap(px(design::SM)).child(status)
-            .when(data.llm_assist, |row| row.child(self.notes_chip("bot-look-llm-off".into(), tr!("Off"), cx,
-                |this, _, cx| this.edit_activity(cx, |s, _, _| { s.llm_assist = false; Ok(()) }))));
-        rows.push(anatomy::row(&theme, tr!("Use small model"), Some(tr!("Local checks and quoted memory drafts only").into()),
-            probe::named(llm, || "bot-look-llm-assist".into())).into_any_element());
         let now = self.notes_now();
+        let endpoint = look::assist::endpoint();
+        let state = look::assist::status(&card.id);
+        let mut llm = div().flex().items_center().gap(px(design::SM));
+        if data.llm_assist && endpoint.is_some() && state.failure.is_some() && !state.checking && !paused {
+            llm = llm.child(self.notes_chip("bot-look-llm-retry".into(), tr!("Retry"), cx,
+                |this, _, cx| this.retry_model_assist(cx)));
+        }
+        if data.llm_assist {
+            llm = llm.child(self.notes_chip("bot-look-llm-off".into(), tr!("Disable"), cx,
+                |this, _, cx| this.set_model_assist(false, cx)));
+        } else if endpoint.is_some() && !paused {
+            llm = llm.child(self.notes_chip("bot-look-llm-on".into(), tr!("Enable"), cx,
+                |this, _, cx| this.set_model_assist(true, cx)));
+        } else {
+            llm = llm.child(probe::named(anatomy::sub(theme.text_dim).child(tr!("Unavailable")), || "bot-look-llm-on".into()));
+        }
+        let hint = if endpoint.is_none() {
+            tr!("Local checks and quoted memory drafts only").to_owned()
+        } else if paused {
+            tr!("This assistant is paused").to_owned()
+        } else if !data.llm_assist {
+            tr!("Off").to_owned()
+        } else {
+            super::assistant_notes_background::model_status(state, now)
+        };
+        rows.push(anatomy::row(&theme, tr!("Use small model"), Some(hint),
+            probe::named(llm, || "bot-look-llm-assist".into())).into_any_element());
+        if let Some(endpoint) = endpoint {
+            let scope = [tr!("Prompt"), tr!("File name or relative path in this folder"), tr!("Commits"),
+                tr!("Tasks"), tr!("Your messages")].join(" · ");
+            rows.push(anatomy::footnote(&theme, format!("{} · {}
+{scope}", endpoint.host, endpoint.model))
+                .pb(px(design::SM)).into_any_element());
+        }
         let mut times = Vec::new();
         if let Some(at) = board.last {
             times.push(tr_f!("Last looked {age}", age = crate::elapsed::ago(now.saturating_sub(at).max(0))));

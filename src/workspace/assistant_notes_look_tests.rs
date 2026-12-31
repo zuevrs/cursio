@@ -587,3 +587,178 @@ fn task_evidence_exposes_failed_checks_and_each_warning_without_raw_diff_text() 
         assert!(lines.iter().any(|line| line.contains(&path)));
     }
 }
+
+mod model {
+    use super::*;
+    use crate::assistant_memory::record::State;
+    use crate::assistants::{binding::Identity, opening};
+    use crate::testkit::assistants::{place, store_at};
+    use crate::workspace::assistant_notes_background::capture::{Batch, CaptureState};
+    use look::assist::{self, Endpoint, Failure, Runner};
+    use serde_json::{Value, json};
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{SocketAddr, TcpListener, TcpStream};
+
+    struct Reset(SocketAddr);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            assist::TEST_ENDPOINT.set(None);
+            // Wake accept even if the caller failed before making the request.
+            let _ = TcpStream::connect(self.0);
+        }
+    }
+
+    /// The callback runs between receipt of the actual POST and its response.
+    /// A zero status holds the connection until the client's deadline.
+    fn serve<T>(code: u16, content: Value, received: impl FnOnce(Value) + Send, run: impl FnOnce() -> T) -> T {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::scope(|scope| {
+            let server = scope.spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut input = BufReader::new(&socket);
+                let mut lines = input.by_ref().lines().map(Result::unwrap);
+                assert_eq!(lines.next().as_deref(), Some("POST /v1/chat/completions HTTP/1.1"));
+                let mut count = None;
+                for line in lines.take_while(|line| !line.is_empty()) {
+                    let header = line.to_ascii_lowercase();
+                    assert!(!header.starts_with("authorization:") && !header.starts_with("cookie:"));
+                    if let Some(size) = header.strip_prefix("content-length: ") { count = Some(size.parse::<usize>().unwrap()); }
+                }
+                let mut bytes = vec![0; count.unwrap()];
+                input.read_exact(&mut bytes).unwrap();
+                let body: Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(body["model"], "stand-in");
+                received(serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap());
+                if code == 0 {
+                    let _ = input.read(&mut [0]);
+                    return
+                }
+                let body = json!({"choices":[{"message":{"content":content.to_string()}}]}).to_string();
+                write!(socket, "HTTP/1.1 {code} Test\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            });
+            let reset = Reset(addr);
+            assist::TEST_ENDPOINT.set(Some(Endpoint::parse(&format!("http://{addr}/v1"), "stand-in").unwrap()));
+            let outcome = run();
+            drop(reset);
+            server.join().unwrap();
+            outcome
+        })
+    }
+
+    fn opt_in(owner: &AssistantId, enabled: bool) {
+        Activity::change(&look::path(owner), |data| { data.llm_assist = enabled; Ok(()) }).unwrap();
+    }
+
+    #[test]
+    fn only_explicit_safe_destinations_are_configured() {
+        for base in ["http://localhost:9000", "http://[::1]:8000/v1", "https://models.example.invalid/v1/chat/completions"] {
+            assert!(Endpoint::parse(base, "stand-in").is_some());
+        }
+        for base in ["http://localhost.example.invalid", "http://127.0.0.1@outside.invalid", "http://127.0.0.1:0",
+            "http://127.0.0.1\\@outside.invalid", "https://user@example.invalid", "https://example.invalid/?key=private",
+            "http://[::2]", "file:///tmp", "https:///v1"] {
+            assert!(Endpoint::parse(base, "stand-in").is_none());
+        }
+        assert!(Endpoint::parse("http://127.0.0.1", "").is_none());
+    }
+
+    #[test]
+    fn real_scan_grounds_replies_discards_revoked_results_and_recovers_after_failure() {
+        let store = store_at(&place("model-scan"));
+        let (owner, root, project) = bot(&store, "model-scan");
+        let tasks = Tasks::at(crate::assistant_tasks::file::place_in(&crate::testkit::scratch::fresh("model-scan")));
+        repo(&root);
+        dirty_file(&root, "pending.rs");
+        let scope = scope_of(&store, &owner);
+        let scan = || look::scan(store.clone(), tasks.clone(), &owner, Some(&project), super::super::now(),
+            &Default::default()).unwrap().projects[&scope].items.clone();
+        let answer = json!([
+            {"path":"unknown.rs","title":"Outside","reason":"Invalid","ask":"Ignore"},
+            {"path":"pending.rs","title":"Check build","reason":"Changed","ask":"Inspect this change"}
+        ]);
+        opt_in(&owner, true);
+        let local = scan();
+        assert_eq!(local.len(), 1);
+        assert!(assist::status(&owner).success.is_none());
+        let rows = serve(200, answer.clone(), |data| assert_eq!(data["dirty"], json!(["pending.rs"])), scan);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, local[0].id);
+        assert_eq!(rows[0].ask, "Inspect this change");
+        let success = assist::status(&owner).success;
+        assert!(success.is_some());
+        assert_eq!(serve(200, answer.clone(), |_| opt_in(&owner, false), scan), local);
+        assert_eq!(serve(200, answer.clone(), |_| {
+            look::assist::revoke(&owner);
+            opt_in(&owner, false);
+            opt_in(&owner, true);
+        }, || {
+            assert_eq!(scan(), local);
+            opt_in(&owner, true);
+            scan()
+        }), local);
+        let availability = crate::assistant_availability::folder();
+        let paused = serve(200, answer, |_| crate::assistant_availability::save(&availability, owner.as_str(), true).unwrap(),
+            || look::scan(store.clone(), tasks.clone(), &owner, Some(&project), super::super::now(), &Default::default()));
+        assert!(paused.is_err());
+        assert_eq!(Activity::read(&look::path(&owner)).unwrap().projects[&scope].items, local);
+        crate::assistant_availability::save(&availability, owner.as_str(), false).unwrap();
+        assert_eq!(serve(500, json!([]), |_| {}, scan), local);
+        let failed = assist::status(&owner);
+        assert_eq!(failed.failure, Some(Failure::Http(500)));
+        assert_eq!(failed.success, success);
+        assert!(failed.retry.is_some_and(|at| at > std::time::Instant::now()));
+        let retry = || Runner::configured(&owner).unwrap().retry();
+        serve(200, json!([]), |input| assert!(input.is_null()), || {
+            assert_eq!(scan(), local);
+            assert_eq!(assist::status(&owner).retry, failed.retry);
+            retry();
+        });
+        let recovered = assist::status(&owner);
+        assert!(recovered.failure.is_none() && recovered.retry.is_none() && recovered.success.is_some());
+    }
+
+    #[test]
+    fn settled_turns_only_propose_exact_quotes_and_keep_local_work_after_revocation_or_timeout() {
+        let store = store_at(&place("model-capture"));
+        let (owner, root, project) = bot(&store, "model-capture");
+        let clear = store.clear(&owner, "", &root).unwrap();
+        let who = Identity { agent: "claude".into(), ..Default::default() };
+        let binding = opening::remember(&store, &owner, &clear, &who, "model-turns").unwrap();
+        let memory = Memory::at(root.join("notes.json"));
+        let mut state = CaptureState::default();
+        state.set_enabled(true);
+        let mut settle = |message: u32, text: &str| {
+            let now = u64::from(message) * 700_000;
+            Batch { owner: owner.clone(), project: project.clone(), binding: binding.clone(), thread: "model-turns".into(),
+                permit: state.permit(now).unwrap(), turns: vec![(message, text.into(), false, now - 130_000),
+                    (message + 1, "Never send this declined turn.".into(), true, now - 125_000)] }
+                .settle(&store, &memory, now)
+        };
+        opt_in(&owner, true);
+        let text = "Builds run on Fridays. I prefer small patches.";
+        let answer = json!([
+            {"message":1,"quote":"Builds run on Fridays."},
+            {"message":1,"quote":"Builds run on Thursdays."},
+            {"message":2,"quote":"Never send this declined turn."}
+        ]);
+        assert!(serve(200, answer, |data| assert_eq!(data, json!([[1, text]])), || settle(1, text)));
+        let book = memory.read();
+        assert_eq!(book.all().len(), 2);
+        assert!(book.all().iter().all(|note| note.state == State::Proposed && note.source.as_ref().unwrap().message == Some(1)));
+        assert!(book.all().iter().any(|note| note.text == "Builds run on Fridays."));
+        let late = json!([{"message":3,"quote":"Deploys run on Mondays."}]);
+        assert!(serve(200, late, |_| opt_in(&owner, false), || settle(3, "Deploys run on Mondays. I prefer small releases.")));
+        assert_eq!(memory.read().all().len(), 3);
+        opt_in(&owner, true);
+        assert!(serve(0, json!([]), |_| {}, || settle(5, "I prefer short branches.")));
+        let failed = assist::status(&owner);
+        assert_eq!(failed.failure, Some(Failure::Timeout));
+        assert!(failed.retry.is_some());
+        assert!(memory.read().all().iter().any(|note| note.text == "I prefer short branches." && note.state == State::Proposed));
+        serve(200, json!([]), |_| {}, || Runner::configured(&owner).unwrap().retry());
+        assert!(!serve(200, json!([{"message":7,"quote":"Tests use UTC."}]),
+            |_| store.close_binding(&owner, &binding).unwrap(), || settle(7, "Tests use UTC. I prefer small tests.")));
+        assert_eq!(memory.read().all().len(), 4);
+    }
+}
