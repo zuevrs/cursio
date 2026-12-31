@@ -13875,3 +13875,8 @@ Stop showing (Esc ×2)	Остановить показ (Esc ×2)
 Local checks and quoted memory drafts only	Только локальные проверки и черновики памяти из цитат
 From template / Import…	Из шаблона / Импорт…
 Unread Room messages	Непрочитанные сообщения в комнате
+Parallel tasks	Параллельные задачи
+Routing paths	Пути маршрутизации
+Create bot and install catalog skills	Создать бота и установить навыки из каталога
+Only enabled skill names are shared. Installation uses the local catalog.	Передаются только имена включённых навыков. Установка выполняется из локального каталога.
+Delivery unconfirmed. Check the channel manually before replying.	Доставка не подтверждена. Проверьте канал вручную перед ответом.

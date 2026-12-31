@@ -95,7 +95,6 @@ impl BotPackage {
         let bytes = serde_json::to_vec(self).map_err(|_| invalid())?;
         if bytes.len() > LIMIT { return Err(Fault::TooBig) }
         if !clean(&json!(self)) || self.connectors.inherit_host_mcp_servers || !self.connectors.host_mcp_allowlist.is_empty()
-            || self.connectors.servers.iter().any(|server| !server.env_var_names.iter().all(|name| channels::variable(name)))
             || self.skills.len() > 64 || self.skills.iter().any(|name| name.is_empty() || name.len() > 64
                 || name.starts_with('-') || name.ends_with('-') || name.contains("--")
                 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
