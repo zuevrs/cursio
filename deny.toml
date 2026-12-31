@@ -36,6 +36,9 @@ ignore = [
     { id = "RUSTSEC-2026-0371", reason = "`zbus_names`, unmaintained (merged into zbus 6): comes with gpui-pre-linux, through accesskit_unix and atspi; Linux only" },
     { id = "RUSTSEC-2026-0372", reason = "`zvariant_derive`, unmaintained (merged into zbus 6): comes with gpui-pre-linux, through zvariant; Linux only" },
     { id = "RUSTSEC-2026-0543", reason = "`chrono`, unmaintained (all versions): comes with gpui-base, gpui-component and gpui-pre, none of it is ours; the advisory names jiff and time as the ways out, and GPUI has to take one" },
+    { id = "RUSTSEC-2026-0724", reason = "`zbus` 5.19.0: comes with gpui-pre-linux and gpui-fast-linux through accesskit_unix, atspi and oo7; Linux GUI only, never linked into macOS, Windows or Linux headless builds" },
+    { id = "RUSTSEC-2026-0740", reason = "`zbus` 5.19.0: comes with gpui-pre-linux and gpui-fast-linux through accesskit_unix, atspi and oo7; Linux GUI only, never linked into macOS, Windows or Linux headless builds" },
+    { id = "RUSTSEC-2026-0741", reason = "`zvariant` 5.15.0: comes with gpui-pre-linux and gpui-fast-linux through zbus; Linux GUI only, never linked into macOS, Windows or Linux headless builds" },
 ]
 
 [licenses]
@@ -63,6 +66,7 @@ confidence-threshold = 0.9
 # said, and not failed on.
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true
 highlight = "all"
 
 [sources]

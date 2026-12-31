@@ -37,7 +37,7 @@ Take `Cursio-<version>-arm64.dmg` from the [Releases page](https://github.com/zu
 Intel Macs are not supported. A release has a build for Macs with an Intel processor only when `Cursio-<version>-x86_64.dmg` is on its page, and that file is made when someone asks for it.
 Intel Mac or Windows on ARM? Open an issue on the [Issues page](https://github.com/zuevrs/cursio/issues). Cursio has not been tried on either, so you would be the first, and how many people ask tells us whether to build for them.
 
-This is an alpha (`0.1.0-alpha.14`), free under the [Apache-2.0](LICENSE) licence, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet, so macOS stops the first open once. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
+This is an alpha (`0.1.0-alpha.15`), free under the [Apache-2.0](LICENSE) licence, and [NOTICES.md](NOTICES.md) has the licences of the software inside the app. It is not signed with an Apple developer account yet, so macOS stops the first open once. The coding agents are not in the app: install the ones you use, and Cursio finds them on your Mac.
 
 The [install guide](docs/INSTALL.md) has the steps that let the first open through. It also says what to do if you opened Cursio from the disk image, already have a copy, or have no agent installed yet.
 

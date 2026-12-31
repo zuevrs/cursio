@@ -2,6 +2,35 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.15 - 2026-12-31
+
+### In short
+
+- Bots gain memory, Rooms, channels, templates, direct file editing and SSH Computers
+- Voice and screen sharing add a floating HUD, resident speech and faster interruption
+- Files opens as a clean opaque sheet with adaptive preview and dock resize
+- Antigravity shows Gemini and Other models limits separately with pace and reset
+
+### Bots and Rooms
+
+- Bots carry `SOUL.md` persona notes through Threads, Rooms and compaction, with approval-only memory drafts, memory pinning, standing-rule editing, parallel task limits and scoped `Stop all`
+- Multi-bot Rooms share the Thread composer margins, multiline input, attachments, dictation, `@file` mentions, `/` commands, follow-up queue, inline approvals, per-speaker Stop and `/compact`
+- Bot creation offers 23 templates, portable package export and import with catalog skill installation, per-bot MCP connectors with collision and header diagnostics, authenticated Webhook ingress and reviewed callbacks, opt-in small-model assistance for Look Around and Auto-Memory, and external channel inbox controls for Telegram, Slack, Discord, GitHub and Linear
+- Bot Threads stay in a stable order with Home routing, agent and model markers, full row menus on every Thread, direct file editing and creation in Bot Files, horizontal `Bots` menu parity, and five avatar styles including Mono dark and high-contrast Matrix
+- Personal bots can target a configured SSH Computer with verified remote launch, targeted reconnect recovery, scoped remote folder checks and versioned `SOUL.md` conflict handling
+
+### Voice and screen sharing
+
+- Screen sharing adds a floating control HUD with action highlights, trail, one-click `Share & Talk`, global shortcut support, strict risk-block enforcement, Chromium and Electron accessibility wake, hover continuity, safer gesture interruption and HWND-isolated Windows Graphics Capture on Windows
+- Voice adds a resident on-device transcription helper on Mac, faster verified speaker barge-in, non-muting stop controls in hands-free mode, warm Piper speech reuse across sentences on Mac, and verified WASAPI acoustic echo cancellation checks on Windows
+- Windows builds recover locked plugin copy retries and DPI-accurate picture cropping, and align visual scroll units and passive overlay exclusion
+
+### The window
+
+- Floating Files uses a solid sheet surface with a single header row, adaptive compact or two-column preview, notice clearance and dock drag-resize for both regular and bot Files
+- Antigravity tracks Gemini and Other models quotas independently in the plan card, ring and sidebar
+- The sidebar footer restores separate update icons, and tab and sidebar header hover states align
+
 ## 0.1.0-alpha.14 - 2026-12-15
 
 ### In short
