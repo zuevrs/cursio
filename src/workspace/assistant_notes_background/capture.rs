@@ -146,6 +146,67 @@ mod tests {
         assert!(memory.read().all().is_empty());
     }
 
+    struct Fake(std::cell::Cell<usize>);
+    impl MemoryAssist for Fake {
+        fn extract(&self, turns: &[(u32, String)], titles: &[String]) -> Result<Vec<MemoryDraft>, String> {
+            self.0.set(self.0.get() + 1);
+            assert!(turns.len() <= 8 && turns.iter().all(|(_, t)| t.len() <= 1024));
+            assert!(titles.len() <= 32 && titles.iter().all(|t| t.len() <= 128));
+            assert!(!format!("{turns:?}{titles:?}").contains("canary"));
+            Ok([(1, ""), (1, "Invented decision"), (2, "Builds run on Fridays."), (1, "token=canary"),
+                (1, "Builds run on Fridays."), (1, "Builds run on Fridays."), (2, "Tests use UTC."),
+                (3, "Releases need review."), (4, "Keep the logs."), (5, "Use small patches.")]
+                .into_iter().map(|(message, quote)| MemoryDraft { message, quote: quote.into() }).collect())
+        }
+    }
+
+    #[test]
+    fn only_known_verbatim_quotes_from_safe_turns_are_eligible() {
+        let runner = Fake(Default::default());
+        let long = "x".repeat(2000);
+        let mut turns = ["Builds run on Fridays.", "Tests use UTC.", "Releases need review.", "Keep the logs.",
+            "Use small patches.", "token=canary", "canary", &long, "other text", "more text", "last turn"]
+            .into_iter().enumerate().map(|(i, text)| UserTurn { message: i as u32 + 1, text, declined: i == 6 }).collect::<Vec<_>>();
+        let mut known = vec!["token=canary".into(); 33];
+        known.push("TESTS use UTC!".into());
+        assert!(extract_with_assist(false, Some(&runner), &turns, &known).is_empty());
+        assert!(extract_with_assist(true, None, &turns, &known).is_empty());
+        assert_eq!(runner.0.get(), 0);
+        let drafts = extract_with_assist(true, Some(&runner), &turns, &known);
+        assert_eq!(drafts.iter().map(|d| d.message).collect::<Vec<_>>(), [1, 3, 4]);
+        turns[0].declined = true;
+        assert!(extract_with_assist(true, Some(&runner), &turns, &known).iter().all(|d| d.message != 1));
+    }
+
+    #[test]
+    fn model_quotes_go_through_the_same_pending_review_and_cooldown() {
+        use crate::assistants::{binding::Identity, opening};
+        use crate::testkit::assistants as made;
+        let root = crate::os_fs::canonical(&crate::testkit::scratch::fresh("model-review")).unwrap();
+        let store = made::store_at(&made::place("model-review"));
+        let owner = store.create(made::of_project("Mira", &root.to_string_lossy())).unwrap();
+        let place = store.clear(&owner, "", &root).unwrap();
+        let who = Identity { agent: "claude".into(), ..Default::default() };
+        let binding = opening::remember(&store, &owner, &place, &who, "turns").unwrap();
+        let memory = Memory::at(root.join("notes.json"));
+        let cursor = CaptureCursor::new(&root.join("cursor"), &binding, "turns");
+        let mut state = CaptureState::default();
+        state.set_enabled(true);
+        let runner = Fake(Default::default());
+        let batch = |permit| Batch { owner: owner.clone(), project: place.project.clone(), binding: binding.clone(),
+            thread: "turns".into(), permit, turns: vec![(1, "Builds run on Fridays.".into(), false, 1),
+                (2, "Thanks".into(), false, 2), (3, "Next step".into(), false, 3)] };
+        for (now, changed) in [(10, false), (130000, true), (140000, false)] {
+            assert_eq!(batch(state.permit(now).unwrap()).review_with_assist(&store, &memory, now, &cursor,
+                Some(&runner), || true), changed);
+        }
+        assert_eq!(runner.0.get(), 1);
+        let book = memory.read();
+        let [note] = book.all() else { panic!("one grounded note") };
+        assert_eq!(note.state, crate::assistant_memory::record::State::Proposed);
+        assert_eq!(note.source.as_ref().unwrap().message, Some(1));
+    }
+
     #[test]
     fn cancelled_work_stays_cancelled_after_reenable_or_close() {
         let mut state = CaptureState::default();
@@ -165,6 +226,45 @@ mod tests {
 use crate::assistant_memory::{capture::{CaptureCursor, CaptureWindow, UserTurn}, readd_guard::ReaddGuard, record::Source, scope::Anchor};
 use crate::assistants::id::{AssistantId, BindingId, ProjectId};
 
+use crate::assistant_memory::{words, store::Memory};
+use crate::assistants::store::Store;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct MemoryDraft {
+    pub message: u32,
+    pub quote: String,
+}
+
+pub trait MemoryAssist {
+    fn extract(&self, turns: &[(u32, String)], known_titles: &[String]) -> Result<Vec<MemoryDraft>, String>;
+}
+
+fn normalized(text: &str) -> String {
+    words::key(text).trim_end_matches(['.', '!', '。']).trim_end().to_owned()
+}
+
+/// A runner can select quotes, never supply new wording or an approval.
+pub fn extract_with_assist(llm_assist: bool, runner: Option<&dyn MemoryAssist>, turns: &[UserTurn<'_>],
+    known: &[String]) -> Vec<MemoryDraft>
+{
+    use crate::{assistants::channels::scrub, graphemes};
+    let Some(runner) = runner.filter(|_| llm_assist) else { return Vec::new() };
+    let excerpt: Vec<_> = turns.iter().filter(|t| !t.declined && t.message > 0 && t.message <= 1_000_000
+        && t.text.len() <= 8192 && !t.text.trim().is_empty() && !t.text.contains(['\n', '\r', '`', '\u{2028}', '\u{2029}'])
+        && scrub(t.text) == t.text && crate::report::redact(t.text) == t.text)
+        .take(8).map(|t| (t.message, graphemes::head_bytes(t.text, 1024).to_owned())).collect();
+    if excerpt.is_empty() { return Vec::new() }
+    let titles = known.iter().take(32).map(|title| graphemes::head_bytes(&scrub(title), 128).to_owned()).collect::<Vec<_>>();
+    let mut seen: std::collections::HashSet<_> = known.iter().map(|text| normalized(text)).collect();
+    runner.extract(&excerpt, &titles).unwrap_or_default().into_iter().take(24).filter(|draft| {
+        let q = draft.quote.as_str();
+        q.len() <= 1024 && graphemes::clusters(q).nth(7).is_some() && q.contains(char::is_alphanumeric)
+            && !q.ends_with('?') && scrub(q) == q && words::clean(q).is_ok_and(|clean| clean == q)
+            && excerpt.iter().any(|(n, text)| *n == draft.message && text.contains(q))
+            && seen.insert(normalized(q))
+    }).take(3).collect()
+}
+
 pub(crate) struct Batch {
     pub owner: AssistantId,
     pub project: ProjectId,
@@ -175,13 +275,40 @@ pub(crate) struct Batch {
 }
 
 impl Batch {
-    pub(crate) fn settle(self, people: &crate::assistants::store::Store, memory: &crate::assistant_memory::store::Memory, now: u64) -> bool {
-        let cursor = CaptureCursor::new(&crate::config::data_dir().join("assistant-capture"), &self.binding, &self.thread);
-        self.review(people, memory, now, &cursor)
+    pub(crate) fn settle(self, people: &Store, memory: &Memory, now: u64) -> bool {
+        self.settle_with_assist(people, memory, now, None)
     }
 
-    fn review(self, people: &crate::assistants::store::Store, memory: &crate::assistant_memory::store::Memory,
-        now: u64, cursor: &CaptureCursor) -> bool
+    pub(crate) fn settle_with_assist(self, people: &Store, memory: &Memory, now: u64, runner: Option<&dyn MemoryAssist>) -> bool {
+        let cursor = CaptureCursor::new(&crate::config::data_dir().join("assistant-capture"), &self.binding, &self.thread);
+        let activity = crate::assistant_space::look_around::path(&self.owner);
+        self.review_with_assist(people, memory, now, &cursor, runner, || {
+            crate::assistant_space::activity::Activity::read(&activity).is_ok_and(|s| s.llm_assist)
+        })
+    }
+
+    #[cfg(test)]
+    fn review(self, people: &Store, memory: &Memory, now: u64, cursor: &CaptureCursor) -> bool {
+        self.review_with_assist(people, memory, now, cursor, None, || false)
+    }
+
+    fn source(&self, people: &Store) -> Result<(Anchor, String), crate::assistant_memory::Fault> {
+        let base = people.inspect();
+        let stale = || crate::assistant_memory::Fault::Scope("capture source changed");
+        let (owner, tie) = base.sole_holder_of(&self.thread).filter(|(owner, tie)| {
+            owner.id == self.owner && tie.id == self.binding && tie.project == self.project
+                && tie.part == super::Part::Talks && tie.who.host.is_empty() && tie.is_active()
+                && owner.thread_seat(tie).is_some_and(|seat| seat.agent == tie.who.agent)
+        }).ok_or_else(stale)?;
+        let grant = owner.bound_folder(&self.project).ok_or_else(stale)?;
+        if !owner.check_use("", std::path::Path::new(&grant.root)).is_ok_and(|place| place.project == self.project) {
+            return Err(stale());
+        }
+        Ok((Anchor::check(&base, &self.owner, &self.project)?, tie.who.agent.clone()))
+    }
+
+    fn review_with_assist(self, people: &Store, memory: &Memory, now: u64, cursor: &CaptureCursor,
+        runner: Option<&dyn MemoryAssist>, opted_in: impl Fn() -> bool) -> bool
     {
         let (turns, times): (Vec<_>, Vec<_>) = self.turns.iter().map(|&(message, ref text, declined, at)|
             (UserTurn { message, text, declined }, at)).unzip();
@@ -189,30 +316,31 @@ impl Batch {
         let window = CaptureWindow { turns: &turns, last_activity_ms, now_ms: now, running: false };
         let mut changed = false;
         let result = cursor.review_settled(window, &times, || self.permit.enabled(), |notes| {
+            // Run once per settled batch, before taking the memory write lock.
+            let mut drafts = Vec::new();
+            if runner.is_some() && notes.len() < 8 && self.permit.enabled() && opted_in() && self.source(people).is_ok() {
+                let book = memory.inspect();
+                let mut known = book.of(&self.owner, &self.project).map(|d| d.text.clone()).collect::<Vec<_>>();
+                known.extend(notes.iter().map(|n| n.text().to_owned()));
+                let fresh = turns.iter().zip(&times).filter(|&(_, &at)| at <= now && now - at < 86_400_000)
+                    .map(|(turn, _)| *turn).collect::<Vec<_>>();
+                drafts = extract_with_assist(self.permit.enabled() && opted_in(), runner, &fresh, &known);
+            }
             changed = memory.change(|book, at| {
-                let base = people.inspect();
                 let stale = || crate::assistant_memory::Fault::Scope("capture source changed");
-                let (owner, tie) = base.sole_holder_of(&self.thread).filter(|(owner, tie)| {
-                    owner.id == self.owner && tie.id == self.binding && tie.project == self.project
-                        && tie.part == super::Part::Talks && tie.who.host.is_empty() && tie.is_active()
-                        && owner.thread_seat(tie).is_some_and(|seat| seat.agent == tie.who.agent)
-                }).ok_or_else(stale)?;
-                let grant = owner.bound_folder(&self.project).ok_or_else(stale)?;
-                if !owner.check_use("", std::path::Path::new(&grant.root)).is_ok_and(|place| place.project == self.project) {
-                    return Err(stale());
-                }
-                let anchor = Anchor::check(&base, &self.owner, &self.project)?;
+                let (anchor, agent) = self.source(people)?;
+                if !drafts.is_empty() && !opted_in() { drafts.clear(); }
                 let mut added = false;
-                for note in notes {
+                let local = notes.iter().filter(|note| note.text() == note.quote()).map(|n| (n.message(), n.text()));
+                let extra = drafts.iter().map(|n| (n.message, n.quote.as_str()));
+                for (message, text) in local.chain(extra).take(8) {
                     if !self.permit.enabled() { return Err(stale()) }
-                    // The stored line is also what the person reviews. Skip
-                    // a quote if text normalization would alter their words.
-                    if note.text() != note.quote() || ReaddGuard::new(book, &anchor).check(note.text()).is_err()
-                        || crate::assistant_memory::source::recorded(book, &self.owner, &self.project, note.quote()).is_some() { continue }
-                    let index = turns.binary_search_by_key(&note.message(), |turn| turn.message).map_err(|_| stale())?;
-                    let source = Source { host: String::new(), agent: tie.who.agent.clone(), thread: self.thread.clone(),
-                        message: Some(note.message()), task: None, title: String::new(), at: times[index] / 1000 };
-                    book.put_forward(&anchor, note.text(), Some(source), at)?;
+                    if ReaddGuard::new(book, &anchor).check(text).is_err()
+                        || crate::assistant_memory::source::recorded(book, &self.owner, &self.project, text).is_some() { continue }
+                    let index = turns.binary_search_by_key(&message, |turn| turn.message).map_err(|_| stale())?;
+                    let source = Source { host: String::new(), agent: agent.clone(), thread: self.thread.clone(),
+                        message: Some(message), task: None, title: String::new(), at: times[index] / 1000 };
+                    book.put_forward(&anchor, text, Some(source), at)?;
                     added = true;
                 }
                 if !self.permit.enabled() { return Err(stale()) }

@@ -11,6 +11,20 @@ pub enum ChannelKind {
     Linear, Webhook,
 }
 
+impl ChannelKind {
+    /// A vendor credential can only travel to that vendor's API.
+    pub fn endpoint(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Telegram => "https://api.telegram.org",
+            Self::Slack => "https://slack.com/api",
+            Self::Discord => "https://discord.com/api/v10",
+            Self::GitHub => "https://api.github.com",
+            Self::Linear => "https://api.linear.app/graphql",
+            Self::Webhook => return None,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplyPolicy { #[default] Ask, Auto }
@@ -64,6 +78,11 @@ fn invalid() -> Fault {
 /// They can also appear embedded in a pasted API URL.
 pub fn scrub(text: &str) -> String {
     let clean = crate::assistant_grants::scrub::text(text);
+    if clean.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '_' | '-')).any(|part| {
+        let lower = part.to_ascii_lowercase();
+        ["xoxb-", "xoxp-", "xoxa-", "xoxs-", "xapp-", "lin_api_", "github_pat_", "gho_", "ghu_", "ghs_", "ghr_", "whsec_"]
+            .iter().any(|prefix| lower.starts_with(prefix))
+    }) { return crate::report::GONE.into() }
     for (i, _) in clean.match_indices(':') {
         if clean[..i].bytes().rev().take_while(u8::is_ascii_digit).count() >= 5
             && clean[i+1..].bytes().take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')).count() >= 16
@@ -126,8 +145,11 @@ impl ChannelConfig {
             || self.endpoint_url.as_deref().is_some_and(|url| !endpoint(url))
             || !who.default_deny || who.allow_senders.len() > 200 || who.allow_chats.len() > 200
             || !who.allow_senders.iter().chain(&who.allow_chats).all(|s| identifier(s))
-            || self.kind == ChannelKind::Telegram && (self.enabled && self.token_env_var.is_none()
-                || self.endpoint_url.as_deref().is_some_and(|s| s != "https://api.telegram.org"))
+            || self.enabled && self.token_env_var.is_none()
+            || match self.kind.endpoint() {
+                Some(base) => self.endpoint_url.as_deref().is_some_and(|url| url != base),
+                None => self.enabled && self.endpoint_url.is_none(),
+            }
         { return Err(invalid()) }
         Ok(())
     }
@@ -190,6 +212,29 @@ mod tests {
             "https://hooks.slack.com/services/team/bot/opaque", "https://host/api/webhooks/1/opaque",
             "https://host/token/value", "https://host/sk-test", "https://host/%20", "https://host:0", "https://host/#x", "https://host/bot123456:fake"] {
             assert!(!endpoint(url));
+        }
+    }
+
+    #[test]
+    fn enabled_channels_need_a_variable_and_a_trusted_destination() {
+        for kind in [ChannelKind::Telegram, ChannelKind::Slack, ChannelKind::Discord, ChannelKind::GitHub,
+            ChannelKind::Linear, ChannelKind::Webhook] {
+            let mut channel = ChannelConfig { kind, ..example() };
+            assert_eq!(channel.validate().is_ok(), kind != ChannelKind::Webhook);
+            channel.endpoint_url = Some(kind.endpoint().unwrap_or("http://[::1]:8000/in").into());
+            channel.validate().unwrap();
+            for name in [None, Some("lin_api_fake"), Some("github_pat_fake"), Some("xoxb-fake"), Some("TOKEN=literal")] {
+                channel.token_env_var = name.map(str::to_owned);
+                assert!(channel.validate().is_err());
+            }
+            channel.token_env_var = Some("LOCAL_CHANNEL_TOKEN".into());
+            for url in ["http://api.example.org", "https://example.org/hook?key=x", "https://other.example.org"] {
+                channel.endpoint_url = Some(url.into());
+                assert_eq!(channel.validate().is_ok(), kind == ChannelKind::Webhook && url == "https://other.example.org");
+            }
+        }
+        for prefix in ["lin_api_", "github_pat_", "xoxb-", "ghs_", "whsec_"] {
+            assert!(!scrub(&format!("message {prefix}canary")).contains("canary"));
         }
     }
 

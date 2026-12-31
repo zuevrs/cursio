@@ -284,6 +284,8 @@ impl Board {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Activity {
+    #[serde(default)]
+    pub llm_assist: bool,
     pub cadence: Cadence,
     pub focus: String,
     pub stale: Stale,

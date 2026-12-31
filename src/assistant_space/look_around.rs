@@ -328,10 +328,119 @@ fn candidates(board: &Board, stale: super::activity::Stale, now: i64, live: &std
 
 pub fn unavailable() -> String { tr!("Restore the folder or update the assistant’s folders in Settings").to_owned() }
 
-/// Run off the window thread. Hold no state lock across Git or task reads.
-/// The result is merged with dismissals made while the scan was running.
+/// Only scoped metadata crosses this boundary. No roots, diffs or task reports.
+#[derive(Default, Debug)]
+pub struct AssistBrief {
+    pub focus: String,
+    pub allowed_files: Vec<String>,
+    pub dirty: Vec<String>,
+    pub commit_subjects: Vec<String>,
+    pub tasks: Vec<(String, String)>,
+}
+
+pub struct AssistSuggestion {
+    pub path: Option<String>,
+    pub task_id: Option<String>,
+    pub title: String,
+    pub reason: String,
+    pub ask: String,
+}
+
+pub trait SmallModelAssist {
+    fn suggest(&self, brief: &AssistBrief) -> Result<Vec<AssistSuggestion>, String>;
+}
+
+fn brief_line(value: &str, bytes: usize) -> String {
+    let clean = crate::assistants::channels::scrub(value);
+    crate::graphemes::head_bytes(crate::graphemes::on_one_line(&clean).trim(), bytes).to_owned()
+}
+
+fn shareable(path: &str) -> bool {
+    !path.is_empty() && path.len() <= 256 && !path.contains(['\\', ':'])
+        && path.split('/').all(|part| !matches!(part, "" | "." | ".." | ".git"))
+        && !path.chars().any(|c| c.is_control() || crate::wire::is_turning(c))
+        && !evidence::private_path(path) && brief_line(path, 256) == path
+}
+
+// Called only after look_in accepted this exact checkout. Pin both roots even
+// for an empty folder so Git can never discover an ancestor repository.
+fn metadata(root: &Path, args: &[&str]) -> String {
+    let mut git = crate::os_exec::command("git");
+    git.current_dir(root).env_clear().env("GIT_DIR", root.join(".git")).env("GIT_WORK_TREE", root)
+        .env("GIT_NO_LAZY_FETCH", "1").env("GIT_ALLOW_PROTOCOL", "").env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", crate::os_paths::null_device())
+        .args(["--no-pager", "-c", "core.fsmonitor=false", "-c", &format!("core.hooksPath={}", crate::os_paths::null_device())]).args(args);
+    crate::sessions::codex::run_within(git, std::time::Duration::from_secs(5))
+        .and_then(|v| String::from_utf8(v).ok()).unwrap_or_default()
+}
+
+fn assist_brief(focus: &str, dirty: &[String], tasks: &[Task], files: &str, subjects: &str) -> AssistBrief {
+    AssistBrief {
+        focus: brief_line(focus, 256),
+        allowed_files: files.split_terminator('\0').filter(|p| shareable(p)).take(40).map(str::to_owned).collect(),
+        dirty: dirty.iter().filter(|p| shareable(p)).take(32).cloned().collect(),
+        commit_subjects: subjects.lines().take(10).map(|s| brief_line(s, 160)).collect(),
+        tasks: tasks.iter().filter(|t| (t.worker == Some(Health::Failed) || t.status == Group::Waiting)
+            && !t.id.is_empty() && t.id.len() <= 80 && brief_line(&t.id, 80) == t.id)
+            .take(16).map(|t| (t.id.clone(), brief_line(&t.title, 160))).collect(),
+    }
+}
+
+fn assisted(enabled: bool, runner: Option<&dyn SmallModelAssist>, build: impl FnOnce() -> Option<AssistBrief>)
+    -> Vec<AssistSuggestion>
+{
+    let Some(runner) = runner.filter(|_| enabled) else { return Vec::new() };
+    let Some(brief) = build() else { return Vec::new() };
+    if brief.allowed_files.is_empty() && brief.dirty.is_empty() && brief.tasks.is_empty() { return Vec::new() }
+    runner.suggest(&brief).unwrap_or_default().into_iter().take(32).filter(|row| {
+        // Exactly one destination. Its identity comes from our snapshot.
+        match (&row.path, &row.task_id) {
+            (Some(p), None) => brief.dirty.contains(p) || brief.allowed_files.contains(p),
+            (None, Some(id)) => brief.tasks.iter().any(|(key, _)| key == id),
+            _ => false,
+        }
+    }).collect()
+}
+
+fn merge_assisted(board: &Board, batch: &mut Vec<(u8, Suggestion)>, rows: Vec<AssistSuggestion>, now: i64) {
+    let mut used = std::collections::HashSet::new();
+    for row in rows {
+        let (kind, source, key) = if let Some(id) = row.task_id {
+            let Some(task) = board.tasks.iter().find(|t| t.id == id) else { continue };
+            if board.marks.get(&id).is_some_and(|m| m.cleared || m.closed == Some(true) || m.until > now.max(0) as u64) {
+                continue;
+            }
+            ("task", id.clone(), format!("{id}:{}", task.changed))
+        } else if let Some(path) = row.path { ("dirty", path.clone(), path) } else { continue };
+        let title = brief_line(&row.title, 160);
+        let reason = brief_line(&row.reason, 320);
+        let ask = brief_line(&row.ask, 512);
+        if title.is_empty() || reason.is_empty() || ask.is_empty() { continue }
+        let item = Suggestion::new(kind, &key, title, reason, source, ask, now);
+        if board.hidden.contains(&item.id) || board.snoozed.get(&item.id).is_some_and(|until| *until > now)
+            || batch.iter().any(|(_, other)| other.id != item.id && other.title.eq_ignore_ascii_case(&item.title))
+            || !used.insert(item.id.clone()) { continue }
+        // Keep local ranking and dismissal identity even if the wording changes.
+        if let Some((_, local)) = batch.iter_mut().find(|(_, other)| other.id == item.id) {
+            *local = item;
+        } else {
+            batch.push((4, item));
+        }
+        if used.len() == 3 { break }
+    }
+}
+
 pub fn scan(store: Store, tasks: crate::assistant_tasks::store::Tasks, owner: &AssistantId,
     only: Option<&ProjectId>, now: i64, live: &std::collections::HashSet<String>) -> Result<Activity, String>
+{
+    scan_with_assist(store, tasks, owner, only, now, live, None)
+}
+
+/// Run off the window thread. Hold no state lock across Git or task reads.
+/// The result is merged with dismissals made while the scan was running.
+pub fn scan_with_assist(store: Store, tasks: crate::assistant_tasks::store::Tasks, owner: &AssistantId,
+    only: Option<&ProjectId>, now: i64, live: &std::collections::HashSet<String>,
+    runner: Option<&dyn SmallModelAssist>) -> Result<Activity, String>
 {
     let file = path(owner);
     let people = store.inspect();
@@ -382,6 +491,15 @@ pub fn scan(store: Store, tasks: crate::assistant_tasks::store::Tasks, owner: &A
                     tr_f!("{n} queued", n = last.queued), id.into(), tr_f!("Review the queued findings for {id}.", id = id), now)));
             }
         }
+        let extra = assisted(state.llm_assist, runner, || {
+            let files = metadata(&clear.root, &["ls-files", "-z"]);
+            let subjects = metadata(&clear.root, &["log", "-10", "--no-show-signature", "--format=%s"]);
+            let live_state = Activity::read(&file).ok()?;
+            if !live_state.llm_assist || live_state.focus != state.focus || live_state.cadence != state.cadence
+                || grant(&store.inspect(), owner, &place.project) != Some(place)
+                || crate::assistant_availability::active_since(owner.as_str()) != Ok(period) { return None }
+            Some(assist_brief(&state.focus, &signals.dirty, &current, &files, &subjects))
+        });
         let latest = store.inspect();
         if grant(&latest, owner, &place.project) != Some(place)
             || crate::assistant_availability::active_since(owner.as_str()) != Ok(period) { return Err(unavailable()) }
@@ -391,6 +509,7 @@ pub fn scan(store: Store, tasks: crate::assistant_tasks::store::Tasks, owner: &A
             if only.is_none() && board.next != due { return Ok(()) }
             board.observe(current, now.max(0) as u64);
             patrols.extend(candidates(board, s.stale, now, live, signals, &s.focus));
+            if s.llm_assist { merge_assisted(board, &mut patrols, extra, now); }
             board.refresh(patrols, now);
             board.next = next;
             Ok(())
@@ -430,5 +549,63 @@ mod activity_tests {
         let sources = board.items.iter().map(|item| item.source.as_str()).collect::<Vec<_>>();
         assert_eq!(sources, ["failed", "release", "blocked", "idle", "a"]);
         assert!(board.items[1].title.contains('3'));
+    }
+}
+
+#[cfg(test)]
+mod assist_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    struct Fake(Cell<usize>);
+    impl SmallModelAssist for Fake {
+        fn suggest(&self, brief: &AssistBrief) -> Result<Vec<AssistSuggestion>, String> {
+            self.0.set(self.0.get() + 1);
+            assert!(!format!("{brief:?}").contains("canary"));
+            assert_eq!(brief.allowed_files, ["docs/a", "docs/b", "docs/c"]);
+            assert_eq!(brief.dirty, ["src/app.rs"]);
+            assert_eq!(brief.tasks.len(), 1);
+            let row = |path: Option<&str>, task: Option<&str>, title: &str| AssistSuggestion {
+                path: path.map(str::to_owned), task_id: task.map(str::to_owned), title: title.into(),
+                reason: "token=canary".into(), ask: "Check xoxb-canary".into(),
+            };
+            Ok(vec![
+                row(Some("wrong"), None, "outside"), row(None, Some("done"), "invalid"),
+                row(Some("docs/a"), Some("other"), "mixed"), row(None, None, "unanchored"),
+                row(Some("src/app.rs"), None, "Review app"), row(Some("src/app.rs"), None, "repeat"),
+                row(None, Some("broken"), "Retry"), row(Some("docs/a"), None, "Update docs"),
+                row(Some("docs/b"), None, "Fourth"), row(Some("docs/c"), None, "Fifth"),
+            ])
+        }
+    }
+
+    #[test]
+    fn only_opted_in_grounded_rows_can_enrich_up_next() {
+        let runner = Fake(Cell::new(0));
+        assert!(assisted(Activity::default().llm_assist, Some(&runner), || panic!()).is_empty());
+        assert!(assisted(true, None, || panic!()).is_empty());
+        assert_eq!(runner.0.get(), 0);
+        let task = |key: &str, status| Task { id: key.into(), title: "Bearer canary".into(), goal: "canary".into(),
+            status, worker: None, changed: 1, attempts: vec![] };
+        let mut board = Board { tasks: vec![task("broken", Group::Waiting), task("done", Group::Closed)], ..Default::default() };
+        let scan = |board: &mut Board| {
+            let dirty = vec!["src/app.rs".into(), ".env".into(), "/root".into(), "../file".into(), "C:\\bad".into()];
+            let rows = assisted(true, Some(&runner), || Some(assist_brief("password=canary", &dirty, &board.tasks,
+                "docs/a\0docs/b\0docs/c\0.ssh/id_rsa\0", "key=canary")));
+            let mut batch = candidates(board, Default::default(), 10, &Default::default(),
+                crate::assistant_triggers::patrol::LocalSignals { dirty: vec![dirty[0].clone()], ..Default::default() }, "");
+            merge_assisted(board, &mut batch, rows, 10);
+            board.refresh(batch, 10);
+        };
+        scan(&mut board);
+        assert_eq!(runner.0.get(), 1);
+        assert_eq!(board.items.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Retry", "Update docs", "Review app"]);
+        assert!(!format!("{:?}", board.items).contains("canary"));
+        let snoozed = board.items[2].id.clone();
+        let hidden = board.items[1].id.clone();
+        board.snooze(&snoozed, 10).unwrap();
+        board.hide(&hidden, false).unwrap();
+        scan(&mut board);
+        assert!(board.items.iter().all(|row| row.id != snoozed && row.id != hidden));
     }
 }

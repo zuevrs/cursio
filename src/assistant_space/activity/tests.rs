@@ -270,3 +270,12 @@ fn only_a_matching_report_inherits_the_reviewed_flags() {
     board.observe(vec![task], 102);
     assert_eq!(board.tasks[0].attempts[0].evidence.warnings, None);
 }
+
+#[test]
+fn older_activity_files_never_opt_in_to_model_calls() {
+    let mut activity: Activity = serde_json::from_str(r#"{"focus":"build","projects":{}}"#).unwrap();
+    assert!(!activity.llm_assist && !Activity::default().llm_assist);
+    activity.llm_assist = true;
+    let saved = serde_json::to_vec(&activity).unwrap();
+    assert!(serde_json::from_slice::<Activity>(&saved).unwrap().llm_assist);
+}
