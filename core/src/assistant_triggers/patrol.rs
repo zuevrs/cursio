@@ -66,6 +66,28 @@ impl PatrolPolicy {
 pub struct LocalSignals {
     pub dirty: Vec<String>,
     pub commits: Vec<String>,
+    pub ahead: Option<Ahead>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Ahead {
+    pub branch: String,
+    pub head: String,
+    pub count: usize,
+}
+
+// Read all the branch fields from the same porcelain snapshot. An unborn,
+// detached or untracked branch cannot supply a meaningful comparison.
+fn ahead(status: &str) -> Option<Ahead> {
+    let field = |key: &str| status.split('\0').find_map(|line| line.strip_prefix(key));
+    let branch = field("# branch.head ")?;
+    let head = field("# branch.oid ")?;
+    field("# branch.upstream ").filter(|s| !s.is_empty())?;
+    let count = field("# branch.ab +")?.split_once(" -")?.0.parse().ok()?;
+    if count == 0 || !crate::assistant_tasks::ship::full_sha(head)
+        || !super::gate::WatchGateKind::BranchHead(branch.into()).valid()
+        || crate::assistant_grants::scrub::text(branch) != branch { return None }
+    Some(Ahead { branch: branch.into(), head: head.into(), count })
 }
 
 pub fn look_in(grant: &crate::assistants::boundary::Cleared, focus: &str) -> Option<LocalSignals> {
@@ -77,17 +99,18 @@ pub fn look_in(grant: &crate::assistants::boundary::Cleared, focus: &str) -> Opt
         Ok(meta) if meta.is_dir() => {}
         _ => return None,
     }
-    for file in ["config", "HEAD", "index", "objects", "objects/info", "refs", "objects/info/alternates"] {
+    for file in ["config", "HEAD", "index", "objects", "objects/info", "refs", "packed-refs", "commondir", "objects/info/alternates"] {
         let path = marker.join(file);
         match path.symlink_metadata() {
-            Ok(meta) if !meta.is_symlink() && file != "objects/info/alternates" => {}
+            Ok(meta) if !meta.is_symlink() && !matches!(file, "objects/info/alternates" | "commondir") => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             _ => return None,
         }
     }
     let read = |args: &[&str]| {
         let mut cmd = gate_probes::project_command("git", root, std::slice::from_ref(root))?;
-        cmd.env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
+        cmd.env("GIT_NO_REPLACE_OBJECTS", "1").env("GIT_ALLOW_PROTOCOL", "")
+            .env("GIT_CONFIG_NOSYSTEM", "1").env("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" })
             .args(["--no-pager", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false",
                 "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"]).args(args);
         String::from_utf8(gate_probes::run(cmd)?).ok()
@@ -99,8 +122,13 @@ pub fn look_in(grant: &crate::assistants::boundary::Cleared, focus: &str) -> Opt
         "core.worktree", "extensions.worktreeconfig", "diff.external"].iter().any(|name| key.to_lowercase().starts_with(name))) {
         return None;
     }
-    let status = read(&["status", "--porcelain=v1", "--no-renames", "-z", "--ignore-submodules=all"])?;
-    let dirty = status.split('\0').filter_map(|row| row.get(3..)).filter(|path| {
+    let status = read(&["status", "--porcelain=v2", "--branch", "--ahead-behind", "--no-renames", "-z", "--ignore-submodules=all"])?;
+    let dirty = status.split('\0').filter_map(|row| match row.as_bytes().first()? {
+        b'?' => row.strip_prefix("? "),
+        b'1' => row.splitn(9, ' ').nth(8),
+        b'u' => row.splitn(11, ' ').nth(10),
+        _ => None,
+    }).filter(|path| {
         !path.is_empty() && path.len() <= 512 && !path.chars().any(|c| c.is_control() || crate::wire::is_turning(c))
             && Path::new(path).components().all(|c| matches!(c, std::path::Component::Normal(_)))
             && !crate::assistant_tasks::evidence::private_path(path) && crate::report::redact(path) == *path
@@ -116,7 +144,7 @@ pub fn look_in(grant: &crate::assistants::boundary::Cleared, focus: &str) -> Opt
             }
         }
     }
-    Some(LocalSignals { dirty, commits })
+    Some(LocalSignals { dirty, commits, ahead: ahead(&status) })
 }
 
 trait PrProbe {

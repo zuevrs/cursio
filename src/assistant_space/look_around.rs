@@ -88,7 +88,7 @@ mod tests {
     }
 }
 
-use super::activity::{Activity, Attempt, Board, Evidence, Group, Suggestion, Task};
+use super::activity::{Activity, Attempt, Board, Evidence, Group, Health, Suggestion, Task, Warning};
 use crate::assistant_tasks::{evidence::saved::Proof, phase::Phase, record::Operation};
 use crate::assistants::{id::{AssistantId, ProjectId}, record::Allowed, snapshot::Snapshot, store::Store};
 use crate::assistant_triggers::gate_probes::{Observation, Watch};
@@ -113,7 +113,81 @@ fn safe(text: &str, limit: usize) -> String {
     crate::graphemes::head(&crate::graphemes::on_one_line(&text), limit).to_string()
 }
 
-fn recap(task: &Operation, goal: &str) -> Task {
+use crate::assistant_tasks::evidence::{self, Signal, Witness};
+
+fn warning(signal: &Signal) -> Warning {
+    match signal {
+        Signal::OutsideFolders => Warning::Outside,
+        Signal::TestTurnedOff { .. } => Warning::Disabled,
+        Signal::TestFileDeleted => Warning::Deleted,
+        Signal::FewerTests { .. } => Warning::FewerTests,
+        Signal::CheckStepRemoved { .. } => Warning::RemovedStep,
+        Signal::ManifestChanged => Warning::Manifest,
+    }
+}
+
+// Assessment exposes the test and scope flags, but does not yet classify
+// removed assertions or ignored exit codes. Read only the same bounded hunks.
+fn patch_warnings(patch: &str) -> Vec<(Warning, String)> {
+    let mut warnings = Vec::new();
+    for file in patch.split("\ndiff --git ") {
+        let Some((header, edits)) = file.split_once("\n@@ ") else { continue };
+        let Some(path) = header.lines().find_map(|s| s.strip_prefix("+++ b/")).map(str::trim_end) else { continue };
+        let mut assertions = 0i64;
+        let mut ignored = 0i64;
+        for line in edits.lines() {
+            let (delta, text) = if let Some(text) = line.strip_prefix('-') { (1, text) }
+                else if let Some(text) = line.strip_prefix('+') { (-1, text) } else { continue };
+            let code = text.trim_start();
+            if code.starts_with(['#', '*']) || code.starts_with("//") { continue }
+            let call = code.split(['!', '(', ' ', '.']).next().unwrap_or_default();
+            if matches!(call, "assert" | "assert_eq" | "assert_ne" | "expect") || code.starts_with("XCTAssert")
+                || code.starts_with("self.assert") { assertions += delta; }
+            if code.split("||").skip(1).any(|s| s.trim_start().split([' ', ';', ')', '\t']).next() == Some("true"))
+                || code.trim_start_matches('-').trim_start().strip_prefix("continue-on-error:")
+                    .is_some_and(|s| s.split_whitespace().next() == Some("true")) { ignored -= delta; }
+        }
+        if assertions > 0 { warnings.push((Warning::RemovedAssertion, path.to_owned())); }
+        if ignored > 0 { warnings.push((Warning::IgnoredFailure, path.to_owned())); }
+    }
+    warnings
+}
+
+struct ReviewTree<'a> {
+    tree: evidence::saved::ProjectTree<'a>,
+    extra: std::sync::OnceLock<Vec<(Warning, String)>>,
+}
+
+impl Witness for ReviewTree<'_> {
+    fn look(&self, place: &crate::assistant_tasks::record::Place) -> Result<evidence::Found, evidence::Why> {
+        let found = self.tree.look(place)?;
+        if found.patch.whole { let _ = self.extra.set(patch_warnings(&found.patch.text)); }
+        Ok(found)
+    }
+}
+
+/// Only on the background executor, after a person opens Tasks. Attach
+/// findings to the recorded snapshot, never to newer edits in the same folder.
+fn inspect(task: &Operation, proof: &Proof, store: &Store, now: u64) -> Option<Vec<(Warning, String)>> {
+    if !proof.has_snapshot() || proof.partial || proof.files == 0 { return None }
+    let tree = ReviewTree { tree: evidence::saved::ProjectTree(task), extra: Default::default() };
+    let result = evidence::assess(task, now, store, &tree, &evidence::Facts::default());
+    if !proof.matches(&result) || result.binding != evidence::Binding::of(task) { return None }
+    let mut warnings = Vec::new();
+    let flags = result.details.flags.rows.iter().map(|flag| (warning(&flag.signal), flag.path.clone()));
+    for (kind, path) in flags.chain(tree.extra.into_inner().unwrap_or_default()) {
+        // A path outside the agreed edit scope may still be a warning.
+        // Never expose private names or retain a diff line in the board.
+        let path = if evidence::private_path(&path) || path.len() > 512 || safe(&path, 512) != path {
+            String::new()
+        } else { path };
+        if !warnings.contains(&(kind, path.clone())) { warnings.push((kind, path)); }
+        if warnings.len() == 50 { break }
+    }
+    Some(warnings)
+}
+
+fn recap(task: &Operation, goal: &str, review: Option<(&Store, u64)>) -> Task {
     let stand = Stand::of(task);
     let status = match stand {
         Stand::NeedsYou(_) | Stand::Failed => Group::NeedsYou,
@@ -123,15 +197,31 @@ fn recap(task: &Operation, goal: &str) -> Task {
         Stand::Stopped if task.phase == Phase::Interrupted => Group::Waiting,
         Stand::Done | Stand::Stopped => Group::Closed,
     };
+    let worker = match stand {
+        Stand::Failed => Some(Health::Failed),
+        Stand::Done | Stand::Stopped if status == Group::Closed => None,
+        Stand::Working if task.asks.iter().any(|ask| ask.is_live()) => Some(Health::Waiting),
+        Stand::Working if task.child.is_some() => Some(Health::Working),
+        Stand::Working | Stand::NeedsYou(super::Need::Yes) => Some(Health::NotStarted),
+        _ => Some(Health::Waiting),
+    };
     let mut attempts = Vec::new();
     if task.attempt > 0 {
         let proof = Proof::read(task);
         let evidence = Evidence {
-            thread: task.child.as_ref().map(|child| child.native.clone()),
+            thread: task.child.as_ref().filter(|child| crate::assistants::binding::valid_session(&child.native)
+                && child.native != task.caller.thread && task.report.as_ref().is_none_or(|report|
+                    report.link.thread == child.native && report.link.agent == task.executor.agent && report.link.host == task.host))
+                .map(|child| child.native.clone()),
             checks: proof.as_ref().map(|p| p.checks),
             partial: proof.as_ref().is_some_and(|p| p.partial),
             review_pending: proof.as_ref().is_some_and(|p| p.files > 0 && p.reviewed(task).is_none()),
             receipt: crate::assistant_tasks::evidence::saved::identity(task),
+            warnings: match proof.as_ref() {
+                Some(p) if p.files == 0 => Some(Vec::new()),
+                Some(p) => review.and_then(|(store, now)| inspect(task, p, store, now)),
+                None => None,
+            },
             paths: proof.map(|p| p.paths).unwrap_or_default(),
         };
         let report = task.report.as_ref();
@@ -145,7 +235,7 @@ fn recap(task: &Operation, goal: &str) -> Task {
         });
     }
     Task { id: task.id.to_string(), goal: safe(goal, 160), title: safe(&super::title_of(task), 160),
-        changed: task.changed.max(task.made), status, attempts }
+        changed: task.changed.max(task.made), status, worker, attempts }
 }
 
 pub fn rows(people: &Snapshot, book: &crate::assistant_tasks::book::Book, owner: &AssistantId, project: &ProjectId) -> Vec<Task> {
@@ -162,43 +252,74 @@ pub fn rows(people: &Snapshot, book: &crate::assistant_tasks::book::Book, owner:
             let Some(parent) = parents.next().filter(|_| parents.next().is_none()) else { break };
             root = parent;
         }
-        recap(op, &super::title_of(root))
+        let mut row = recap(op, &super::title_of(root), None);
+        if let Some(attempt) = row.attempts.last_mut() && attempt.evidence.thread.is_some()
+            && book.checked_worker(op).is_err() { attempt.evidence.thread = None; }
+        row
     }).collect()
+}
+
+pub fn inspect_attempt(store: &Store, tasks: &crate::assistant_tasks::store::Tasks, owner: &AssistantId,
+    project: &ProjectId, scope: &str, id: &str, receipt: &str) -> Option<Vec<(Warning, String)>>
+{
+    let book = tasks.read();
+    let people = store.inspect();
+    if key(grant(&people, owner, project)?) != scope { return None }
+    let mut visible = crate::assistant_find::access::history_gate(&people, &book, &crate::assistant_find::access::Disk, owner, project);
+    let task = book.get(&crate::assistant_tasks::id::OperationId::parse(id)?)?;
+    if !visible(task) || crate::assistant_tasks::replaced::superseded(book.all()).contains(&task.id)
+        || evidence::saved::identity(task)? != receipt { return None }
+    recap(task, "", Some((store, tasks.now()))).attempts.pop()?.evidence.warnings
 }
 
 fn candidates(board: &Board, stale: super::activity::Stale, now: i64, live: &std::collections::HashSet<String>,
     signals: crate::assistant_triggers::patrol::LocalSignals, focus: &str) -> Vec<(u8, Suggestion)>
 {
     let mut out = Vec::new();
+    let focus = focus.to_lowercase();
+    let rank = |base: u8, text: &str| {
+        let text = text.to_lowercase();
+        if base > 1 && focus.split_whitespace().any(|word| text.contains(word)) { base.saturating_sub(2).max(1) } else { base }
+    };
     for task in &board.tasks {
         let mark = board.marks.get(&task.id).cloned().unwrap_or_default();
         let group = mark.group(task, stale, now.max(0) as u64, task.live(live));
         if group == Group::Snoozed || mark.closed == Some(true) || mark.cleared { continue }
         let proof = task.attempts.last().map(|a| &a.evidence);
         let failed = proof.and_then(|e| e.checks).is_some_and(|c| c.failed > 0);
-        let (rank, why) = if failed { (0, tr!("Checks failed in the recorded result.")) }
-        else if proof.is_some_and(|e| e.review_pending) { (2, tr!("Changes are waiting for review.")) }
+        let (priority, label, why) = if failed { (0, tr!("Check failed"), tr!("Checks failed in the recorded result.")) }
+        else if task.worker == Some(Health::Failed) { (0, tr!("Failed"), tr!("This task needs your attention.")) }
+        else if proof.is_some_and(|e| e.review_pending) { (2, tr!("Review pending"), tr!("Changes are waiting for review.")) }
         else {
             match group {
-                Group::NeedsYou => (1, tr!("This task needs your attention.")),
-                Group::Waiting => (2, tr!("Work is waiting to continue.")),
-                Group::Stale => (3, tr!("No recent task activity.")),
+                Group::NeedsYou => (1, tr!("Needs you"), tr!("This task needs your attention.")),
+                Group::Waiting => (2, tr!("Blocked"), tr!("Work is waiting to continue.")),
+                Group::Stale => (3, tr!("Stale"), tr!("No recent task activity.")),
                 _ => continue,
             }
         };
         let id = &task.id;
-        out.push((rank, Suggestion::new("task", &format!("{id}:{}", task.changed), task.title.clone(), why.into(),
+        let title = format!("{label} · {} · {}", task.title, crate::graphemes::tail(id, 8));
+        let priority = rank(priority, &task.title);
+        out.push((priority, Suggestion::new("task", &format!("{id}:{}", task.changed), title, why.into(),
             id.clone(), tr_f!("Review task {id} and suggest the next step.", id = id), now)));
     }
-    let focus = focus.to_lowercase();
+    if let Some(ahead) = signals.ahead {
+        let branch = ahead.branch;
+        let count = tr_n!(ahead.count, "{shown} commit not pushed", "{shown} commits not pushed", shown = ahead.count);
+        let key = format!("{branch}:{}:{}", ahead.head, ahead.count);
+        let title = format!("{branch} · {count}");
+        let ask = format!("{} · {title}", tr!("Inspect changes"));
+        out.push((rank(3, &branch), Suggestion::new("ahead", &key, title, count, branch, ask, now)));
+    }
     for path in signals.dirty {
-        let priority = if focus.split_whitespace().any(|w| path.to_lowercase().contains(w)) { 2 } else { 5 };
-        out.push((priority, Suggestion::new("dirty", &path, tr!("Review local changes").into(),
+        let title = format!("{} · {}", tr!("Review local changes"), crate::graphemes::tail(&path, 60));
+        out.push((rank(5, &path), Suggestion::new("dirty", &path, title,
             tr!("Git reports uncommitted changes.").into(), path.clone(),
             tr_f!("Review the local changes in {path} and flag risks before committing.", path = path), now)));
     }
     for hash in signals.commits {
-        out.push((4, Suggestion::new("commit", &hash, tr!("Review a recent commit").into(),
+        out.push((3, Suggestion::new("commit", &hash, format!("{} · {}", tr!("Review a recent commit"), &hash[..12]),
             tr!("The commit subject matches your focus.").into(), hash[..12].to_owned(),
             tr_f!("Review commit {hash} and summarize any follow-up work.", hash = hash), now)));
     }
@@ -277,4 +398,37 @@ pub fn scan(store: Store, tasks: crate::assistant_tasks::store::Tasks, owner: &A
     }
     if !found && only.is_some() { return Err(unavailable()) }
     Ok(state)
+}
+
+#[cfg(test)]
+mod activity_tests {
+    use super::*;
+    use crate::assistant_triggers::patrol::{Ahead, LocalSignals};
+
+    #[test]
+    fn assessment_warnings_and_additional_diff_signals_stay_separate() {
+        let patch = "diff --git a/tests/a.rs b/tests/a.rs\n--- a/tests/a.rs\n+++ b/tests/a.rs\n@@ -1 +1 @@\n-assert_eq!(a,b);\n+#[ignore]\ndiff --git a/check.sh b/check.sh\n--- a/check.sh\n+++ b/check.sh\n@@ -1 +1 @@\n-check\n+check || true\n";
+        assert_eq!(patch_warnings(patch), [(Warning::RemovedAssertion, "tests/a.rs".into()), (Warning::IgnoredFailure, "check.sh".into())]);
+        assert_eq!(warning(&Signal::TestTurnedOff { marker: "ignore".into() }), Warning::Disabled);
+        assert_eq!(warning(&Signal::OutsideFolders), Warning::Outside);
+        assert!(patch_warnings(&patch.replace("+#[ignore]", "+assert!(valid);").replace(" || true", "")).is_empty());
+    }
+
+    #[test]
+    fn urgent_tasks_and_focused_branch_precede_unrelated_work() {
+        let task = |key: &str, status, worker| Task { id: key.into(), title: "Shared".into(), goal: "Review".into(),
+            status, worker, changed: 100, attempts: vec![] };
+        let mut board = Board { tasks: vec![task("blocked", Group::Waiting, Some(Health::Waiting)),
+            task("failed", Group::NeedsYou, Some(Health::Failed)), task("idle", Group::Working, Some(Health::Working))],
+            ..Default::default() };
+        board.tasks[0].changed = 399999;
+        let signals = LocalSignals { dirty: vec!["a".into()], ahead: Some(Ahead {
+            branch: "release".into(), count: 3, head: "a".repeat(40),
+        }), ..Default::default() };
+        let batch = candidates(&board, super::super::activity::Stale::Three, 400000, &Default::default(), signals, "release");
+        board.refresh(batch, 400000);
+        let sources = board.items.iter().map(|item| item.source.as_str()).collect::<Vec<_>>();
+        assert_eq!(sources, ["failed", "release", "blocked", "idle", "a"]);
+        assert!(board.items[1].title.contains('3'));
+    }
 }

@@ -199,7 +199,6 @@ fn overdue_project_scans_once_and_advances_its_next_slot(cx: &mut TestAppContext
     let first = board(cx, &ws, &id, &scope);
     assert_eq!(first.items.len(), 1);
     assert_eq!(first.items[0].source, "change.txt");
-    assert_eq!(first.items[0].title, tr!("Review local changes"));
     assert_eq!(first.last, Some(start));
     assert!(first.next.is_some_and(|at| at > start), "the next slot moves into the future: {:?}", first.next);
 
@@ -381,7 +380,7 @@ fn distinct_dirty_files_keep_distinct_readable_items(cx: &mut TestAppContext) {
     let data = board(cx, &ws, &id, &scope);
     assert_eq!(unseen(cx, &ws, &id), 2);
     assert_eq!(data.items.len(), 2);
-    assert!(data.items.iter().all(|s| s.title == tr!("Review local changes")), "the title stays short and readable");
+    assert_ne!(data.items[0].title, data.items[1].title);
     let mut sources: Vec<&str> = data.items.iter().map(|s| s.source.as_str()).collect();
     sources.sort();
     assert_eq!(sources, ["alpha.txt", "beta.txt"], "each item names its own file without a hover");
@@ -463,4 +462,77 @@ fn opening_up_next_marks_seen_and_starting_a_suggestion_leaves_an_unsent_draft(c
     let draft = chat.read_with(cx, |chat, cx| chat.draft(cx));
     assert_eq!(draft, ask, "the suggestion waits in the field as an unsent draft");
     assert!(chat.read_with(cx, |chat, cx| chat.has_draft(cx)));
+}
+
+#[gpui_kit::test]
+fn open_thread_rechecks_the_attempt_and_jumps_only_to_the_verified_worker(cx: &mut TestAppContext) {
+    use crate::workspace::delegate::{Proposal, Proposed};
+    use crate::chat_ui::DelegateAct;
+    use crate::chat::Event;
+    use crate::testkit::steps::settle;
+    let _no_path = crate::workspace::profile_tab::NoProgramsOnPath::new();
+    let (opened, _) = scene(cx, "activity-worker", &[(MAIN, "review"), (HELD, "review")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let root = project_folder("activity-worker");
+    found_agents(cx, &ws, &["claude", "codex"]);
+    with(cx, handle, &ws, |ws, _, _| ws.delegate_on_records_for_test());
+    claude_thread(cx, &ws, MAIN, &root, "parent-review", AgentState::Working);
+    with(cx, handle, &ws, |ws, _, cx| {
+        ws.assistant_thread_for_test(MAIN, "Review", &root, None, cx);
+        ws.assistants.notes.wake = Rc::new(Quiet);
+        ws.panes[&HELD].terminal.update(cx, |term, cx| {
+            term.cwd = Some(root.clone());
+            term.hears(&[Event::Reset, Event::Hello { who: "Codex".into(), cwd: root.to_string_lossy().into_owned(),
+                ready: true, session: Some("child-1".into()) }], cx);
+        });
+    });
+    changed(cx, &ws);
+    let request = Proposal { title: "Review".into(), statement: "Check the latest changes.".into(), files: vec![],
+        passages: vec![], access: crate::assistant_tasks::record::Access::Read, folder: Some(root), press: None, spoken: false };
+    let Proposed::Asked { op } = with(cx, handle, &ws, |ws, window, cx| ws.delegate_propose(MAIN, request, window, cx)).unwrap()
+        else { panic!("expected confirmation") };
+    settle(cx, handle);
+    with(cx, handle, &ws, |ws, window, cx| {
+        let cards = ws.delegation_of(MAIN, cx);
+        let offer = cards.offers.iter().find(|one| one.op == op).unwrap();
+        ws.delegate_event(MAIN, DelegateAct::Approve { key: offer.key.clone(), op: op.clone(), digest: offer.digest.clone() }, window, cx);
+    });
+    settle(cx, handle);
+    settle(cx, handle);
+    with(cx, handle, &ws, |ws, window, cx| {
+        let task = ws.delegate_tasks_for_test().pop().unwrap();
+        ws.open_assistant_notes_in(task.owner.clone(), View::Background, Some(&task.project), window, cx);
+        let card = ws.assistants.notes.card.as_ref().unwrap();
+        let board = &card.activity.data.projects[card.activity.scope.as_ref().unwrap()];
+        let row = board.tasks.iter().find(|row| row.id == op).unwrap().clone();
+        let attempt = row.attempts.last().unwrap();
+        let mut wrong = attempt.clone();
+        wrong.evidence.thread = Some(task.caller.thread.clone());
+        ws.activity_thread(&op, row.changed, Some(&wrong), window, cx);
+        assert!(ws.assistants.notes.card.is_some());
+        assert_eq!(ws.tabs[ws.active].focused, MAIN);
+        ws.activity_thread(&op, row.changed, Some(attempt), window, cx);
+        assert_eq!(ws.tabs[ws.active].focused, HELD);
+        assert!(ws.assistants.notes.card.is_none());
+    });
+}
+
+#[test]
+fn task_evidence_exposes_failed_checks_and_each_warning_without_raw_diff_text() {
+    use crate::assistant_space::activity::{Evidence, Warning};
+    let mut attempt = Attempt { number: 1, round: 0, at: 1, outcome: "failed".into(), summary: String::new(),
+        evidence: Evidence { thread: None, paths: vec![], checks: Some(crate::assistant_tasks::evidence::Tally {
+            failed: 2, ..Default::default()
+        }), partial: false, review_pending: true, receipt: Some("review".into()), warnings: None } };
+    let mut old = serde_json::to_value(&attempt.evidence).unwrap();
+    old.as_object_mut().unwrap().remove("warnings");
+    assert_eq!(serde_json::from_value::<Evidence>(old).unwrap(), attempt.evidence);
+    attempt.evidence.warnings = Some(vec![(Warning::RemovedAssertion, "test.rs".into()), (Warning::Outside, "tools/foo".into()),
+        (Warning::IgnoredFailure, "check.sh".into()), (Warning::Disabled, "test.py".into())]);
+    let lines = Workspace::task_warnings(&attempt);
+    assert_eq!(lines.len(), 6);
+    assert!(lines[0].contains('2'));
+    for (_, path) in attempt.evidence.warnings.unwrap() {
+        assert!(lines.iter().any(|line| line.contains(&path)));
+    }
 }

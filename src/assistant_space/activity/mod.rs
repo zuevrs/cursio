@@ -37,6 +37,43 @@ impl Stale {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Group { NeedsYou, Working, Waiting, Planned, Snoozed, Stale, Closed }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Health { Working, Waiting, Quiet, NotStarted, Failed }
+
+impl Health {
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Working => tr!("Working"),
+            Self::Waiting => tr!("Waiting"),
+            Self::Quiet => tr!("Quiet"),
+            Self::NotStarted => tr!("Not started"),
+            Self::Failed => tr!("Failed"),
+        }
+    }
+}
+
+/// Keep only classifications and safe relative paths. Diff excerpts and
+/// command output belong to the live review.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Warning {
+    Outside, Manifest, Disabled, Deleted, FewerTests, RemovedStep, RemovedAssertion, IgnoredFailure,
+}
+
+impl Warning {
+    pub fn words(self) -> String {
+        match self {
+            Self::Outside => tr!("outside the folders that were agreed").into(),
+            Self::Manifest => tr!("a project manifest changed").into(),
+            Self::Disabled => tr!("Test disabled").into(),
+            Self::Deleted => tr!("Test file deleted").into(),
+            Self::FewerTests => tr!("Fewer tests").into(),
+            Self::RemovedStep => tr!("Check step removed").into(),
+            Self::RemovedAssertion => format!("{} · `assert()`", tr!("Removed")),
+            Self::IgnoredFailure => format!("{} · `|| true` / `continue-on-error`", tr!("Warning")),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
     pub thread: Option<String>,
@@ -45,6 +82,8 @@ pub struct Evidence {
     pub partial: bool,
     pub review_pending: bool,
     pub receipt: Option<String>,
+    #[serde(default)]
+    pub warnings: Option<Vec<(Warning, String)>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,10 +103,19 @@ pub struct Task {
     pub title: String,
     pub changed: u64,
     pub status: Group,
+    #[serde(default)]
+    pub worker: Option<Health>,
     pub attempts: Vec<Attempt>,
 }
 
 impl Task {
+    pub fn health(&self, now: u64, live: bool) -> Option<Health> {
+        match self.worker {
+            Some(Health::Working) if !live && self.changed > 0 && now.saturating_sub(self.changed) >= 600 => Some(Health::Quiet),
+            other => other,
+        }
+    }
+
     pub fn live(&self, sessions: &HashSet<String>) -> bool {
         self.status == Group::Working && self.attempts.last().and_then(|a| a.evidence.thread.as_ref())
             .is_some_and(|session| sessions.contains(session))
@@ -143,6 +191,7 @@ pub struct Board {
     pub next: Option<i64>,
     pub items: Vec<Suggestion>,
     pub hidden: Vec<String>,
+    pub snoozed: BTreeMap<String, i64>,
     pub marks: BTreeMap<String, Mark>,
     pub tasks: Vec<Task>,
 }
@@ -159,7 +208,13 @@ impl Board {
                 if past.changed < row.changed && past.status != row.status {
                     self.marks.remove(&row.id);
                 }
-                for attempt in row.attempts.drain(..) {
+                for mut attempt in row.attempts.drain(..) {
+                    if attempt.evidence.warnings.is_none() && attempt.evidence.receipt.is_some()
+                        && let Some(same) = past.attempts.iter_mut().find(|old| old.number == attempt.number
+                            && old.round == attempt.round && old.evidence.thread == attempt.evidence.thread
+                            && old.evidence.receipt == attempt.evidence.receipt) {
+                        attempt.evidence.warnings = same.evidence.warnings.take();
+                    }
                     past.attempts.retain(|a| (a.number, a.round) != (attempt.number, attempt.round));
                     past.attempts.push(attempt);
                 }
@@ -180,10 +235,11 @@ impl Board {
     pub fn unseen(&self) -> usize { self.items.iter().filter(|s| s.visible() && !s.seen).count() }
 
     pub fn refresh(&mut self, mut candidates: Vec<(u8, Suggestion)>, now: i64) {
+        self.snoozed.retain(|_, until| *until > now);
         candidates.sort_by_key(|(rank, _)| *rank);
         let mut seen = HashSet::new();
         self.items = candidates.into_iter().filter_map(|(_, mut row)| {
-            if !seen.insert(row.id.clone()) || self.hidden.contains(&row.id) { return None }
+            if !seen.insert(row.id.clone()) || self.hidden.contains(&row.id) || self.snoozed.contains_key(&row.id) { return None }
             if let Some(old) = self.items.iter().find(|old| old.id == row.id) {
                 row.created_at = old.created_at;
                 row.seen = old.seen;
@@ -202,6 +258,14 @@ impl Board {
             .ok_or_else(|| tr!("That suggestion is no longer listed.").to_owned())?;
         if occupied { return Err(tr!("Home has an unsent draft. Finish it before starting this suggestion.").to_owned()) }
         Ok(&item.ask)
+    }
+
+    pub fn snooze(&mut self, id: &str, now: i64) -> Result<(), String> {
+        self.draft(id, false)?;
+        self.snoozed.retain(|_, until| *until > now);
+        self.snoozed.insert(id.to_owned(), now.saturating_add(86_400));
+        self.items.retain(|item| item.id != id);
+        Ok(())
     }
 
     pub fn hide(&mut self, id: &str, started: bool) -> Result<(), String> {

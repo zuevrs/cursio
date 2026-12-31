@@ -34,7 +34,7 @@ impl Workspace {
             .and_then(|tie| tie.binding)
             .filter(|key| card.base.get(&card.id).is_some_and(|one| one.bindings.iter().any(|binding|
                 binding.id == *key && binding.part == Part::Talks && binding.is_active()
-                    && binding.who.host.is_empty() && binding.conversation.is_some())));
+                    && binding.who.host.is_empty() && binding.conversation.is_some() && one.thread_seat(binding).is_some())));
         let enabled = key.as_ref().and_then(|id| self.assistants.notes.unsent.captures.get(id)).is_some_and(capture::CaptureState::enabled);
         let label = tr!("Suggest memories from this Thread");
         let subtitle = if key.is_some() { tr_f!("{name} asks before it saves one", name = card.name) }
@@ -47,7 +47,8 @@ impl Workspace {
                 let current = this.assistants.store.read();
                 let Some(tie) = this.tabs.get(this.active).and_then(|tab| this.tie_of_pane(tab.focused, &current, cx)) else { return };
                 if card.id != tie.assistant || card.project() != Some(&tie.project) || tie.binding.as_ref() != Some(key)
-                    || !tie.host.is_empty() { return }
+                    || !tie.host.is_empty() || !current.get(&card.id).is_some_and(|one| one.bindings.iter().any(|binding|
+                        binding.id == *key && binding.is_active() && binding.conversation.is_some() && one.thread_seat(binding).is_some())) { return }
                 let states = &mut this.assistants.notes.unsent.captures;
                 if *next {
                     states.entry(key.clone()).or_default().set_enabled(true);

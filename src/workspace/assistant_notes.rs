@@ -102,7 +102,7 @@ use crate::field::{Field, FieldEvent};
 use crate::keymap::modes;
 
 use super::assistant_sheet::Tab as BotTab;
-use crate::assistant_space::{activity::{Action as TaskAction, Activity, Board, Cadence, Group, Stale}, look_around as look};
+use crate::assistant_space::{activity::{Action as TaskAction, Activity, Attempt, Board, Cadence, Group, Health, Stale}, look_around as look};
 
 #[derive(Default)]
 struct ActivityPanel {
@@ -111,6 +111,7 @@ struct ActivityPanel {
     tasks: bool,
     all: bool,
     evidence: Option<String>,
+    inspecting: std::collections::HashSet<String>,
     unavailable: Option<String>,
     version: u64,
 }
@@ -2715,7 +2716,7 @@ impl Workspace {
         let count = pending.len() + visible.len();
         let shown = if panel.all { 5 } else { 3 };
         for (i, suggestion) in visible.iter().take(shown).enumerate() {
-            let (start, dismiss) = (suggestion.id.clone(), suggestion.id.clone());
+            let (start, dismiss, snooze) = (suggestion.id.clone(), suggestion.id.clone(), suggestion.id.clone());
             let key = format!("bot-next-dismiss-{i}");
             let close = controls::icon_button(SharedString::from(key.clone()), assets::CLOSE, theme)
                 .on(Tone::Floating).tip_said(tr!("Dismiss"), None)
@@ -2726,6 +2727,9 @@ impl Workspace {
             let actions = div().flex().items_center().gap(px(design::XS))
                 .child(self.notes_chip(format!("bot-next-start-{i}"), tr!("Start"), cx,
                     move |this, window, cx| this.start_suggestion(&start, window, cx)))
+                .child(self.notes_chip(format!("bot-next-snooze-{i}"), tr!("Snooze 1 day"), cx, move |this, _, cx| {
+                    this.edit_activity(cx, |state, scope, now| state.projects.get_mut(scope).ok_or_else(look::unavailable)?.snooze(&snooze, now));
+                }))
                 .child(probe::named(close, move || key));
             let age = crate::elapsed::ago(self.notes_now().saturating_sub(suggestion.created_at).max(0));
             // The title describes the action. Show the file or commit before the age so identical actions are distinguishable.
@@ -2753,6 +2757,16 @@ impl Workspace {
                 cx.notify();
             }));
         }
+        if visible.len() > 1 {
+            let ids = visible.iter().map(|item| item.id.clone()).collect::<Vec<_>>();
+            pending.push(self.notes_chip("bot-next-clear".into(), tr!("Clear all"), cx, move |this, _, cx| {
+                this.edit_activity(cx, |state, scope, _| {
+                    let board = state.projects.get_mut(scope).ok_or_else(look::unavailable)?;
+                    for id in &ids { board.hide(id, false)?; }
+                    Ok(())
+                });
+            }));
+        }
         if board.is_some_and(|b| b.unseen() > 0) {
             pending.push(self.notes_chip("bot-next-seen".into(), tr!("Mark seen"), cx, |this, _, cx| {
                 this.edit_activity(cx, |s, scope, _| {
@@ -2771,6 +2785,7 @@ impl Workspace {
                     cx.stop_propagation();
                     if let Some(card) = this.assistants.notes.card.as_mut() {
                         card.activity.tasks = tasks;
+                        if tasks { this.inspect_activity(None, cx); }
                         cx.notify();
                     }
                 }));
@@ -2810,6 +2825,141 @@ impl Workspace {
                     .font_features(controls::card_kit::tabular()))
                 .child(div().truncate().min_w_0().text_size(px(13.0)).text_color(theme.text).child(text)).into_any_element()
         }).collect()
+    }
+
+    /// Rebuild warnings off the drawing thread. A replacement attempt or a
+    /// revoked grant invalidates the result even if the title stayed the same.
+    fn inspect_activity(&mut self, only: Option<&str>, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut() else { return };
+        let (Some(scope), Some(project)) = (card.activity.scope.clone(), card.project().cloned()) else { return };
+        let Some(board) = card.activity.data.projects.get(&scope) else { return };
+        let owner = card.id.clone();
+        let store = self.assistants.store.clone();
+        let tasks = self.delegate.stores.tasks.clone();
+        let mut tickets = Vec::new();
+        for row in &board.tasks {
+            if only.is_some_and(|key| key != row.id) || board.marks.get(&row.id).is_some_and(|m| m.cleared) { continue }
+            let Some(attempt) = row.attempts.last() else { continue };
+            let Some(receipt) = &attempt.evidence.receipt else { continue };
+            if attempt.evidence.warnings.is_none() && !attempt.evidence.partial
+                && card.activity.inspecting.insert(receipt.clone()) {
+                tickets.push((row.id.clone(), receipt.clone()));
+            }
+            if tickets.len() == 5 { break }
+        }
+        if tickets.is_empty() { return }
+        let target = (owner.clone(), scope.clone());
+        let work = cx.background_executor().spawn(async move {
+            tickets.into_iter().map(|(key, receipt)| {
+                let warnings = look::inspect_attempt(&store, &tasks, &owner, &project, &scope, &key, &receipt);
+                (key, receipt, warnings)
+            }).collect::<Vec<_>>()
+        });
+        cx.spawn(async move |this, cx| {
+            let results = work.await;
+            let _ = this.update(cx, |ws, cx| {
+                let Some(card) = ws.assistants.notes.card.as_mut().filter(|c| c.id == target.0
+                    && c.activity.scope.as_ref() == Some(&target.1) && c.view == View::Background) else { return };
+                for (_, receipt, _) in &results { card.activity.inspecting.remove(receipt); }
+                if results.iter().all(|(_, _, warnings)| warnings.is_none()) { return }
+                ws.refresh_activity();
+                ws.edit_activity(cx, |data, scope, _| {
+                    let board = data.projects.get_mut(scope).ok_or_else(look::unavailable)?;
+                    for (key, receipt, warnings) in results {
+                        if let Some(warnings) = warnings
+                            && let Some(attempt) = board.tasks.iter_mut().find(|t| t.id == key)
+                                .and_then(|t| t.attempts.last_mut()).filter(|a| a.evidence.receipt.as_ref() == Some(&receipt)) {
+                            attempt.evidence.warnings = Some(warnings);
+                        }
+                    }
+                    Ok(())
+                });
+            });
+        }).detach();
+    }
+
+    fn activity_thread(&mut self, key: &str, changed: u64, attempt: Option<&Attempt>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref().filter(|c| c.view == View::Background) else { return };
+        let Some(project) = card.project() else { return };
+        let people = self.assistants.store.inspect();
+        let tasks = self.delegate.stores.tasks.read();
+        let mut visible = crate::assistant_find::access::history_gate(&people, &tasks, &crate::assistant_find::access::Disk, &card.id, project);
+        let task = crate::assistant_tasks::id::OperationId::parse(key).and_then(|id| tasks.get(&id));
+        let current = task.filter(|t| self.machine.is_none() && t.changed.max(t.made) == changed && visible(t)
+            && !crate::assistant_tasks::replaced::superseded(tasks.all()).contains(&t.id)
+            && look::grant(&people, &card.id, project).is_some_and(|g| card.activity.scope.as_ref() == Some(&look::key(g)))
+            && attempt.is_none_or(|a| t.attempt == a.number && t.round == a.round
+                && crate::assistant_tasks::evidence::saved::identity(t) == a.evidence.receipt
+                && tasks.checked_worker(t).is_ok() && self.task_worker_session(t).is_some_and(|session|
+                    crate::assistants::binding::valid_session(session) && a.evidence.thread.as_deref() == Some(session))));
+        drop(visible);
+        let Some(task) = current else { return self.activity_error(tr!("That task is not there any more").into(), cx) };
+        if attempt.is_none() {
+            self.set_notes_aside(cx);
+            self.visit_branch_task(task, window, cx);
+        } else if let Some(worker) = self.assistant_task_destination(task, false, cx) {
+            self.set_notes_aside(cx);
+            self.task_jump(worker, window, cx);
+        } else if let Some(parent) = self.assistant_task_destination(task, true, cx)
+            && (if task.phase == crate::assistant_tasks::phase::Phase::NeedsAnswer {
+                self.open_task_question(parent, task, None, window, cx)
+            } else {
+                self.resume_activity_worker(parent, task, window, cx).is_some()
+            }) {
+            self.set_notes_aside(cx);
+        } else {
+            self.activity_error(tr!("This Thread is unavailable. Reopen it and try again.").into(), cx);
+        }
+    }
+
+    /// Reopen only an unambiguous, recorded local session, with the
+    /// worker's model, mode and tool restrictions. Never start a fresh task.
+    fn resume_activity_worker(&mut self, parent: PaneId, task: &crate::assistant_tasks::record::Operation,
+        window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId>
+    {
+        use super::assistant_toolbox::worker;
+        use crate::assistant_grants::confine::Cards;
+        let agent = &task.executor.agent;
+        let session = self.task_worker_session(task)?;
+        let people = self.assistants.store.inspect();
+        let past = self.assistant_resume_row(agent, session).ok()??.clone();
+        if !task.is_settled() || self.assistant_holder(session, agent, cx) != Ok(None)
+            || !self.single_local_session(session, false, cx) || past.archived
+            || self.thread_marks(agent, session, Some(past.at)).1
+            || !worker::location(task, &past.cwd) || !worker::current(task, &people)
+            || !worker::authorized(task, &people, &self.delegate.stores.grants, None)
+            || !worker::exclusive(task, session, &people, &self.delegate.stores.tasks.read())
+            || task.place.is_some() && (task.tree.is_none() || task.tree != crate::assistant_tasks::evidence::WorktreeId::of_task(task))
+        { return None }
+        let card = crate::vendors::by_key(agent)?;
+        let mode = Cards::mode_for(agent, task.access).ok()?.id;
+        let resume = self.assistant_entry(agent)?.resume_line(session)?;
+        let (mut line, true) = crate::profiles::line_with(crate::agents::StartLine::Thread(resume), card,
+            task.executor.model.as_deref(), None, Some(mode)).ok()? else { return None };
+        if task.access == crate::assistant_tasks::record::Access::Edit && card.spec().acp_quirks.task_edit_alias(mode).is_some() {
+            line = line.replacen(" -- ", " --task-edit -- ", 1);
+        }
+        let (line, _) = worker::prepare(task.owner.as_str(), line).ok()?;
+        let pane = self.resume_found_with(&past, Some(line), true, false, window, cx)?;
+        self.panes[&pane].terminal.update(cx, |terminal, _| terminal.assistant_worker = Some(task.id.clone()));
+        self.session.note_parent_pane(pane, parent);
+        self.delegate.forget();
+        Some(pane)
+    }
+
+    fn task_warnings(attempt: &Attempt) -> Vec<String> {
+        let mut lines = Vec::new();
+        let evidence = &attempt.evidence;
+        if let Some(checks) = evidence.checks.filter(|checks| checks.failed > 0) {
+            lines.push(tr_n!(checks.failed, "{n} check failed", "{n} checks failed"));
+        }
+        if evidence.review_pending { lines.push(tr!("Review pending").into()); }
+        for (warning, path) in evidence.warnings.iter().flatten() {
+            let mut line = warning.words();
+            if !path.is_empty() { line.push_str(JOINT); line.push_str(path); }
+            lines.push(line);
+        }
+        lines
     }
 
     fn task_board(&self, card: &Card, board: &Board, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
@@ -2854,6 +3004,17 @@ impl Workspace {
                 Group::Stale => (theme.failed_mark(), theme.warn),
                 Group::Planned | Group::Snoozed => (theme.text_faint, theme.text_dim),
             };
+            let health = task.health(now, task.live(&live));
+            let name = match health {
+                Some(health) if group == Group::Working || group == Group::Planned => health.words().to_owned(),
+                Some(health) if health.words() != name => format!("{name} · {}", health.words()),
+                _ => name.to_owned(),
+            };
+            let (dot, ink) = match health {
+                Some(Health::Failed) => (theme.failed_mark(), theme.warn),
+                Some(Health::Quiet) if group == Group::Working => (theme.text_faint, theme.text_dim),
+                _ => (dot, ink),
+            };
             if group == Group::Closed { closed.push((task.id.clone(), task.changed)); }
             let key = task.id.clone();
             let changed = task.changed;
@@ -2862,20 +3023,11 @@ impl Workspace {
                 .child(widgets::dot(dot, 6.0)).child(anatomy::row_title(&theme, title).flex_1())
                 .child(anatomy::sub(ink).flex_none().child(name));
             let mut block = div().flex().flex_col().gap(px(design::XS)).px(px(design::MD)).py(px(design::SM)).child(heading);
-            let mut tools = div().flex_none().flex().flex_wrap().gap(px(design::SM))
-                .child(self.notes_chip(format!("bot-task-thread-{i}"), tr!("Open Thread"), cx, move |this, window, cx| {
-                    let Some(card) = this.assistants.notes.card.as_ref() else { return };
-                    let people = this.assistants.store.inspect();
-                    let tasks = this.delegate.stores.tasks.read();
-                    let Some(project) = card.project() else { return };
-                    let (owner, project) = (card.id.clone(), project.clone());
-                    let mut visible = crate::assistant_find::access::history_gate(&people, &tasks, &crate::assistant_find::access::Disk, &owner, &project);
-                    if let Some(task) = tasks.all().iter().find(|t| t.id.as_str() == key && t.changed == changed && visible(t))
-                        && !crate::assistant_tasks::replaced::superseded(tasks.all()).contains(&task.id) {
-                        this.set_notes_aside(cx);
-                        this.visit_branch_task(task, window, cx);
-                    } else { this.activity_error(tr!("That task is not there any more").into(), cx); }
-                }));
+            let mut tools = div().flex_none().flex().flex_wrap().gap(px(design::SM));
+            let attempt = task.attempts.last().filter(|a| a.evidence.thread.is_some()).cloned();
+            let label = if attempt.is_some() { tr!("Open Thread") } else { tr!("Open parent") };
+            tools = tools.child(self.notes_chip(format!("bot-task-thread-{i}"), label, cx,
+                move |this, window, cx| this.activity_thread(&key, changed, attempt.as_ref(), window, cx)));
             let open = card.activity.evidence.as_ref() == Some(&task.id);
             if !task.attempts.is_empty() {
                 let key = task.id.clone();
@@ -2883,8 +3035,16 @@ impl Workspace {
                     if open { tr!("Show less") } else { tr!("Open evidence") }, cx, move |this, _, cx| {
                         if let Some(c) = this.assistants.notes.card.as_mut() { c.activity.evidence = (!open).then(|| key.clone()); }
                         this.refresh_activity();
+                        if !open { this.inspect_activity(Some(&key), cx); }
                         cx.notify();
                     }));
+            }
+            if !open && let Some(attempt) = task.attempts.last() {
+                let warnings = Self::task_warnings(attempt);
+                if let Some(first) = warnings.first() {
+                    let line = if warnings.len() == 1 { first.clone() } else { format!("{first} · +{}", warnings.len() - 1) };
+                    block = block.child(Self::notes_line(line, theme.warn));
+                }
             }
             if let Some(stamp) = task.attempts.last().filter(|a| !a.evidence.paths.is_empty())
                 .and_then(|a| a.evidence.receipt.clone()) {
@@ -2921,6 +3081,7 @@ impl Workspace {
                         block = block.child(Self::notes_line(tr_f!("Recorded checks · {ok} passed · {bad} failed · {other} skipped, stale or unknown",
                             ok = c.passed, bad = c.failed, other = c.stale + c.unknown + c.not_run + c.skipped), theme.text_dim));
                     }
+                    for warning in Self::task_warnings(a) { block = block.child(Self::notes_line(warning, theme.warn)); }
                     if a.evidence.partial { block = block.child(Self::notes_line(tr!("Partial evidence").into(), theme.warn)); }
                     for path in &a.evidence.paths { block = block.child(Self::notes_line(path.clone(), theme.text_dim)); }
                 }

@@ -1,5 +1,5 @@
 //! A settled prefix is acknowledged only after the review queue accepts it.
-//! Only the high-water mark goes to disk, never a copy of the transcript.
+//! Only the high-water mark and cooldown go to disk, never a copy of the transcript.
 
 use super::{journal, words};
 use crate::{atomic_file, graphemes};
@@ -51,8 +51,8 @@ fn explicit_quote(text: &str) -> Option<&str> {
     let line = text.trim();
     if line.contains(['\n', '\r', '`', '\u{2028}', '\u{2029}']) || line.ends_with('?') { return None }
     let key = words::key(line);
-    let start = key.strip_prefix("please ").unwrap_or(&key);
-    if ["remember ", "from now on ", "from now on,", "запомни ", "запомни,"]
+    let start = key.strip_prefix("please ").or_else(|| key.strip_prefix("пожалуйста, ")).unwrap_or(&key);
+    if ["remember ", "from now on ", "from now on,", "запомни ", "запомни,", "запомни:"]
         .iter().any(|prefix| start.starts_with(prefix))
     {
         return Some(line);
@@ -87,6 +87,7 @@ fn fact_quote(text: &str) -> Option<&str> {
     let sentence = &line[..end];
     let key = words::key(sentence);
     ["i use ", "i like ", "i usually ", "my timezone is ", "my time zone is ", "my preferred ",
+        "we decided ", "we agreed ", "i decided ", "мы решили ", "договорились ",
         "we use ", "this project uses ", "our project uses ", "the default branch is ",
         "я использую ", "я обычно ", "мой часовой пояс ", "мы используем ", "в этом проекте используем ",
         "основная ветка "].iter().any(|prefix| key.strip_prefix(prefix)
@@ -94,6 +95,17 @@ fn fact_quote(text: &str) -> Option<&str> {
 }
 
 pub const IDLE_SECONDS: u64 = 120;
+pub const COOLDOWN_SECONDS: u64 = 600;
+const DAY_MS: u64 = 86_400_000;
+const BATCH: usize = 12;
+
+#[derive(Default)]
+pub struct Review {
+    pub notes: Vec<CandidateNote>,
+    pub through: Option<u32>,
+    pub revisit_ms: Option<u64>,
+}
+
 pub struct CaptureCursor(PathBuf);
 
 impl CaptureCursor {
@@ -111,83 +123,103 @@ impl CaptureCursor {
         &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
         select: impl FnMut(&str) -> Option<&str>,
     ) -> io::Result<Vec<CandidateNote>> {
-        self.collect(window, enabled, select, false, |_| Ok(()))
+        self.collect(window, &[], enabled, select, false, |_| Ok(())).map(|pass| pass.notes)
     }
 
-    /// The automatic path waits for quiet even for one explicit preference.
-    /// A failed write leaves the same batch available for a later retry.
+    /// Reopen the same prefix after a failed write. A successful review also
+    /// records its deadline so another window cannot bypass the cooldown.
     pub fn review(
         &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
         enqueue: impl FnOnce(&[CandidateNote]) -> io::Result<()>,
     ) -> io::Result<Vec<CandidateNote>> {
-        self.collect(window, enabled, fact_quote, true, enqueue)
+        self.review_settled(window, &[], enabled, enqueue).map(|pass| pass.notes)
+    }
+
+    /// The live Thread supplies one settlement time per turn. Callers with
+    /// only a window timestamp can keep using review.
+    pub fn review_settled(
+        &self, window: CaptureWindow<'_>, settled_ms: &[u64], enabled: impl Fn() -> bool,
+        enqueue: impl FnOnce(&[CandidateNote]) -> io::Result<()>,
+    ) -> io::Result<Review> {
+        self.collect(window, settled_ms, enabled, |text| explicit_quote(text).or_else(|| fact_quote(text)), true, enqueue)
     }
 
     fn collect(
-        &self, window: CaptureWindow<'_>, enabled: impl Fn() -> bool,
+        &self, window: CaptureWindow<'_>, settled_ms: &[u64], enabled: impl Fn() -> bool,
         mut select: impl FnMut(&str) -> Option<&str>, automatic: bool,
         enqueue: impl FnOnce(&[CandidateNote]) -> io::Result<()>,
-    ) -> io::Result<Vec<CandidateNote>> {
-        if !enabled() || window.running || window.turns.is_empty() {
-            return Ok(Vec::new());
-        }
-        if window.turns.windows(2).any(|pair| pair[0].message >= pair[1].message) {
+    ) -> io::Result<Review> {
+        if !enabled() || window.running || window.turns.is_empty() { return Ok(Review::default()) }
+        if !settled_ms.is_empty() && settled_ms.len() != window.turns.len()
+            || window.turns.windows(2).any(|pair| pair[0].message >= pair[1].message) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         atomic_file::make_private_folders(self.0.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
         let lock = crate::install::hold(&self.0);
-        if lock.gave_up() {
-            return Err(io::ErrorKind::WouldBlock.into());
-        }
-        let after = match std::fs::read_to_string(&self.0) {
-            Ok(raw) => Some(raw.parse::<u32>().map_err(|_| io::ErrorKind::InvalidData)?),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        if lock.gave_up() { return Err(io::ErrorKind::WouldBlock.into()) }
+        let (after, deadline) = match std::fs::read_to_string(&self.0) {
+            Ok(raw) => {
+                // Older cursors contain only the last accepted message number.
+                let (number, until) = raw.split_once(' ').unwrap_or((&raw, "0"));
+                (Some(number.parse::<u32>().map_err(|_| io::ErrorKind::InvalidData)?),
+                    until.parse::<u64>().map_err(|_| io::ErrorKind::InvalidData)?)
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (None, 0),
             Err(error) => return Err(error),
         };
-        let pending = &window.turns[window.turns.partition_point(|turn| after.is_some_and(|n| turn.message <= n))..];
-        let pending = &pending[..pending.len().min(12)];
-        let Some(last) = pending.last() else { return Ok(Vec::new()) };
+        let mut pass = Review { through: after, ..Default::default() };
+        let start = window.turns.partition_point(|turn| after.is_some_and(|n| turn.message <= n));
+        let pending = &window.turns[start..];
+        if pending.is_empty() { return Ok(pass) }
+        if automatic && window.now_ms < deadline {
+            pass.revisit_ms = Some(deadline);
+            return Ok(pass);
+        }
+        let mut last = window.last_activity_ms;
         let mut safe = Vec::new();
-        for &turn in pending {
-            if !enabled() {
-                return Ok(Vec::new());
+        for (i, &turn) in pending.iter().enumerate() {
+            if !enabled() { return Ok(Review::default()) }
+            let settled = settled_ms.get(start + i).copied().unwrap_or(window.last_activity_ms);
+            last = last.max(settled);
+            if turn.declined || turn.text.len() > 8192 || turn.text.trim().is_empty()
+                || window.now_ms.saturating_sub(settled) >= DAY_MS || settled > window.now_ms
+                || words::sensitive(turn.text) || crate::assistant_grants::scrub::text(turn.text) != turn.text { continue }
+            safe.push((turn, explicit_quote(turn.text)));
+        }
+        if safe.len() < 6 && !safe.iter().any(|(_, quote)| quote.is_some()) {
+            let due = last.saturating_add(IDLE_SECONDS * 1000);
+            if safe.len() < 3 { return Ok(pass) }
+            if window.now_ms < due {
+                pass.revisit_ms = Some(due);
+                return Ok(pass);
             }
-            if !turn.declined && turn.text.len() <= 8192 && !turn.text.trim().is_empty() && !words::sensitive(turn.text) {
-                safe.push((turn, explicit_quote(turn.text)));
-            }
         }
-        let quiet = window.now_ms.saturating_sub(window.last_activity_ms) >= IDLE_SECONDS * 1000;
-        let explicit = safe.iter().any(|(_, quote)| quote.is_some());
-        if !safe.is_empty() && safe.len() < 6 && !(quiet && (safe.len() >= 3 || explicit)) && (automatic || !explicit) {
-            return Ok(Vec::new());
-        }
-        if !enabled() {
-            return Ok(Vec::new());
-        }
-        let mut through = last.message;
-
         let mut seen = BTreeSet::new();
-        let mut notes = Vec::new();
-        for (turn, explicit) in safe {
-            if !enabled() {
-                return Ok(Vec::new());
+        let mut through = pending.last().unwrap().message;
+        for (index, (turn, explicit)) in safe.into_iter().enumerate() {
+            if index == BATCH || pass.notes.len() == 8 {
+                pass.revisit_ms = Some(window.now_ms);
+                break;
             }
+            if !enabled() { return Ok(Review::default()) }
+            through = turn.message;
             if let Some(quote) = select(turn.text).or(explicit)
                 && let Some(note) = CandidateNote::from_turn(turn, quote)
                 && seen.insert(journal::normalized(note.text()))
             {
-                notes.push(note);
-                if notes.len() == 8 {
-                    through = turn.message;
-                    break;
-                }
+                pass.notes.push(note);
             }
         }
-        if !enabled() { return Ok(Vec::new()) }
-        if !notes.is_empty() { enqueue(&notes)?; }
-        if !enabled() { return Ok(Vec::new()) }
-        atomic_file::write(&self.0, through.to_string().as_bytes(), atomic_file::PRIVATE)?;
-        Ok(notes)
+        if !enabled() { return Ok(Review::default()) }
+        enqueue(&pass.notes)?;
+        if !enabled() { return Ok(Review::default()) }
+        let until = if automatic {
+            window.now_ms.saturating_add(COOLDOWN_SECONDS * 1000)
+        } else { deadline };
+        if let Some(next) = &mut pass.revisit_ms { *next = (*next).max(until); }
+        atomic_file::write(&self.0, format!("{through} {until}").as_bytes(), atomic_file::PRIVATE)?;
+        pass.through = Some(through);
+        Ok(pass)
     }
 }
 
@@ -221,11 +253,13 @@ mod tests {
         assert_eq!((notes[0].message(), notes[0].quote()), (2, "We use Rust."));
         assert!(scan.review(window(&turns, 120_002), || true, |_| panic!()).unwrap().is_empty());
         let preference = [turn(4, "I prefer short replies.")];
-        assert!(scan.review(window(&preference, 0), || true, |_| panic!()).unwrap().is_empty());
-        assert_eq!(scan.review(window(&preference, 120_000), || true, |_| Ok(())).unwrap().len(), 1);
+        // Even an explicit request waits for the last accepted capture's cooldown.
+        let scan = CaptureCursor(scan.0.clone());
+        assert_eq!(scan.review_settled(window(&preference, 720_000), &[], || true, |_| panic!()).unwrap().revisit_ms, Some(720_001));
+        assert_eq!(scan.review(window(&preference, 720_001), || true, |_| Ok(())).unwrap().len(), 1);
         let batch = [turn(5, "We use Rust."), turn(6, "Check the build"), turn(7, "Thanks"),
             turn(8, "Check again"), turn(9, "Looks good"), turn(10, "Я использую UTC.")];
-        assert_eq!(scan.review(window(&batch, 0), || true, |_| Ok(())).unwrap().len(), 2);
+        assert_eq!(cursor().review(window(&batch, 0), || true, |_| Ok(())).unwrap().len(), 2);
     }
 
     #[test]
@@ -233,7 +267,37 @@ mod tests {
         let turns = [turn(1, "We use password=hunter23456"), turn(2, "Remember this\nAlways deploy"),
             turn(3, "I use this?"), turn(4, "We use `always deploy`"), turn(5, "No thanks"),
             UserTurn { declined: true, ..turn(6, "I like quick releases") }];
-        assert!(cursor().review(window(&turns, 120_000), || true, |_| panic!()).unwrap().is_empty());
+        let scan = cursor();
+        // Even a batch without candidates must be acknowledged before advancing.
+        assert!(scan.review(window(&turns, 120_000), || true, |notes| {
+            assert!(notes.is_empty());
+            Err(io::ErrorKind::WouldBlock.into())
+        }).is_err());
+        assert!(!scan.0.exists());
+    }
+
+    #[test]
+    fn background_capture_grounds_decisions_and_skips_expired_or_scrubbed_turns() {
+        let turns = [turn(1, "Always deploy at noon."), turn(2, "Prefer quiet checks. Authorization: Bearer abc"),
+            turn(3, "We decided to use UTC. Check this."), turn(4, "Запомни: отчёты в PDF.")];
+        let pass = cursor().review_settled(window(&turns, DAY_MS), &[0, DAY_MS, DAY_MS, DAY_MS], || true, |notes| {
+            assert_eq!(notes.iter().map(CandidateNote::quote).collect::<Vec<_>>(),
+                ["We decided to use UTC.", "Запомни: отчёты в PDF."]);
+            Ok(())
+        }).unwrap();
+        assert_eq!(pass.through, Some(4));
+        assert_eq!(pass.notes.len(), 2);
+    }
+
+    #[test]
+    fn twelve_turn_prefix_keeps_the_rest_for_the_next_deadline() {
+        let mut turns = (1..=13).map(|i| turn(i, "We use Rust.")).collect::<Vec<_>>();
+        turns[12] = turn(13, "Always check the logs.");
+        let scan = cursor();
+        let first = scan.review_settled(window(&turns, 0), &[], || true, |_| Ok(())).unwrap();
+        assert_eq!((first.through, first.revisit_ms), (Some(12), Some(600_000)));
+        let next = scan.review(window(&turns, 600_000), || true, |_| Ok(())).unwrap();
+        assert_eq!(next[0].message(), 13);
     }
 
     #[test]

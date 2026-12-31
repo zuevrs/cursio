@@ -428,6 +428,7 @@ impl Workspace {
         if self.assistants.notes.unsent.captures.is_empty() || self.machine.is_some() { return }
         let people = self.delegate.stores.people.clone();
         let base = people.read();
+        let now = self.delegate.stores.tasks.now().saturating_mul(1000);
         let mut batches = Vec::new();
         for (&pane, here) in &self.panes {
             let Some(log) = here.terminal.read(cx).chat() else { continue };
@@ -436,7 +437,7 @@ impl Workspace {
             let Some(tie) = self.tie_of_pane(pane, &base, cx) else { continue };
             let Some(binding) = tie.binding else { continue };
             let Some(state) = self.assistants.notes.unsent.captures.get_mut(&binding) else { continue };
-            let Some(permit) = state.permit() else { continue };
+            let Some(permit) = state.permit(now) else { continue };
             if state.observed == Some((log.replays, log.items.len())) { continue }
             if !tie.host.is_empty() || !base.sole_holder_of(thread).is_some_and(|(owner, current)| {
                 owner.id == tie.assistant && current.id == binding && current.part == Part::Talks
@@ -450,7 +451,7 @@ impl Workspace {
                 match item {
                     Item::User { queued: false, text, files } => {
                         number += 1;
-                        pending = (index >= log.history && number > state.through.unwrap_or(0) && files.is_empty()
+                        pending = (index >= log.history && state.through.is_some_and(|through| number > through) && files.is_empty()
                             && log.author_of(index) == log.who).then_some(text);
                         refused = false;
                     }
@@ -458,7 +459,8 @@ impl Workspace {
                     Item::Failure(_) => refused = true,
                     Item::Footer { how, .. } => {
                         if let Some(text) = pending.take() {
-                            turns.push((number, text.clone(), refused || !matches!(how, How::Fine)));
+                            let at = state.settled_ms(number, log.told_at.get(&index).copied(), now);
+                            turns.push((number, text.clone(), refused || !matches!(how, How::Fine), at));
                         }
                     }
                     _ => {}
@@ -471,7 +473,6 @@ impl Workspace {
         }
         if batches.is_empty() { return }
         let memory = self.assistants.notes.memory.clone();
-        let now = self.delegate.stores.tasks.now();
         cx.spawn(async move |this, cx| {
             let changed = cx.background_executor().spawn(async move {
                 batches.into_iter().fold(false, |changed, batch| batch.settle(&people, &memory, now) || changed)
