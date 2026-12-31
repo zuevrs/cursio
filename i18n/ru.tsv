@@ -13491,20 +13491,16 @@ Action speed	Скорость действий
 Access for this app. Risky actions still require approval.	Доступ для этого приложения. Опасные действия всегда требуют подтверждения.
 Keep at least one assistant in the room	Оставьте в комнате хотя бы одного ассистента
 Wait for this assistant to finish replying	Дождитесь, пока ассистент закончит отвечать
-Add standing rule	Добавить постоянное правило
 Limit the rule to one more use. Pending approvals will be withdrawn.	Оставить одно применение правила. Ожидающие разрешения будут отозваны.
 Unchanged	Без изменений
 Probe failed	Проверка не удалась
 1 day	1 день
 Turn off the Watch Gate before choosing a check-in.	Отключите условие запуска перед выбором регулярной проверки.
-Show rules	Показать правила
 Baseline recorded	Начальное состояние сохранено
 1 hour	1 час
 Probe now	Проверить сейчас
 1 minute	1 минута
 Check the watch target	Проверьте цель наблюдения
-Saving also starts the approved handoff.	При сохранении также запустится одобренная задача.
-Approve a matching handoff in the Thread first. Leave its rule offer open.	Сначала одобрите подходящую задачу в Треде. Оставьте предложение сохранить правило открытым.
 Read-only command	Команда только для чтения
 
 Conflicting files	Файлы с конфликтами
@@ -13866,7 +13862,6 @@ Route to Thread	Передать в Тред
 Send reply	Отправить ответ
 Save or cancel the channel changes first.	Сначала сохраните или отмените изменения канала.
 Use small model	Использовать малую модель
-Optional grounded suggestions and memory drafts	Опциональные подсказки и черновики памяти по фактам
 Other models	Другие модели
 Clicking “{label}”	Нажатие «{label}»
 Clicking…	Нажатие…
@@ -13877,3 +13872,4 @@ Share & Talk	Показать и говорить
 Acting	Действует
 Pointing	Указывает
 Stop showing (Esc ×2)	Остановить показ (Esc ×2)
+Local checks and quoted memory drafts only	Только локальные проверки и черновики памяти из цитат

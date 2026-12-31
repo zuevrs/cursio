@@ -1049,7 +1049,10 @@ impl Live {
         };
         let window = (facts.scope == Scope::Window).then_some(facts.window.as_str());
         if let Some(list) = arguments.get("buttons") {
-            if facts.scope != Scope::Window || facts.paused {
+            if facts.paused {
+                return refused(Code::Paused, "the lease is held back: the person lets it go on");
+            }
+            if facts.scope != Scope::Window {
                 return refused(Code::Denied, "this window is not ready for control");
             }
             let Some(items) = list.as_array().filter(|items| (2..=8).contains(&items.len())
@@ -1071,6 +1074,9 @@ impl Live {
             return self.controller.press_list(thread, &facts.id, &labels, |step| {
                 readback(thread, || self.agent.call(thread, &facts.id, window, &facts.generation, step))
             }).unwrap_or_else(|| refused(Code::Denied, "the spoken list is unavailable or has changed; stop and check the window"));
+        }
+        if facts.paused && arguments["op"] == "act" {
+            return refused(Code::Paused, "the lease is held back: the person lets it go on");
         }
         let run = || self.controller.delegated_call(thread, arguments, || {
             self.agent.call(thread, &facts.id, window, &facts.generation, arguments)

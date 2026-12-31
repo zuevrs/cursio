@@ -3332,7 +3332,7 @@ impl Workspace {
 mod look_tests;
 
 use crate::assistants::{channels::{self, Admission, ChannelConfig, ReplyPolicy}, inbox::{Inbox, InboundMessage, Status}};
-use super::assistant_share::{can_poll, channel_name, poll_channels, reply_to_channel};
+use super::assistant_share::{can_poll, can_reply, channel_name, poll_channels, reply_to_channel};
 
 #[derive(Default)]
 struct InboxPanel {
@@ -3512,7 +3512,7 @@ impl Workspace {
                     actions = actions.child(self.notes_chip(format!("bot-inbox-route-{i}"), tr!("Route to Thread"), cx,
                         move |this, window, cx| this.inbox_decide(&id, true, window, cx)));
                 }
-                if channel.is_some_and(can_poll) {
+                if channel.is_some_and(can_reply) {
                     let id = message.id.clone();
                     actions = actions.child(self.notes_chip(format!("bot-inbox-reply-{i}"), tr!("Reply"), cx, move |this, window, cx| {
                         if let Some(card) = this.assistants.notes.card.as_mut() {
