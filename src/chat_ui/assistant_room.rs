@@ -270,6 +270,7 @@ fn a_cold_or_restored_room_never_retries_through_the_thread_queue(cx: &mut gpui_
 #[cfg(all(test, feature = "offscreen"))]
 #[gpui_kit::test]
 fn room_approvals_use_the_live_ask_and_only_the_once_offers(cx: &mut gpui_kit::TestAppContext) {
+    use gpui_kit::AppContext as _;
     use crate::chat::{AskKind, Event, Shape};
     let speaker = AssistantId::fresh(|_| false).unwrap();
     let room = Room::new(RoomId::fresh().unwrap(), "Review", Room::home_project().clone(),
