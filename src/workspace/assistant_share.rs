@@ -86,9 +86,10 @@ enum Step {
     Choose,
     ExportPackage,
     ImportPackage,
-    ReviewPackage(Box<BotPackage>, Direction),
+    ReviewPackage(Box<BotPackage>, Direction, usize),
+    ReviewActivity(Box<BotPackage>, String, bool),
     SavePackage(Box<BotPackage>),
-    CreatePackage(Box<BotPackage>, String),
+    CreatePackage(Box<BotPackage>, String, bool),
     #[cfg(not(test))]
     Telegram,
     Paste,
@@ -212,30 +213,30 @@ impl Workspace {
                         }
                     }).await;
                     let _ = this.update_in(cx, |this, window, cx| match result {
-                        Ok((pkg, direction)) => this.share_step(source, Step::ReviewPackage(Box::new(pkg), direction), window, cx),
+                        Ok((pkg, direction)) => this.share_step(source, Step::ReviewPackage(Box::new(pkg), direction, 0), window, cx),
                         Err(why) => this.say_here(why.to_string(), true, cx),
                     });
                 }).detach();
                 return;
             }
-            Step::ReviewPackage(ref pkg, direction) => {
+            Step::ReviewPackage(ref pkg, direction, index) => {
                 let target = match direction {
                     Direction::Import => available_name(&snapshot, &pkg.name),
                     Direction::Export => pkg.name.clone(),
                 };
-                preview.extend(lines(&target, window, cx));
-                if !pkg.role.is_empty() { preview.extend(lines(&pkg.role, window, cx)); }
-                for hint in std::iter::once(&pkg.talks).chain(&pkg.works) {
-                    let agent = crate::assistants::lines::agent_name(&hint.agent);
-                    preview.extend(lines(&format!("{} · {agent}", tr!("Agent")), window, cx));
+                let details = package_details(pkg, &target);
+                // Bound text shaping and the number of menu items even for a
+                // maximum-size SOUL. The file is never reread between pages.
+                let (page, more) = package_page(&details, index);
+                for line in page.lines() { preview.extend(lines(line, window, cx)); }
+                if index > 0 {
+                    rows.push(("assistant-package-previous", tr!("Previous"),
+                        Step::ReviewPackage(pkg.clone(), direction, index - 1)));
                 }
-                if !pkg.conversation_rules.is_empty() {
-                    preview.push(tr!("Instructions").into());
-                    preview.extend(lines(&pkg.conversation_rules, window, cx));
+                if more {
+                    rows.push(("assistant-package-next", tr!("Next"),
+                        Step::ReviewPackage(pkg.clone(), direction, index + 1)));
                 }
-                if pkg.soul_md.is_some() { preview.push(tr!("SOUL.md").into()); }
-                preview.push(format!("{} · {}", tr!("Skills"), pkg.skills.len()));
-                preview.push(format!("{} · {} · {}", tr!("MCP servers"), pkg.connectors.servers.len(), tr!("Off")));
                 preview.push(tr!("No Project, history, memory or access").into());
                 match direction {
                     Direction::Export => {
@@ -244,10 +245,27 @@ impl Workspace {
                     }
                     Direction::Import => {
                         preview.push(tr!("Review changes before confirming.").into());
-                        rows.push(("assistant-create-package", tr!("Create bot"), Step::CreatePackage(pkg.clone(), target)));
+                        if pkg.skills.iter().any(|slug| package::catalog_skill(slug).is_some()) {
+                            rows.push(("assistant-install-package-skills", tr!("Create bot and install catalog skills"),
+                                Step::ReviewActivity(pkg.clone(), target.clone(), true)));
+                        }
+                        rows.push(("assistant-create-package", tr!("Create bot"), Step::ReviewActivity(pkg.clone(), target, false)));
                         tr!("Import…")
                     }
                 }
+            }
+            Step::ReviewActivity(ref pkg, ref name, install) => {
+                if pkg.look_around.cadence == "Off" {
+                    return self.share_step(source, Step::CreatePackage(pkg.clone(), name.clone(), install), window, cx);
+                }
+                preview.extend(lines(name, window, cx));
+                preview.push(cadence_label(pkg).into());
+                for line in pkg.look_around.focus.lines() { preview.extend(lines(line, window, cx)); }
+                let mut off = pkg.clone();
+                off.disable_activity();
+                rows.push(("assistant-package-off", tr!("Off"), Step::CreatePackage(off, name.clone(), install)));
+                rows.push(("assistant-package-enable", tr!("Turn on"), Step::CreatePackage(pkg.clone(), name.clone(), install)));
+                tr!("Look around")
             }
             Step::SavePackage(ref pkg) => {
                 let asked = cx.prompt_for_new_path(&crate::os_paths::home_dir(), Some("bot.cursio-bot.json"));
@@ -262,12 +280,12 @@ impl Workspace {
                 }).detach();
                 return;
             }
-            Step::CreatePackage(ref pkg, ref name) => {
+            Step::CreatePackage(ref pkg, ref name, install) => {
                 let store = self.assistants.store.clone();
                 let (pkg, name) = (pkg.clone(), name.clone());
                 cx.spawn(async move |this, cx| {
                     let result = cx.background_executor().spawn(async move {
-                        package::import_with(&store, &pkg, &name, |id| install_preferences(id, &pkg))
+                        package::import_reviewed(&store, &pkg, &name, install, |id| install_preferences(id, &pkg))
                     }).await;
                     let _ = this.update(cx, |this, cx| match result {
                         Ok(_) => {
@@ -487,6 +505,71 @@ impl Workspace {
     }
 }
 
+fn package_page(details: &str, index: usize) -> (&str, bool) {
+    // Use page numbers because the proposed name or language can change
+    // between presses. Even a single oversized cluster must make progress.
+    let mut rest = details;
+    for at in 0..=index {
+        let end = crate::graphemes::clusters(rest).nth(1200).map_or(rest.len(), |(offset, _)| offset);
+        if at == index || end == rest.len() { return (&rest[..end], end < rest.len()) }
+        rest = &rest[end..];
+    }
+    (rest, false)
+}
+
+fn cadence_label(pkg: &BotPackage) -> &'static str {
+    Workspace::look_cadences().into_iter()
+        .find(|(cadence, _)| serde_json::json!(cadence) == pkg.look_around.cadence)
+        .map_or(tr!("Unavailable"), |(_, name)| name)
+}
+
+fn package_details(pkg: &BotPackage, target: &str) -> String {
+    use crate::assistants::connectors::Transport;
+    let mut details = vec![format!("{} · {}", tr!("Name"), pkg.name), format!("{} · {}", tr!("Version"), pkg.version)];
+    if target != pkg.name { details.push(format!("{} · {target}", tr!("Create bot"))); }
+    if let Some(key) = &pkg.avatar_key { details.push(format!("{} · {key}", tr!("Bot avatars"))); }
+    details.push(format!("{} · {}", tr!("Role"), pkg.role));
+    for (label, seat) in [(tr!("Thread"), &pkg.talks), (tr!("Worker"), pkg.works.as_ref().unwrap_or(&pkg.talks))] {
+        details.push(format!("{label} · {} · {}", seat.agent, seat.model.as_deref().unwrap_or(tr!("Default"))));
+    }
+    details.push(format!("{} · {}", tr!("Look around"), cadence_label(pkg)));
+    if !pkg.look_around.focus.is_empty() { details.push(pkg.look_around.focus.clone()); }
+    details.push(format!("{} · {}", tr!("Skills"), pkg.skills.len()));
+    for slug in &pkg.skills {
+        let origin = if package::catalog_skill(slug).is_some() { tr!("Catalog") } else { tr!("Missing") };
+        details.push(format!("{slug} · {origin}"));
+    }
+    if !pkg.skills.is_empty() {
+        details.push(tr!("Only enabled skill names are shared. Installation uses the local catalog.").into());
+    }
+    details.push(format!("{} · {} · {}", tr!("MCP servers"), pkg.connectors.servers.len(), tr!("Off")));
+    for server in &pkg.connectors.servers {
+        details.push(format!("{} · {}", server.name, server.id));
+        match &server.transport {
+            Transport::Stdio { command, args } => {
+                details.push(format!("{} · {command} · {}", tr!("Command"), serde_json::json!(args)));
+            }
+            Transport::StreamableHttp { url } => details.push(format!("{} · {url}", tr!("URL"))),
+        }
+        if !server.env_var_names.is_empty() {
+            details.push(format!("{} · {}", tr!("Environment"), server.env_var_names.join(", ")));
+        }
+    }
+    if !pkg.route_paths.is_empty() {
+        details.push(tr!("Routing paths").into());
+        details.extend(pkg.route_paths.iter().cloned());
+    }
+    if !pkg.conversation_rules.is_empty() {
+        details.push(tr!("Instructions").into());
+        details.push(pkg.conversation_rules.clone());
+    }
+    if let Some(soul) = &pkg.soul_md {
+        details.push(tr!("SOUL.md").into());
+        details.push(soul.clone());
+    }
+    details.join("\n")
+}
+
 fn available_name(snapshot: &crate::assistants::snapshot::Snapshot, name: &str) -> String {
     if !name_taken(snapshot, name) { return name.to_owned() }
     let base = crate::graphemes::head(name, names::MOST_NAME - 5).trim_end();
@@ -565,6 +648,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn package_pages_keep_whole_clusters_and_survive_a_shorter_name() {
+        let text = "e\u{301}".repeat(1201);
+        let (first, more) = package_page(&text, 0);
+        let (last, end) = package_page(&text, 1);
+        assert!(more && !end);
+        assert_eq!(format!("{first}{last}"), text);
+        assert_eq!(last, "e\u{301}");
+        assert_eq!(package_page("short", 1), ("short", false));
+    }
+
+    #[test]
     fn file_review_keeps_the_selected_contents_and_avoids_existing_names() {
         use crate::assistants::{record::{Draft, Seat}, store::Store};
         let base = crate::testkit::scratch::fresh("package-file");
@@ -579,6 +673,23 @@ mod tests {
         let file = base.join("bot.cursio-bot.json");
         let preview = read_package(&file).unwrap();
         assert_eq!(preview, pkg);
+        let mut detailed = preview.clone();
+        detailed.talks.model = Some("talk-model".into());
+        detailed.works = Some(package::SeatHint { agent: "codex".into(), model: Some("worker-model".into()) });
+        detailed.soul_md = Some("First line\nLast line".into());
+        detailed.skills = vec!["unknown-skill".into()];
+        detailed.look_around.focus = "Review regressions".into();
+        detailed.route_paths = vec!["src/**".into()];
+        detailed.connectors.servers.push(crate::assistants::connectors::BotMcpServer {
+            id: "local".into(), name: "Local".into(), enabled: false, last_check: None,
+            env_var_names: vec!["SERVICE_KEY".into()],
+            transport: crate::assistants::connectors::Transport::Stdio { command: "serve-local".into(), args: vec!["--stdio".into()] },
+        });
+        let details = package_details(&detailed, "Green");
+        for value in ["talk-model", "worker-model", "First line\nLast line", "unknown-skill", "Review regressions",
+            "src/**", "SERVICE_KEY", "serve-local", "--stdio", "Green"] {
+            assert!(details.contains(value));
+        }
         assert!(save_package(file.clone(), &pkg).is_err());
         let target = available_name(&snapshot, &preview.name);
         assert!(!name_taken(&snapshot, &target));

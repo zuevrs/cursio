@@ -90,6 +90,41 @@ fn shorten(door: &Handoffs<'_>, owner: &Whose, row: &StandingRuleSummary, choice
     Ok(())
 }
 
+#[derive(Clone)]
+pub(super) enum RuleEditor {
+    Notes(Whose),
+    Access(Whose, PaneId, gpui_kit::EntityId),
+}
+
+impl RuleEditor {
+    fn owner(&self) -> &Whose {
+        match self { Self::Notes(owner) | Self::Access(owner, ..) => owner }
+    }
+
+    fn current(&self, workspace: &Workspace, cx: &gpui_kit::App) -> bool {
+        match self {
+            Self::Notes(owner) => workspace.rule_owner().as_ref() == Some(owner),
+            Self::Access(owner, pane, editor) => workspace.access_rule_owner(owner, *pane, *editor, cx),
+        }
+    }
+
+    fn reload(&self, workspace: &mut Workspace, error: Option<&'static str>) {
+        match self {
+            Self::Notes(_) => {
+                workspace.load_notes_access();
+                if error.is_some() { workspace.assistants.notes.unsent.rules.error = error; }
+            }
+            Self::Access(owner, ..) => workspace.reload_access_rules(owner, error),
+        }
+    }
+}
+
+fn presets(remaining: u32, expires: u64, now: u64) -> impl Iterator<Item = (Bounds, &'static str)> {
+    [(60, tr!("1 minute")), (3600, tr!("1 hour")), (86400, tr!("1 day"))].into_iter()
+        .map(|(seconds, label)| (Bounds { uses: 1, seconds }, label))
+        .filter(move |(choice, _)| reduced(remaining, expires, now, *choice))
+}
+
 impl Workspace {
     fn rule_owner(&self) -> Option<Whose> {
         let card = self.assistants.notes.card.as_ref()?;
@@ -113,17 +148,17 @@ impl Workspace {
         self.assistants.notes.unsent.rules = panel;
     }
 
-    fn confirm_rule_change(&mut self, owner: Whose, row: StandingRuleSummary, choice: Option<Bounds>,
+    fn confirm_rule_change(&mut self, editor: RuleEditor, row: StandingRuleSummary, choice: Option<Bounds>,
         window: &mut Window, cx: &mut Context<Self>)
     {
         use crate::assistant_grants::record::{By, State};
-        if self.rule_owner().as_ref() != Some(&owner) { return }
+        if !editor.current(self, cx) { return }
+        let owner = editor.owner();
         let book = self.delegate.stores.grants.read();
         let now = self.delegate.stores.grants.now();
         if !StandingRuleSummary::list(&book, &owner.assistant, &owner.project, now).contains(&row)
             || choice.is_some_and(|bounds| !reduced(row.remaining, row.expires, now, bounds)) {
-            self.load_notes_access();
-            self.assistants.notes.unsent.rules.error = Some(tr!("The rule or its permissions changed. Review it again."));
+            editor.reload(self, Some(tr!("The rule or its permissions changed. Review it again.")));
             cx.notify();
             return;
         }
@@ -141,17 +176,60 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             if !matches!(answer.await, Ok(1)) { return }
             let _ = this.update_in(cx, |this, _, cx| {
-                if this.rule_owner().as_ref() != Some(&owner) { return }
+                if !editor.current(this, cx) { return }
+                let owner = editor.owner();
                 let saved = super::delegate::rule_door(&this.delegate.stores, |door| match choice {
-                    Some(bounds) => shorten(door, &owner, &row, bounds),
+                    Some(bounds) => shorten(door, owner, &row, bounds),
                     None => revoke(door, &owner.assistant, &owner.project, &row),
                 });
                 this.delegate.forget();
-                this.load_notes_access();
-                if saved.is_err() { this.assistants.notes.unsent.rules.error = Some(tr!("The rule could not be saved")); }
+                editor.reload(this, saved.is_err().then(|| tr!("The rule or its permissions changed. Review it again.")));
                 cx.notify();
             });
         }).detach();
+    }
+
+    pub(super) fn standing_editor(&self, editor: RuleEditor, r: &StandingRuleSummary, editing: bool,
+        cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement>
+    {
+        let theme = self.theme;
+        let now = self.delegate.stores.grants.now();
+        let mut rows = Vec::new();
+        if r.expires <= now { return rows }
+        let mut actions = div().flex().flex_wrap().items_center().gap(px(design::XS));
+        if presets(r.remaining, r.expires, now).next().is_some() {
+            let key = r.id().clone();
+            let at = editor.clone();
+            let label = if editing { tr!("Cancel") } else { tr!("Edit") };
+            actions = actions.child(self.notes_chip(format!("assistant-rule-edit-{key}"), label, cx, move |this, _, cx| {
+                if !at.current(this, cx) { return }
+                let next = (!editing).then(|| key.clone());
+                match &at {
+                    RuleEditor::Notes(_) => this.assistants.notes.unsent.rules.editing = next,
+                    RuleEditor::Access(..) => this.edit_access_rule(next),
+                }
+                cx.notify();
+            }));
+        }
+        let (at, row) = (editor.clone(), r.clone());
+        let remove = match &editor {
+            RuleEditor::Notes(_) => format!("assistant-rule-remove-{}", r.id()),
+            RuleEditor::Access(..) => format!("assistant-permission-revoke-{}", r.id()),
+        };
+        actions = actions.child(self.notes_chip(remove, tr!("Revoke"), cx,
+            move |this, window, cx| this.confirm_rule_change(at.clone(), row.clone(), None, window, cx)));
+        rows.push(anatomy::row(&theme, r.authoring_scope(), Some(r.editor_status(now)), actions).into_any_element());
+        if !editing { return rows }
+        let mut choices = div().flex().flex_wrap().gap(px(design::XS));
+        for (bounds, label) in presets(r.remaining, r.expires, now) {
+            let seconds = bounds.seconds;
+            let (at, row) = (editor.clone(), r.clone());
+            choices = choices.child(self.notes_chip(format!("assistant-rule-expiry-{seconds}"), label, cx,
+                move |this, window, cx| this.confirm_rule_change(at.clone(), row.clone(), Some(bounds), window, cx)));
+        }
+        rows.push(anatomy::row(&theme, tr!("Limit the rule to one more use. Pending approvals will be withdrawn."),
+            None, choices).into_any_element());
+        rows
     }
 
     pub(super) fn notes_access(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
@@ -164,31 +242,7 @@ impl Workspace {
         let mut rows = Vec::new();
         if let Some(error) = panel.error { rows.push(Self::notes_line(error.into(), theme.warn)); }
         for r in panel.rows.iter().filter(|r| r.expires > now) {
-            let mut actions = div().flex().flex_wrap().items_center().gap(px(design::XS));
-            let editing = panel.editing.as_ref() == Some(r.id());
-            if reduced(r.remaining, r.expires, now, Bounds { uses: 1, seconds: 60 }) {
-                let key = r.id().clone();
-                let label = if editing { tr!("Cancel") } else { tr!("Edit") };
-                actions = actions.child(self.notes_chip(format!("assistant-rule-edit-{key}"), label, cx, move |this, _, cx| {
-                    this.assistants.notes.unsent.rules.editing = (!editing).then(|| key.clone());
-                    cx.notify();
-                }));
-            }
-            let (at, row) = (owner.clone(), r.clone());
-            actions = actions.child(self.notes_chip(format!("assistant-rule-remove-{}", r.id()), tr!("Revoke"), cx,
-                move |this, window, cx| this.confirm_rule_change(at.clone(), row.clone(), None, window, cx)));
-            rows.push(anatomy::row(&theme, r.authoring_scope(), Some(r.editor_status(now)), actions).into_any_element());
-            if !editing { continue }
-            let mut choices = div().flex().flex_wrap().gap(px(design::XS));
-            for (seconds, label) in [(60, tr!("1 minute")), (3600, tr!("1 hour")), (86400, tr!("1 day"))] {
-                let bounds = Bounds { uses: 1, seconds };
-                if !reduced(r.remaining, r.expires, now, bounds) { continue }
-                let (at, row) = (owner.clone(), r.clone());
-                choices = choices.child(self.notes_chip(format!("assistant-rule-expiry-{seconds}"), label, cx,
-                    move |this, window, cx| this.confirm_rule_change(at.clone(), row.clone(), Some(bounds), window, cx)));
-            }
-            rows.push(anatomy::row(&theme, tr!("Limit the rule to one more use. Pending approvals will be withdrawn."),
-                None, choices).into_any_element());
+            rows.extend(self.standing_editor(RuleEditor::Notes(owner.clone()), r, panel.editing.as_ref() == Some(r.id()), cx));
         }
         if rows.is_empty() { return None }
         let refresh = self.notes_chip("assistant-rule-list".into(), tr!("Refresh"), cx, |this, _, cx| {
@@ -203,6 +257,15 @@ impl Workspace {
 #[cfg(test)]
 mod authoring_tests {
     use super::*;
+    #[test]
+    fn a_preset_that_aged_out_during_confirmation_is_refused() {
+        let choice = presets(2, 3700, 100).last().unwrap().0;
+        assert_eq!(choice.seconds, 3600);
+        assert!(!reduced(2, 3700, 101, choice));
+        assert!(presets(2, 3700, 3700).next().is_none());
+        assert!(presets(0, 3700, 100).next().is_none());
+    }
+
     #[test]
     fn editing_cannot_extend_or_replenish_a_grant() {
         let choice = Bounds { uses: 1, seconds: 60 };

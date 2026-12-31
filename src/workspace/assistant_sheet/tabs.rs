@@ -20,6 +20,8 @@ impl Tab {
 pub(super) struct AccessView {
     pub(super) pane: PaneId,
     pub(super) project: crate::assistants::id::ProjectId,
+    pub(super) editing: Option<crate::assistant_grants::id::RuleId>,
+    pub(super) binding: Option<crate::assistants::id::BindingId>,
     pub(super) rules: Option<Vec<crate::assistant_grants::rule_offer::StandingRuleSummary>>,
     pub(super) chat: Entity<ChatView>,
     _subscription: Subscription,
@@ -181,7 +183,7 @@ impl Workspace {
             return;
         }
         window.focus(&sheet.focus, cx);
-        self.attach_access(id, cx);
+        if !self.attach_access(id, cx) { self.load_owned_skills(cx); }
         cx.notify();
     }
 
@@ -211,7 +213,7 @@ impl Workspace {
                     sheet.base = latest;
                 }
                 sheet.project = Some(tie.project.clone());
-                sheet.access = Some(AccessView { pane, project: tie.project, rules, chat, _subscription: subscription, _lease: lease });
+                sheet.access = Some(AccessView { pane, project: tie.project, binding: tie.binding, editing: None, rules, chat, _subscription: subscription, _lease: lease });
                 return true;
             }
         }
@@ -329,7 +331,13 @@ impl Workspace {
             }
             if let Some(rules) = &view.rules {
                 for grant in rules {
-                    permission.push(self.bot_grant(id, &view.project, grant, cx).min_h(px(36.0)).px(px(design::MD)).into_any_element());
+                    if let Some(binding) = &view.binding {
+                        let owner = crate::workspace::assistant_notes_background::Whose {
+                            assistant: id.clone(), project: view.project.clone(), binding: binding.clone(),
+                        };
+                        let editor = crate::workspace::assistant_rules::RuleEditor::Access(owner, view.pane, sheet.name.entity_id());
+                        permission.extend(self.standing_editor(editor, grant, view.editing.as_ref() == Some(grant.id()), cx));
+                    }
                 }
             } else {
                 permission.push(anatomy::sub(theme.warn).p(px(design::MD)).child(tr!("Assistant permissions are unavailable. Retry")).into_any_element());
@@ -341,8 +349,10 @@ impl Workspace {
                 .child(self.notes_chip("assistant-access-open".into(), tr!("Open Thread"), cx,
                     move |this, window, cx| this.open_access_thread(&owner, window, cx))).into_any_element());
         }
+        permission.extend(self.parallel_tasks_row(sheet, cx));
         let (items, busy, status) = source.and_then(|s| s.chat.read(cx).bot_skills(id.as_str()))
             .map(|(items, busy, status)| (items.to_vec(), busy, status.to_owned()))
+            .or_else(|| sheet.channels.owned_skills.clone().map(|items| (items, true, String::new())))
             .unwrap_or_else(|| (Vec::new(), true, tr!("Unavailable").to_owned()));
         let owner = id.clone();
         let sync = self.notes_icon("assistant-own-skills-sync", assets::RELOAD, tr!("Sync skills"), cx).disabled(busy)
@@ -352,8 +362,12 @@ impl Workspace {
                     source.chat.update(cx, |view, cx| view.sheet_skills(owner.as_str(), true, None, cx));
                 }
             }));
+        let owner = id.clone();
+        let actions = div().flex().items_center().gap(px(design::XS))
+            .when(sheet.access_owner().is_some(), |row| row.child(self.notes_chip("bot-add-skill".into(), tr!("Add skill"), cx,
+                move |this, window, cx| this.pick_owned_skill(&owner, window, cx)))).child(sync);
         let heading = div().flex().flex_col()
-            .child(anatomy::caption_with(&theme, tr!("Skills"), sync))
+            .child(anatomy::caption_with(&theme, tr!("Skills"), actions))
             .child(anatomy::caption(&theme, tr_f!("From {name}’s folder", name = sheet.fields.name)).text_color(theme.text_faint));
         let mut skills = Vec::new();
         if items.is_empty() || !status.is_empty() {

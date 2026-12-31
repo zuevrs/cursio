@@ -4,7 +4,8 @@ use super::*;
 use crate::workspace::{assistant_rules, assistant_toolbox, assistants::Act, delegate};
 use crate::assistant_grants::rule_offer::StandingRuleSummary;
 use crate::assistants::id::ProjectId;
-use crate::chat_ui::RulePresentation;
+use crate::workspace::assistant_notes_background::Whose;
+use crate::assistant_grants::id::RuleId;
 
 impl Sheet {
     pub(in crate::workspace) fn package_owner(&self) -> Option<Option<(AssistantId, u64)>> {
@@ -92,26 +93,60 @@ impl Workspace {
         delegate::rule_door(&self.delegate.stores, |door| assistant_rules::standing_rules(door, owner, project)).ok()
     }
 
-    pub(super) fn bot_grant(&self, id: &AssistantId, project: &ProjectId, grant: &StandingRuleSummary,
-        cx: &mut Context<Self>) -> gpui_kit::Div {
-        let label = grant.authoring_scope();
-        let key = format!("assistant-permission-revoke-{}", grant.id());
-        let (owner, project, grant) = (id.clone(), project.clone(), grant.clone());
-        let revoke = self.notes_button(key, tr!("Revoke"), widgets::Kind::Quiet, cx, move |this, _, cx| {
-            let Some(source) = this.current_access(&owner, cx).filter(|s| s.project == project) else { return };
-            let pane = source.pane;
-            let ok = delegate::rule_door(&this.delegate.stores, |door| assistant_rules::revoke(door, &owner, &project, &grant)).is_ok();
-            let rules = this.access_rules(&owner, &project);
-            if let Some(sheet) = this.assistants.sheet.as_mut()
-                && let Some(view) = sheet.access.as_mut().filter(|s| s.pane == pane) {
-                view.rules = rules;
-                sheet.fault = (!ok).then(|| tr!("The rule or its permissions changed. Review it again.").into());
-            }
-            this.delegate.forget();
-            cx.notify();
-        });
-        div().flex_none().flex().items_center().gap(px(design::SM))
-            .child(anatomy::sub(self.theme.text_dim).flex_1().min_w_0().child(label)).child(revoke)
+    pub(in crate::workspace) fn access_rule_owner(&self, owner: &Whose, pane: PaneId, editor: gpui_kit::EntityId,
+        cx: &gpui_kit::App) -> bool
+    {
+        let Some(sheet) = self.assistants.sheet.as_ref().filter(|s| s.name.entity_id() == editor) else { return false };
+        let Some(opened) = sheet.access_owner().filter(|one| one.id == owner.assistant) else { return false };
+        let Some(view) = self.current_access(&owner.assistant, cx) else { return false };
+        let people = self.assistants.store.inspect();
+        let grant = crate::assistant_space::look_around::grant(&people, &owner.assistant, &owner.project);
+        view.pane == pane && view.project == owner.project && grant.is_some() && grant == opened.bound_folder(&owner.project)
+            && people.get(&owner.assistant) == Some(opened)
+            && self.tie_of_pane(pane, &people, cx).is_some_and(|tie| tie.assistant == owner.assistant
+                && tie.project == owner.project && tie.binding.as_ref() == Some(&owner.binding))
+    }
+
+    pub(in crate::workspace) fn edit_access_rule(&mut self, next: Option<RuleId>) {
+        if let Some(view) = self.assistants.sheet.as_mut().and_then(|sheet| sheet.access.as_mut()) { view.editing = next; }
+    }
+
+    pub(in crate::workspace) fn reload_access_rules(&mut self, owner: &Whose, error: Option<&'static str>) {
+        let rules = self.access_rules(&owner.assistant, &owner.project);
+        if let Some(sheet) = self.assistants.sheet.as_mut() && let Some(view) = &mut sheet.access {
+            view.rules = rules;
+            view.editing = None;
+            sheet.fault = error.map(str::to_owned);
+        }
+    }
+
+    pub(super) fn parallel_tasks_row(&self, sheet: &Sheet, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let one = sheet.access_owner()?;
+        let limit = one.parallel_tasks();
+        let mut buttons = div().flex().items_center().gap(px(design::SM));
+        for (key, label, next) in [("bot-parallel-less", "−", limit - 1), ("bot-parallel-more", "+", limit + 1)] {
+            if next > limit { buttons = buttons.child(anatomy::sub(self.theme.text).child(limit.to_string())); }
+            let (id, seen, editor) = (one.id.clone(), one.revision, sheet.name.entity_id());
+            let chip = self.notes_chip(key.into(), label, cx, move |this, _, cx| {
+                let Some(sheet) = this.assistants.sheet.as_mut().filter(|s| s.name.entity_id() == editor) else { return };
+                let Some(opened) = sheet.access_owner().filter(|one| one.id == id && one.revision == seen).cloned() else { return };
+                if !(1..=12).contains(&next) { return }
+                let store = &this.assistants.store;
+                match opened.save_parallel_tasks(store, next) {
+                    Ok(()) => {
+                        sheet.after_connector_change(&opened, store.inspect());
+                        sheet.fault = (sheet.base.get(&id) == Some(&opened))
+                            .then(|| tr!("It was changed somewhere else meanwhile: close this and open it again").into());
+                        this.assistants.forget();
+                        cx.refresh_windows();
+                    }
+                    Err(why) => sheet.fault = Some(fault_words(&why)),
+                }
+                cx.notify();
+            });
+            buttons = buttons.child(div().when(!(1..=12).contains(&next), |row| row.opacity(controls::DISABLED)).child(chip));
+        }
+        Some(anatomy::row(&self.theme, tr!("Parallel tasks"), None, buttons).into_any_element())
     }
 
     pub(super) fn current_access(&self, id: &AssistantId, cx: &gpui_kit::App) -> Option<&tabs::AccessView> {
@@ -187,6 +222,7 @@ use gpui_kit::component::Disableable as _;
 
 #[derive(Default)]
 pub(super) struct ChannelPanel {
+    pub(super) owned_skills: Option<Vec<(String, bool)>>,
     editor: Option<ChannelEditor>,
     checking: bool,
     notice: Option<Result<String, String>>,
@@ -258,7 +294,7 @@ impl ChannelEditor {
 }
 
 impl Sheet {
-    fn channel_owner(&self) -> Option<&crate::assistants::record::Assistant> {
+    pub(super) fn access_owner(&self) -> Option<&crate::assistants::record::Assistant> {
         let Which::Edit { id, seen } = &self.form else { return None };
         self.base.get(id).filter(|one| self.tab == Tab::Access && one.is_active() && one.host.is_empty() && *seen == one.revision)
     }
@@ -302,7 +338,7 @@ pub(super) enum ChannelAction { Save, Enable(String, bool), Remove(String) }
 
 impl Workspace {
     pub(super) fn edit_channel(&mut self, row: Option<ChannelConfig>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(sheet) = self.assistants.sheet.as_mut().filter(|s| s.channel_owner().is_some()) else { return };
+        let Some(sheet) = self.assistants.sheet.as_mut().filter(|s| s.access_owner().is_some()) else { return };
         let row = if let Some(row) = row { row } else {
             // Never reuse a removed channel's inbox identities or polling cursor.
             let mut nonce = [0; 16];
@@ -323,7 +359,7 @@ impl Workspace {
 
     pub(super) fn change_channel(&mut self, action: ChannelAction, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
-        let Some(opened) = sheet.channel_owner().cloned() else { return };
+        let Some(opened) = sheet.access_owner().cloned() else { return };
         let result = (|| {
             let mut rows = channels::read(&opened)?;
             match action {
@@ -364,7 +400,7 @@ impl Workspace {
 
     fn check_bot_channels(&mut self, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut().filter(|s| !s.channels.checking) else { return };
-        let Some(one) = sheet.channel_owner() else { return };
+        let Some(one) = sheet.access_owner() else { return };
         let Ok(rows) = channels::read(one) else { return };
         let (id, editor) = (one.id.clone(), sheet.name.entity_id());
         sheet.channels.checking = true;
@@ -385,7 +421,7 @@ impl Workspace {
 
     pub(super) fn bot_channel_section(&self, sheet: &Sheet, id: &AssistantId, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
         let theme = self.theme;
-        let one = sheet.channel_owner().filter(|one| &one.id == id)?;
+        let one = sheet.access_owner().filter(|one| &one.id == id)?;
         let panel = &sheet.channels;
         let mut heading = div().flex().items_center().gap(px(design::XS));
         let mut content = div().flex().flex_col().gap(px(design::SM));
@@ -504,5 +540,218 @@ impl Workspace {
                 |this, window, cx| this.change_channel(ChannelAction::Save, window, cx)));
         rows.push(actions.into_any_element());
         anatomy::rows(&theme, rows)
+    }
+}
+
+use crate::assistant_skills::{catalog, home::Home, projects::SkillFolders};
+use crate::assistants::{package::catalog_skill, record::Assistant, soul, store::Store};
+use crate::library::Library;
+use std::io::{self, ErrorKind};
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum SkillSource {
+    Catalog,
+    Library(PathBuf),
+}
+
+impl SkillSource {
+    fn label(&self) -> &'static str {
+        match self { Self::Catalog => tr!("Catalog"), Self::Library(_) => tr!("Library") }
+    }
+
+    fn body(&self, slug: &str) -> io::Result<String> {
+        match self {
+            Self::Catalog => catalog_skill(slug).map(|(_, skill)| skill.markdown()).ok_or(ErrorKind::NotFound.into()),
+            Self::Library(root) => {
+                crate::library::check_name(slug).map_err(|_| ErrorKind::InvalidInput)?;
+                let folder = root.join(slug);
+                if !root.symlink_metadata()?.is_dir() || !folder.symlink_metadata()?.is_dir()
+                    || std::fs::read_dir(&folder)?.count() != 1 { return Err(ErrorKind::InvalidData.into()) }
+                let (bytes, version) = soul::read(&folder.join("SKILL.md"), soul::LIMIT)?;
+                if version.is_none() || bytes.is_empty() { return Err(ErrorKind::InvalidData.into()) }
+                String::from_utf8(bytes).map_err(|_| ErrorKind::InvalidData.into())
+            }
+        }
+    }
+}
+
+fn skill_choices(library: &Library) -> Vec<(String, SkillSource)> {
+    let slugs: std::collections::BTreeSet<_> = catalog::TEMPLATES.iter().flat_map(|t| t.skills).map(|s| s.slug).collect();
+    let mut choices: Vec<_> = slugs.into_iter().map(|slug| (slug.to_owned(), SkillSource::Catalog)).collect();
+    let source = SkillSource::Library(library.skills_dir());
+    // A bot owns one document per skill. Never silently omit a script or an asset.
+    if let Ok(entries) = std::fs::read_dir(library.skills_dir()) {
+        for entry in entries.flatten() {
+            if let Ok(slug) = entry.file_name().into_string() && source.body(&slug).is_ok() {
+                choices.push((slug, source.clone()));
+            }
+        }
+    }
+    choices.sort_by(|a, b| a.0.cmp(&b.0));
+    choices
+}
+
+fn skill_home(store: &Store, one: &Assistant) -> io::Result<(Home, PathBuf)> {
+    if !one.is_active() || !one.host.is_empty() { return Err(ErrorKind::PermissionDenied.into()) }
+    let root = if one.allowed.iter().any(|a| crate::assistants::store::is_home(&a.root)) {
+        soul::home(store, one)?
+    } else { store.home_of(&one.id, &one.name) };
+    let name = root.file_name().and_then(|s| s.to_str()).ok_or(ErrorKind::InvalidData)?;
+    let dir = store.home_of(&one.id, name).join("skills");
+    if SkillFolders::open(store, one)?.exists()? && !dir.try_exists()? { return Err(ErrorKind::InvalidData.into()) }
+    Ok((Home::new(store, &one.id, name), dir))
+}
+
+pub(super) fn add_owned_skill(store: &Store, opened: &Assistant, project: Option<&ProjectId>,
+    source: &SkillSource, slug: &str, body: &str, destination: &std::path::Path) -> io::Result<()>
+{
+    let people = store.inspect();
+    if people.get(&opened.id) != Some(opened) || project.is_some_and(|id|
+        crate::assistant_space::look_around::grant(&people, &opened.id, id).is_none()) {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let (home, dir) = skill_home(store, opened)?;
+    if dir != destination || source.body(slug)? != body { return Err(ErrorKind::InvalidData.into()) }
+    let folders = SkillFolders::open(store, opened)?;
+    // Home validates every ancestor. Hold the same folder lock as toggle
+    // through both the paused-name check and the exclusive file creation.
+    home.list(0)?;
+    let turn = crate::install::hold(&dir.join("SKILL.md"));
+    if turn.gave_up() { return Err(ErrorKind::WouldBlock.into()) }
+    if folders.rows()?.iter().any(|(name, _)| name.eq_ignore_ascii_case(slug)) {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    if *source == SkillSource::Catalog {
+        let (template, skill) = catalog_skill(slug).ok_or(ErrorKind::NotFound)?;
+        return home.seed(template, &[skill.slug]);
+    }
+    let folder = dir.join(slug);
+    if folder.try_exists()? { return Err(ErrorKind::AlreadyExists.into()) }
+    crate::atomic_file::private_folder(&folder)?;
+    if !crate::atomic_file::write_new(&folder.join("SKILL.md"), body.as_bytes(), crate::atomic_file::PRIVATE)? {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    Ok(())
+}
+
+#[derive(Clone)]
+struct SkillTarget {
+    editor: gpui_kit::EntityId,
+    one: Assistant,
+    project: Option<ProjectId>,
+    dir: PathBuf,
+}
+
+impl SkillTarget {
+    fn matches(&self, sheet: &Sheet) -> bool {
+        sheet.name.entity_id() == self.editor && sheet.access_owner() == Some(&self.one) && sheet.project == self.project
+    }
+}
+
+impl Workspace {
+    pub(super) fn load_owned_skills(&self, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_ref() else { return };
+        let Some(one) = sheet.access_owner().cloned() else { return };
+        let editor = sheet.name.entity_id();
+        let store = self.assistants.store.clone();
+        cx.spawn(async move |this, cx| {
+            let rows = cx.background_executor().spawn(async move {
+                SkillFolders::open(&store, &one).and_then(|folders| folders.rows())
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(sheet) = this.assistants.sheet.as_mut().filter(|s| s.name.entity_id() == editor
+                    && s.tab == Tab::Access && s.channels.owned_skills.is_none()) {
+                    sheet.channels.owned_skills = rows.ok();
+                    cx.notify();
+                }
+            });
+        }).detach();
+    }
+
+    fn confirm_owned_skill(&mut self, target: SkillTarget, source: SkillSource, slug: String,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        use gpui_kit::{PromptLevel, PromptButton};
+        let Some(sheet) = self.assistants.sheet.as_mut().filter(|s| target.matches(s)) else { return };
+        let body = match source.body(&slug) {
+            Ok(text) => text,
+            Err(error) => { sheet.fault = Some(crate::io_words::why(&error)); cx.notify(); return }
+        };
+        let detail = format!("{} · {} · {}\n{}\n{}", target.one.name, agent_name(&target.one.talks.agent), source.label(),
+            target.dir.join(&slug).join("SKILL.md").display(), crate::graphemes::head(&body, 500));
+        let answer = window.prompt(PromptLevel::Info, tr!("Add skill"), Some(&detail),
+            &[PromptButton::cancel(tr!("Cancel")), PromptButton::new(tr!("Install"))], cx);
+        cx.spawn(async move |this, cx| {
+            if !matches!(answer.await, Ok(1)) { return }
+            let store = this.update(cx, |this, _| {
+                this.assistants.sheet.as_ref().filter(|s| target.matches(s)).map(|_| this.assistants.store.clone())
+            }).ok().flatten();
+            let Some(store) = store else { return };
+            let checked = target.clone();
+            let result = cx.background_executor().spawn(async move {
+                add_owned_skill(&store, &checked.one, checked.project.as_ref(), &source, &slug, &body, &checked.dir)?;
+                SkillFolders::open(&store, &checked.one)?.rows()
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(sheet) = this.assistants.sheet.as_mut().filter(|s| target.matches(s)) else { return };
+                match result {
+                    Ok(rows) => {
+                        sheet.fault = None;
+                        sheet.channels.owned_skills = Some(rows);
+                        if let Some(view) = this.current_access(&target.one.id, cx) {
+                            view.chat.update(cx, |chat, cx| chat.sheet_skills(target.one.id.as_str(), false, None, cx));
+                        }
+                    }
+                    Err(error) => sheet.fault = Some(crate::io_words::why(&error)),
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    pub(super) fn pick_owned_skill(&mut self, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_ref() else { return };
+        let Some(one) = sheet.access_owner().filter(|one| &one.id == id).cloned() else { return };
+        let (editor, project) = (sheet.name.entity_id(), sheet.project.clone());
+        let store = self.assistants.store.clone();
+        let work = cx.background_executor().spawn(async move {
+            let (_, dir) = skill_home(&store, &one)?;
+            let installed = SkillFolders::open(&store, &one)?.rows()?;
+            Ok::<_, io::Error>((one, dir, installed, skill_choices(&Library::current())))
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Some(sheet) = this.assistants.sheet.as_mut().filter(|s| s.name.entity_id() == editor
+                    && s.tab == Tab::Access && s.project == project) else { return };
+                let (one, dir, installed, choices) = match result {
+                    Ok(data) => data,
+                    Err(error) => { sheet.fault = Some(crate::io_words::why(&error)); cx.notify(); return }
+                };
+                if sheet.access_owner() != Some(&one) { return }
+                let target = SkillTarget { editor, one, project, dir };
+                let here = cx.weak_entity();
+                let theme = this.theme;
+                let popup = controls::build_menu(window, cx, Some(360.0), move |mut menu, _, _| {
+                    for (i, (slug, source)) in choices.into_iter().enumerate() {
+                        let exists = installed.iter().any(|(name, _)| name.eq_ignore_ascii_case(&slug));
+                        let mut label = format!("{slug} · {}", source.label());
+                        if exists { label.push_str(&format!(" · {}", tr!("Installed"))); }
+                        let (here, target) = (here.clone(), target.clone());
+                        menu = menu.item(controls::menu_item(move |_, _| {
+                            probe::named(controls::menu_line(label.clone(), Default::default(), true, theme), || format!("bot-skill-pick-{i}"))
+                        }).disabled(exists).on_click(move |_, window, cx| {
+                            if !exists {
+                                let _ = here.update(cx, |this, cx| {
+                                    this.confirm_owned_skill(target.clone(), source.clone(), slug.clone(), window, cx);
+                                });
+                            }
+                        }));
+                    }
+                    menu
+                });
+                this.show_tab_menu("bot-add-skill", None, window.mouse_position(), popup, window, cx);
+            });
+        }).detach();
     }
 }

@@ -104,6 +104,15 @@ use crate::keymap::modes;
 use super::assistant_sheet::Tab as BotTab;
 use crate::assistant_space::{activity::{Action as TaskAction, Activity, Attempt, Board, Cadence, Group, Health, Stale, TaskControl}, look_around as look};
 
+#[derive(Clone)]
+pub(super) struct BoardStop {
+    pub(super) owner: AssistantId,
+    pub(super) project: ProjectId,
+    pub(super) scope: String,
+    pub(super) revision: u64,
+    editor: gpui_kit::EntityId,
+}
+
 #[derive(Default)]
 struct ActivityPanel {
     data: Activity,
@@ -2537,7 +2546,7 @@ impl Workspace {
         if let Some(id) = due { self.refresh_bot_look(id, cx); }
     }
 
-    fn refresh_activity(&mut self) {
+    pub(super) fn refresh_activity(&mut self) {
         let Some(card) = self.assistants.notes.card.as_mut().filter(|c| c.view == View::Background) else { return };
         let people = self.assistants.store.inspect();
         let id = &card.id;
@@ -2670,7 +2679,7 @@ impl Workspace {
 }
 
 impl Workspace {
-    fn look_cadences() -> [(Cadence, &'static str); 5] {
+    pub(super) fn look_cadences() -> [(Cadence, &'static str); 5] {
         [(Cadence::Off, tr!("Off")), (Cadence::Weekdays, tr!("Every 4 hours (weekdays)")),
             (Cadence::TwoHours, tr!("Every 2 hours")), (Cadence::Twice, tr!("Twice daily")),
             (Cadence::Morning, tr!("Every morning"))]
@@ -3090,16 +3099,15 @@ impl Workspace {
             out.push(anatomy::sub(theme.text_dim).p(px(design::MD)).child(tr!("Nothing yet")).into_any_element());
         }
         let mut closed = Vec::new();
-        let workers: Vec<_> = rows.iter().filter(|(_, row, _)| card.activity.task_controls.get(&row.id) == Some(&TaskControl::Stop))
-            .map(|(_, row, _)| row.id.clone()).collect();
         let revision = card.activity.task_revision;
-        if workers.len() > 1 {
-            let titles = rows.iter().filter(|(_, row, _)| workers.contains(&row.id))
-                .map(|(_, row, _)| row.title.as_str()).collect::<Vec<_>>().join("\n");
-            let scope = card.activity.scope.clone();
-            let owner = card.id.clone();
-            out.push(self.notes_chip("bot-tasks-stop".into(), tr!("Stop all tasks"), cx, move |this, window, cx| {
-                this.confirm_task_stop(&owner, &scope, revision, &workers, &titles, window, cx);
+        let active: Vec<_> = rows.iter().filter_map(|(_, row, _)| {
+            let control = *card.activity.task_controls.get(&row.id)?;
+            matches!(control, TaskControl::Stop | TaskControl::Withdraw).then_some((row.id.clone(), control, row.title.clone()))
+        }).collect();
+        if !active.is_empty() && let (Some(scope), Some(project)) = (card.activity.scope.clone(), card.project().cloned()) {
+            let board = BoardStop { owner: card.id.clone(), project, scope, revision, editor: card.focus_prompt.entity_id() };
+            out.push(self.notes_chip("bot-tasks-stop".into(), tr!("Stop all"), cx, move |this, window, cx| {
+                this.confirm_board_stop(board.clone(), &active, window, cx);
             }));
         }
         for (i, &(group, task, until)) in rows.iter().enumerate() {
@@ -3171,7 +3179,7 @@ impl Workspace {
                 let scope = card.activity.scope.clone();
                 let owner = card.id.clone();
                 tools = tools.child(self.notes_chip(format!("bot-task-stop-{i}"), tr!("Stop"), cx, move |this, window, cx| {
-                    this.confirm_task_stop(&owner, &scope, revision, std::slice::from_ref(&key), &title, window, cx);
+                    this.confirm_task_stop(&owner, &scope, revision, &key, &title, window, cx);
                 }));
             }
             if group == Group::Closed {
@@ -3245,19 +3253,29 @@ impl Workspace {
         }
     }
 
-    fn confirm_task_stop(&mut self, owner: &AssistantId, scope: &Option<String>, revision: u64, rows: &[String],
-        titles: &str, window: &mut Window, cx: &mut Context<Self>)
+    pub(super) fn board_stop_current(&self, board: &BoardStop) -> bool {
+        self.machine.is_none() && self.assistants.notes.card.as_ref().is_some_and(|card|
+            card.view == View::Background && card.activity.tasks && card.focus_prompt.entity_id() == board.editor
+                && card.id == board.owner && card.project() == Some(&board.project)
+                && card.activity.scope.as_ref() == Some(&board.scope) && card.activity.task_revision == board.revision
+                && self.assistants.store.inspect().get(&board.owner).is_some_and(|one| Some(one) == card.base.get(&board.owner)))
+    }
+
+    pub(super) fn board_stop_stale(&mut self, cx: &mut Context<Self>) {
+        self.refresh_activity();
+        self.activity_error(tr!("Review the current tasks and try again").into(), cx);
+    }
+
+    fn confirm_task_stop(&mut self, owner: &AssistantId, scope: &Option<String>, revision: u64, key: &str,
+        title: &str, window: &mut Window, cx: &mut Context<Self>)
     {
         use gpui_kit::{PromptButton, PromptLevel};
         let Some(card) = self.assistants.notes.card.as_ref().filter(|c| &c.id == owner && &c.activity.scope == scope
             && c.activity.task_revision == revision && c.view == View::Background && c.activity.tasks) else { return };
         let Some(project) = card.project().cloned() else { return };
-        let (owner, scope, rows) = (owner.clone(), scope.clone(), rows.to_vec());
-        let all = rows.len() > 1;
-        let heading = if all { tr!("Stop all tasks") } else { tr!("Stop task run") };
-        let stop = if all { tr!("Stop all") } else { tr!("Stop") };
-        let answer = window.prompt(PromptLevel::Warning, heading, Some(titles),
-            &[PromptButton::cancel(tr!("Cancel")), PromptButton::new(stop)], cx);
+        let (owner, scope, key) = (owner.clone(), scope.clone(), key.to_owned());
+        let answer = window.prompt(PromptLevel::Warning, tr!("Stop task run"), Some(title),
+            &[PromptButton::cancel(tr!("Cancel")), PromptButton::new(tr!("Stop"))], cx);
         cx.spawn_in(window, async move |this, cx| {
             if !matches!(answer.await, Ok(1)) { return }
             let _ = this.update_in(cx, |this, window, cx| {
@@ -3272,32 +3290,23 @@ impl Workspace {
                     return this.activity_error(stale.into(), cx);
                 }
                 let visible = look::rows(&people, &book, &owner, &project);
-                if !rows.iter().all(|id| visible.iter().any(|row| &row.id == id)) {
-                    this.refresh_activity();
-                    return this.activity_error(stale.into(), cx);
-                }
-                if let [key] = rows.as_slice() {
-                    let Some(task) = crate::assistant_tasks::id::OperationId::parse(key).and_then(|id| book.get(&id))
-                        .filter(|op| op.owner == owner && op.project == project && op.host.is_empty()) else {
-                        return this.activity_error(stale.into(), cx);
-                    };
-                    match TaskControl::of(task) {
-                        TaskControl::Withdraw => {
-                            this.delegate_decline(key, cx);
-                            this.refresh_activity();
-                            return;
-                        }
-                        TaskControl::Stop => {
-                            // A single row must never expand to a sibling's stop.
-                            if let Some(parent) = this.assistant_task_destination(task, true, cx)
-                                && let Some(worker) = this.assistant_task_destination(task, false, cx)
-                                && this.delegate_stop(parent, worker, window, cx) { return }
-                        }
-                        _ => return this.activity_error(stale.into(), cx),
+                let Some(task) = crate::assistant_tasks::id::OperationId::parse(&key).and_then(|id| book.get(&id))
+                    .filter(|op| op.owner == owner && op.project == project && op.host.is_empty()
+                        && visible.iter().any(|row| row.id == key)) else { return this.board_stop_stale(cx) };
+                match TaskControl::of(task) {
+                    TaskControl::Withdraw => {
+                        this.delegate_decline(&key, cx);
+                        this.refresh_activity();
                     }
+                    TaskControl::Stop => {
+                        // Never expand a single stop to unrelated turns, messages or recaps.
+                        if let Some(parent) = this.assistant_task_destination(task, true, cx)
+                            && let Some(worker) = this.assistant_task_destination(task, false, cx)
+                            && this.delegate_stop(parent, worker, window, cx) { return }
+                        this.stop_board_worker(owner, project, key, revision, window, cx);
+                    }
+                    _ => this.activity_error(stale.into(), cx),
                 }
-                // The bridge rejects a changed worker set and separately confirms any turns or queued messages.
-                this.stop_assistant_tasks(owner, project, rows, window, cx);
             });
         }).detach();
     }
@@ -3336,6 +3345,7 @@ use super::assistant_share::{can_poll, can_reply, channel_name, poll_channels, r
 
 #[derive(Default)]
 struct InboxPanel {
+    uncertain: std::collections::BTreeSet<String>,
     rows: Vec<InboundMessage>,
     busy: bool,
     notice: Option<Result<String, String>>,
@@ -3360,6 +3370,34 @@ pub(super) fn inbox_channel<'a>(channels: &'a [ChannelConfig], message: &Inbound
     if !matches!(message.status, Status::Pending | Status::Routed) { return None }
     channels.iter().find(|row| row.id == message.channel_id && row.kind == message.kind && row.enabled
         && row.who_can_ask.admit(&message.sender, &message.chat_id) != Admission::Denied)
+}
+
+/// Inbox::read validates the ledger but projects away reply attempts. Read
+/// only the attempt keys alongside that projection, failing closed if the rows
+/// changed between the two reads. Older array files predate reply claims.
+pub(super) fn inbox_review(data: &std::path::Path, id: &AssistantId)
+    -> Result<(Vec<InboundMessage>, std::collections::BTreeSet<String>), crate::assistants::Fault>
+{
+    use crate::assistants::{Fault, soul};
+    #[derive(serde::Deserialize)]
+    struct Receipts {
+        rows: Vec<InboundMessage>,
+        attempts: std::collections::BTreeMap<String, serde::de::IgnoredAny>,
+    }
+    let mut rows = Inbox::at(data, id).read()?;
+    let mut uncertain = std::collections::BTreeSet::new();
+    if rows.iter().any(|row| matches!(row.status, Status::Pending | Status::Routed)) {
+        let path = data.join("bot-inbox").join(format!("{}.json", crate::sha256::hex(id.as_str().as_bytes())));
+        let (bytes, _) = soul::read(&path, 12 * 1024 * 1024).map_err(|error| Fault::Disk(crate::io_words::why(&error)))?;
+        if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'[') {
+            let saved = serde_json::from_slice::<Receipts>(&bytes).ok().filter(|saved| rows == saved.rows)
+                .ok_or_else(|| Fault::Text(tr!("Bot activity is busy. Try again.").into()))?;
+            uncertain.extend(rows.iter().filter(|row| matches!(row.status, Status::Pending | Status::Routed)
+                && saved.attempts.contains_key(&row.id)).map(|row| row.id.clone()));
+        }
+    }
+    rows.reverse();
+    Ok((rows, uncertain))
 }
 
 fn inbox_status(status: Status) -> &'static str {
@@ -3397,7 +3435,7 @@ impl Workspace {
                         Some(result.map(|_| tr!("Replied").to_owned()).map_err(|why| why.to_string()))
                     }
                 };
-                let rows = Inbox::here(&id).read().map(|mut rows| { rows.reverse(); rows });
+                let rows = inbox_review(&crate::config::data_dir(), &id);
                 (rows, notice, sent)
             }).await;
             let _ = this.update(cx, |this, cx| {
@@ -3407,16 +3445,21 @@ impl Workspace {
                 panel.notice = notice;
                 if sent { panel.reply = None; }
                 match rows {
-                    Ok(rows) => {
+                    Ok((rows, uncertain)) => {
+                        panel.uncertain = uncertain;
                         if let Some((id, _)) = &panel.reply {
-                            match rows.iter().position(|row| row.id == *id && matches!(row.status, Status::Pending | Status::Routed)) {
+                            match rows.iter().position(|row| row.id == *id && !panel.uncertain.contains(id)
+                                && matches!(row.status, Status::Pending | Status::Routed)) {
                                 Some(index) => panel.shown = panel.shown.max(index + 1),
                                 None => panel.reply = None,
                             }
                         }
                         panel.rows = rows;
                     }
-                    Err(why) => panel.notice = Some(Err(why.to_string())),
+                    Err(why) => {
+                        panel.rows.clear();
+                        panel.notice = Some(Err(why.to_string()));
+                    }
                 }
                 cx.notify();
             });
@@ -3473,13 +3516,20 @@ impl Workspace {
         }
         let shown = panel.shown.max(5);
         for (i, message) in panel.rows.iter().take(shown).enumerate() {
+            let uncertain = panel.uncertain.contains(&message.id);
             let mut item = div().flex().flex_col().gap(px(design::XS)).p(px(design::MD))
                 .child(div().flex().items_center().gap(px(design::SM))
                     .child(anatomy::row_title(&theme, channel_name(message.kind)))
                     .child(anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate()
                         .child(tr_f!("From {sender} · Group or DM {chat}", sender = inbox_preview(&message.sender), chat = inbox_preview(&message.chat_id))))
-                    .child(anatomy::sub(theme.text_dim).child(inbox_status(message.status))))
+                    .child(if uncertain { anatomy::sub(theme.warn).child(tr!("Needs attention")) }
+                        else { anatomy::sub(theme.text_dim).child(inbox_status(message.status)) }))
                 .child(anatomy::sub(theme.text).child(inbox_preview(&message.text)));
+            if uncertain {
+                rows.push(item.child(anatomy::sub(theme.warn)
+                    .child(tr!("Delivery unconfirmed. Check the channel manually before replying."))).into_any_element());
+                continue;
+            }
             let channel = inbox_channel(&channels, message);
             if let Some((id, field)) = &panel.reply && id == &message.id && let Some(channel) = channel {
                 if !panel.busy {

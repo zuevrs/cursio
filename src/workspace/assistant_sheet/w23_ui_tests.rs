@@ -91,3 +91,56 @@ fn access_saves_a_channel_without_a_thread_and_preserves_a_rejected_draft(cx: &m
         assert!(crate::assistants::channels::read(store.read().get(&id).unwrap()).unwrap().is_empty());
     });
 }
+
+#[test]
+fn an_unsettled_inbox_attempt_requires_review_even_after_reopening() {
+    use crate::assistants::inbox::Inbox;
+    use crate::workspace::assistant_notes::inbox_review;
+    let data = crate::testkit::scratch::fresh("bot-receipts");
+    let id = AssistantId::fresh(|_| false).unwrap();
+    let inbox = Inbox::at(&data, &id);
+    let channel = capabilities::channel_fields(channel(), "Office", "BOT_TOKEN", "", "7", "-1", ReplyPolicy::Ask).unwrap();
+    let key = inbox.enqueue(&channel, "one", "7", "-1", "question").unwrap().unwrap();
+    let row = inbox.read().unwrap().remove(0);
+    let claim = inbox.claim_reply(&row, "first").unwrap();
+    assert!(inbox_review(&data, &id).unwrap().1.contains(&key));
+    inbox.rejected(claim).unwrap();
+    assert!(inbox_review(&data, &id).unwrap().1.is_empty());
+    let claim = inbox.claim_reply(&row, "second").unwrap();
+    inbox.mark_replied(claim, None).unwrap();
+    assert!(inbox_review(&data, &id).unwrap().1.is_empty());
+}
+
+#[test]
+fn access_picker_rechecks_the_bot_source_and_destination_and_never_replaces_edits() {
+    use capabilities::{add_owned_skill, SkillSource};
+    use crate::assistants::store::Store;
+    use crate::assistant_skills::{catalog, home::Home, projects::SkillFolders};
+    let root = crate::testkit::scratch::fresh("bot-add-skill").canonicalize().unwrap();
+    let store = Store::at(root.join("assistants.json"));
+    let id = store.create(personal("Elm")).unwrap();
+    crate::assistants::sheet::settle_home(&store, &id).unwrap();
+    let bot = store.inspect().get(&id).unwrap().clone();
+    let dir = store.home_of(&id, &bot.name).join("skills");
+    let home = Home::new(&store, &id, &bot.name);
+    let skill = &catalog::TEMPLATES[0].skills[0];
+    let add = |path: &std::path::Path| add_owned_skill(&store, &bot, None, &SkillSource::Catalog, skill.slug, &skill.markdown(), path);
+    assert!(add(&root).is_err());
+    add(&dir).unwrap();
+    home.save(skill.slug, "edited").unwrap();
+    assert!(add(&dir).is_err());
+    assert_eq!(home.read(skill.slug).unwrap(), "edited");
+    let folders = SkillFolders::open(&store, &bot).unwrap();
+    folders.toggle(skill.slug, false).unwrap();
+    assert!(add(&dir).is_err());
+    let library = root.join("library");
+    let file = library.join("local").join("SKILL.md");
+    crate::atomic_file::private_folder(file.parent().unwrap()).unwrap();
+    crate::atomic_file::write(&file, b"current", crate::atomic_file::PRIVATE).unwrap();
+    let source = SkillSource::Library(library);
+    assert!(add_owned_skill(&store, &bot, None, &source, "local", "old", &dir).is_err());
+    add_owned_skill(&store, &bot, None, &source, "local", "current", &dir).unwrap();
+    assert_eq!(home.read("local").unwrap(), "current");
+    bot.save_parallel_tasks(&store, 3).unwrap();
+    assert!(add_owned_skill(&store, &bot, None, &source, "local", "current", &dir).is_err());
+}

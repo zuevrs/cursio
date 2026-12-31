@@ -1,8 +1,10 @@
 //! A portable description of a bot. No accounts, grants, channel bindings,
 //! history, installed skill bodies or live server state cross this boundary.
 use super::{Fault, boundary, channels, connectors::Connectors, id::AssistantId, names,
-    record::{Assistant, Draft, Scope, Seat}, snapshot, soul, store::{self, Store}};
+    record::{Assistant, Draft, Scope, Seat}, snapshot, soul, store::Store};
 use crate::atomic_file;
+use crate::assistant_skills::{catalog, home::Home, projects::SkillFolders};
+use super::delegation::Budget;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io;
@@ -81,6 +83,11 @@ fn route(path: &str) -> bool {
 }
 
 impl BotPackage {
+    /// Keep a reviewed focus without enabling scheduled activity.
+    pub fn disable_activity(&mut self) {
+        self.look_around.cadence = "Off".into();
+    }
+
     /// Revalidate typed packages too, including a package edited after preview.
     pub fn encode(&self) -> Result<Vec<u8>, Fault> {
         if self.version != VERSION { return Err(invalid()) }
@@ -114,28 +121,32 @@ impl BotPackage {
     }
 }
 
-fn skills(store: &Store, one: &Assistant) -> Result<Vec<String>, Fault> {
-    let mut names: Vec<String> = one.other.get("skills").map(|v| serde_json::from_value(v.clone()))
-        .transpose().map_err(|_| invalid())?.unwrap_or_default();
-    if one.allowed.iter().any(|a| store::is_home(&a.root)) {
-        let path = soul::home(store, one).map_err(disk)?.join("skills");
-        match path.symlink_metadata() {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(disk(e)),
-            Ok(meta) if meta.is_dir() => {
-                for entry in std::fs::read_dir(path).map_err(disk)? {
-                    let entry = entry.map_err(disk)?;
-                    if !entry.file_type().map_err(disk)?.is_dir() { continue }
-                    let name = entry.file_name().into_string().map_err(|_| invalid())?;
-                    if !names.contains(&name) { names.push(name); }
-                    if names.len() > 64 { return Err(invalid()) }
-                }
-            }
-            _ => return Err(invalid()),
-        }
+/// The Access sheet and the proposal budget share the same persisted integer.
+impl Assistant {
+    pub fn parallel_tasks(&self) -> usize {
+        let Some(value) = self.other.get("max_parallel_tasks") else { return Budget::default().parallel() };
+        if let Some(number) = value.as_u64() { return number.clamp(1, 12) as usize }
+        if value.is_i64() { return 1 }
+        Budget::default().parallel()
     }
-    names.sort();
-    Ok(names)
+
+    pub fn save_parallel_tasks(&self, store: &Store, limit: usize) -> Result<(), Fault> {
+        let budget = Budget::new(limit.clamp(1, 12)).map_err(|_| invalid())?;
+        super::connectors::save_setting(store, self, "max_parallel_tasks", json!(budget.parallel()))
+    }
+}
+
+/// A package carries names only. Resolve exact keys to trusted built-in files
+/// even if an installed Library skill happens to have the same name.
+pub fn catalog_skill(name: &str) -> Option<(&'static catalog::Template, &'static catalog::Skill)> {
+    catalog::TEMPLATES.iter().find_map(|t| t.skills.iter().find(|s| s.slug == name).map(|s| (t, s)))
+}
+
+fn skills(store: &Store, one: &Assistant) -> Result<Vec<String>, Fault> {
+    // Older imports stored unverified names in other. Export only enabled files
+    // that the worker can actually discover, including locally edited copies.
+    let rows = SkillFolders::open(store, one).and_then(|folders| folders.rows()).map_err(disk)?;
+    Ok(rows.into_iter().filter_map(|(name, enabled)| enabled.then_some(name)).collect())
 }
 
 pub fn export_package(store: &Store, one: &Assistant, soul_text: Option<&str>, avatar_key: Option<&str>,
@@ -171,6 +182,12 @@ pub fn import_package(store: &Store, pkg: &BotPackage, target_name: &str) -> Res
 pub fn import_with(store: &Store, pkg: &BotPackage, target_name: &str,
     preferences: impl FnOnce(&AssistantId) -> Result<(), Fault>) -> Result<AssistantId, Fault>
 {
+    import_reviewed(store, pkg, target_name, false, preferences)
+}
+
+pub fn import_reviewed(store: &Store, pkg: &BotPackage, target_name: &str, install_catalog: bool,
+    preferences: impl FnOnce(&AssistantId) -> Result<(), Fault>) -> Result<AssistantId, Fault>
+{
     pkg.encode()?;
     let name = names::clean(target_name).map_err(Fault::Name)?;
     if channels::scrub(&name) != name { return Err(invalid()) }
@@ -186,7 +203,6 @@ pub fn import_with(store: &Store, pkg: &BotPackage, target_name: &str,
         one.conversation_rules = names::conversation_rules(&pkg.conversation_rules)?;
         one.other.insert("connectors".into(), json!(pkg.connectors));
         one.other.insert("route_paths".into(), json!(pkg.route_paths));
-        one.other.insert("skills".into(), json!(pkg.skills));
         one.other.insert("look_around".into(), json!(pkg.look_around));
         if let Some(key) = pkg.avatar_key { one.other.insert("avatar_key".into(), json!(key)); }
         let home = store.home_of(&id, &name);
@@ -201,6 +217,14 @@ pub fn import_with(store: &Store, pkg: &BotPackage, target_name: &str,
             let root = soul::home(store, snapshot.get(&id).ok_or_else(invalid)?).map_err(disk)?;
             if !atomic_file::write_new(&root.join(soul::FILE), text.as_bytes(), atomic_file::PRIVATE).map_err(disk)? {
                 return Err(invalid());
+            }
+        }
+        if install_catalog {
+            let home = Home::new(store, &id, &name);
+            for slug in &pkg.skills {
+                if let Some((template, skill)) = catalog_skill(slug) {
+                    home.seed(template, &[skill.slug]).map_err(disk)?;
+                }
             }
         }
         preferences(&id)?;
@@ -247,15 +271,55 @@ mod tests {
         assert_eq!(one.allowed.len(), 1);
         assert!(one.host.is_empty() && one.bindings.is_empty() && !one.other.contains_key("channels"));
         assert_eq!(soul::read_for(&store, one).as_deref(), Some("Be direct"));
-        assert_eq!(store::owner_of_home(&one.allowed[0].root), Some(id));
+        assert_eq!(crate::assistants::store::owner_of_home(&one.allowed[0].root), Some(id));
         let settings = one.bot_settings().unwrap();
         assert!(!settings.connectors.inherit_host_mcp_servers && settings.connectors.host_mcp_allowlist.is_empty());
         assert!(!settings.connectors.servers[0].enabled);
         assert_eq!(settings.route_paths, ["src/**"]);
-        assert_eq!(one.other["skills"], json!(["review"]));
+        // Importing without approval never creates a skill or advertises a name.
+        assert!(!one.other.contains_key("skills"));
+        assert!(skills(&store, one).unwrap().is_empty());
         assert_eq!(one.works.as_ref().unwrap().agent, "codex");
         assert!(matches!(import_package(&store, &pkg, "green"), Err(Fault::NameTaken { .. })));
         assert_eq!(store.inspect().all().len(), 2);
+    }
+
+    #[test]
+    fn catalog_import_uses_local_files_and_reexports_only_enabled_skills() {
+        let (store, mut pkg) = sample();
+        let skill = &catalog::TEMPLATES[0].skills[0];
+        pkg.skills = vec![skill.slug.into(), "missing-local-skill".into()];
+        let id = import_reviewed(&store, &pkg, "Green", true, |_| Ok(())).unwrap();
+        let mut one = store.inspect().get(&id).unwrap().clone();
+        one.other.insert("skills".into(), json!(["obsolete"]));
+        let folders = SkillFolders::open(&store, &one).unwrap();
+        assert_eq!(folders.rows().unwrap(), vec![(skill.slug.to_owned(), true)]);
+        let home = Home::new(&store, &id, &one.name);
+        assert_eq!(home.read(skill.slug).unwrap(), skill.markdown());
+        home.save(skill.slug, "local edits").unwrap();
+        folders.toggle(skill.slug, false).unwrap();
+        assert!(skills(&store, &one).unwrap().is_empty());
+        folders.toggle(skill.slug, true).unwrap();
+        let exported = export_package(&store, &one, None, None, "Off", "").unwrap();
+        assert_eq!(exported.skills, [skill.slug]);
+        assert!(!String::from_utf8(exported.encode().unwrap()).unwrap().contains("local edits"));
+        assert_eq!(home.read(skill.slug).unwrap(), "local edits");
+    }
+
+    #[test]
+    fn parallel_tasks_are_bounded_and_stale_changes_are_rejected() {
+        let (store, _) = sample();
+        let one = store.inspect().all()[0].clone();
+        assert_eq!(one.parallel_tasks(), 8);
+        one.save_parallel_tasks(&store, 0).unwrap();
+        let saved = store.inspect().get(&one.id).unwrap().clone();
+        assert_eq!(saved.other["max_parallel_tasks"], json!(1));
+        assert!(one.save_parallel_tasks(&store, 6).is_err());
+        saved.save_parallel_tasks(&store, usize::MAX).unwrap();
+        let mut latest = store.inspect().get(&one.id).unwrap().clone();
+        assert_eq!(latest.other["max_parallel_tasks"], json!(12));
+        latest.other.insert("max_parallel_tasks".into(), json!("bad"));
+        assert_eq!(latest.parallel_tasks(), 8);
     }
 
     #[test]
