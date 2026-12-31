@@ -32,7 +32,7 @@ fn nothing_changed(path: &str) -> Option<(u64, u64)> {
 
 fn plan(five: Option<(f32, Unix)>, week: Option<(f32, Unix)>) -> Limits {
     let window = |told: Option<(f32, Unix)>| told.map(|(used, resets_at)| Window { used, resets_at });
-    Limits { five_hour: window(five), week: window(week), month: None, seen_at: 0, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(five), week: window(week), month: None, seen_at: 0, plan: None }
 }
 
 /// A message due at `due`, as the field held it.

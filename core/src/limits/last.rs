@@ -17,7 +17,8 @@
 
 use super::fresh::told_when;
 use super::login::{self, Logins};
-use super::{Limits, Shown, Window, at_hand, percent, seconds};
+use super::antigravity_ask::Pool;
+use super::{Limits, PoolLimits, Shown, Window, at_hand, percent, seconds};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 
@@ -41,6 +42,9 @@ fn entry(told: &Limits, login: Option<&str>) -> Value {
         }
     }
     let mut entry = json!({ "seen_at": told.seen_at, "rate_limits": rates });
+    if !told.pools.is_empty() {
+        entry["pools"] = json!(told.pools);
+    }
     if let Some(plan) = &told.plan {
         entry["plan"] = json!(plan);
     }
@@ -63,7 +67,18 @@ fn told_of(one: &Value, now: i64, in_use: Option<&str>) -> Option<Limits> {
     };
     let seen_at = one.get("seen_at").and_then(Value::as_i64).filter(|at| *at > 0)?;
     let plan = one.get("plan").and_then(Value::as_str).filter(|plan| plan.chars().count() <= PLAN).map(str::to_string);
-    Limits { five_hour: window("five_hour"), week: window("seven_day"), month: window("month"), seen_at, plan }.live(now)
+    let pools = one.get("pools").and_then(Value::as_array).map(|groups| {
+        // Keep only known labels and apply the same clock and percentage bounds as the summary.
+        [Pool::Gemini, Pool::Other].into_iter().filter_map(|pool| {
+            let group = groups.iter().find(|group| group.get("name").and_then(Value::as_str) == Some(pool.name()))?;
+            let part = |key: &str| {
+                let part = group.get(key)?;
+                Some(Window { used: percent(part.get("used"))?, resets_at: seconds(part.get("resets_at"))? })
+            };
+            Some(PoolLimits { name: pool.name().into(), five_hour: part("five_hour"), week: part("week"), month: part("month") })
+        }).collect()
+    }).unwrap_or_default();
+    Limits { five_hour: window("five_hour"), week: window("seven_day"), month: window("month"), seen_at, plan, pools }.live(now)
 }
 
 /// What `shown` says of each agent that is asked and has told: the word of its entry, the numbers, and the login they are of (`logins`).

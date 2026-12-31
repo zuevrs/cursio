@@ -19,7 +19,7 @@ fn window(used: f32, resets_in: i64) -> Option<Window> {
 
 /// What an agent told `ago` seconds before `NOW`: the 5 hours reset in three, the week in three days.
 fn told(five: f32, week: f32, ago: i64) -> Limits {
-    Limits { five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW - ago, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW - ago, plan: None }
 }
 
 fn empty_feed() -> Mutex<Feed> {
@@ -78,11 +78,11 @@ fn the_file_of_claude_code_is_read_whole_each_time_so_the_feed_has_the_account_t
     let feed = empty_feed();
     let windows = |shown: &Shown| shown.claude.as_ref().map(|claude| (claude.five_hour.map(|window| window.used), claude.week.map(|window| window.used)));
     let read = || Shown { claude: read_claude(&usage, NOW + 60), ..Shown::default() };
-    let five = Limits { five_hour: window(30.0, 2 * 3600), week: None, month: None, seen_at: NOW, plan: None };
+    let five = Limits { pools: Vec::new(), five_hour: window(30.0, 2 * 3600), week: None, month: None, seen_at: NOW, plan: None };
     save_claude_as(&usage, &five, Some("work"), NOW).unwrap();
     assert_eq!(windows(&poll_in(&feed, true, read).expect("it was due")), Some((Some(30.0), None)));
     // The other account tells its week, and the next read has that alone.
-    let week = Limits { five_hour: None, week: window(10.0, 86_400), month: None, seen_at: NOW + 30, plan: None };
+    let week = Limits { pools: Vec::new(), five_hour: None, week: window(10.0, 86_400), month: None, seen_at: NOW + 30, plan: None };
     save_claude_as(&usage, &week, Some("team"), NOW + 30).unwrap();
     lock(&feed).last = None;
     assert_eq!(windows(&poll_in(&feed, true, read).expect("due again")), Some((None, Some(10.0))));

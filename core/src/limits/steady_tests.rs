@@ -12,7 +12,7 @@ fn window(used: f32, resets_in: i64) -> Option<Window> {
 
 /// What an agent told at `NOW`: the 5 hours reset in three, the week in three days.
 fn told(five: f32, week: f32) -> Limits {
-    Limits { five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW, plan: None }
 }
 
 /// The 5 hours that a reading says were used.
@@ -50,6 +50,7 @@ fn a_question_that_fails_leaves_what_an_earlier_answer_said_and_the_failure_is_s
 #[test]
 fn a_window_is_live_up_to_the_second_before_its_reset_and_over_at_it_each_window_alone() {
     let limits = Limits {
+        pools: Vec::new(),
         five_hour: window(10.0, 100),
         week: window(20.0, 200),
         month: window(30.0, 300),
@@ -70,7 +71,7 @@ fn a_window_is_live_up_to_the_second_before_its_reset_and_over_at_it_each_window
 #[test]
 fn what_the_last_run_kept_is_read_back_up_to_the_second_before_a_reset_and_not_at_it() {
     let shown = Shown {
-        codex: Some(Limits { five_hour: window(10.0, 100), week: window(20.0, 200), month: None, seen_at: NOW - 5, plan: None }),
+        codex: Some(Limits { pools: Vec::new(), five_hour: window(10.0, 100), week: window(20.0, 200), month: None, seen_at: NOW - 5, plan: None }),
         ..Shown::default()
     };
     let text = last::text_of(&shown, &Logins::none()).expect("Codex told");

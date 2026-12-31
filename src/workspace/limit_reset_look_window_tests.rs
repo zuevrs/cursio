@@ -30,7 +30,7 @@ fn an_idle_window_is_drawn_again_at_the_second_a_window_of_a_plan_resets_and_not
     let _clock = clock_in_test(NOW);
     let _store = no_accounts("limit-reset-look");
     // Codex told its 5 hours: forty per cent of them used, resetting a hundred seconds on.
-    let told = Limits { five_hour: Some(Plan { used: 40.0, resets_at: NOW + 100 }), week: None, month: None, seen_at: NOW, plan: None };
+    let told = Limits { pools: Vec::new(), five_hour: Some(Plan { used: 40.0, resets_at: NOW + 100 }), week: None, month: None, seen_at: NOW, plan: None };
     let _answering = answer_in_test(Ok(told));
     assert!(crate::limits::ask_now("Codex"), "Codex is asked on the login in use, and answers at once");
     assert!(crate::limits::reset_between(NOW + 99, NOW + 100), "what is held has the window, and the second of its reset is found");

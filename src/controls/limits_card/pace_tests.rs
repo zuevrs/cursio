@@ -20,7 +20,7 @@ fn on(percent: u32, resets_in: &str) -> Part {
 }
 
 fn said(five: Option<Part>, week: Option<Part>, month: Option<Part>) -> Said {
-    Said { five, week, month, resets: None, old: None }
+    Said { pools: Vec::new(), five, week, month, resets: None, old: None }
 }
 
 /// Two heights are the same where they differ by less than a hundredth of a point (a sum of floats is not always the number that it adds up to).

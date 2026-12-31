@@ -9,6 +9,7 @@ const TEN: i64 = 1_791_799_200;
 /// What an agent told: the 5 hours used `five` per cent with two hours to go, and the week `week` per cent with three days.
 fn told(five: f32, week: f32) -> Said {
     let limits = Limits {
+        pools: Vec::new(),
         five_hour: Some(Window { used: five, resets_at: TEN + 7200 }),
         week: Some(Window { used: week, resets_at: TEN + 3 * 86_400 }),
         month: None,

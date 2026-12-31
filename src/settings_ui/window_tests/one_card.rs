@@ -12,7 +12,7 @@ use crate::testkit::atomic_file::kit;
 /// What an agent told of its windows: the 5 hours and the week.
 fn told(five: u32, week: u32) -> Said {
     let part = |percent: u32| Part { percent, fill: percent as f32 / 100.0, pace: Pace::On, resets_in: "3h 30m".to_string(), at: "17:00".to_string() };
-    Said { five: Some(part(five)), week: Some(part(week)), month: None, resets: None, old: None }
+    Said { pools: Vec::new(), five: Some(part(five)), week: Some(part(week)), month: None, resets: None, old: None }
 }
 
 /// Whether the box of `name` lies inside the box of `part`, to the width of a hairline.

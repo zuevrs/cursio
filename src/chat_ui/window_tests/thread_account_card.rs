@@ -57,7 +57,7 @@ fn codex_told(five: f32, week: Option<f32>, plan: Option<&str>, ago: i64) -> imp
 fn codex_told_by(five: f32, week: Option<f32>, plan: Option<&str>, ago: i64, resets: i64) -> impl Drop {
     let now = crate::limits::now();
     let window = |used: f32, after: i64| crate::limits::Window { used, resets_at: now + after };
-    let told = crate::limits::Limits { five_hour: Some(window(five, resets)), week: week.map(|used| window(used, 4 * 86_400)), month: None, seen_at: now - ago, plan: plan.map(str::to_string) };
+    let told = crate::limits::Limits { pools: Vec::new(), five_hour: Some(window(five, resets)), week: week.map(|used| window(used, 4 * 86_400)), month: None, seen_at: now - ago, plan: plan.map(str::to_string) };
     let answering = crate::testkit::limits::answer_in_test(Ok(told));
     assert!(crate::limits::ask_now("Codex"), "Codex is asked on the account in use");
     answering
@@ -144,6 +144,7 @@ fn the_card_that_the_row_of_the_plan_opens_keeps_what_its_threads_account_told_w
     assert!(back.contains_key("chat-plan-left-refresh"), "and the sign is back: {:?}", names_with(&back, "chat-plan-left"));
     // The sign asks again, and what Codex answers (a month as well) is on the card as soon as it is in: the card is the Thread's own and alive.
     let _month = crate::testkit::limits::answer_in_test(Ok(crate::limits::Limits {
+        pools: Vec::new(),
         five_hour: Some(crate::limits::Window { used: 36.0, resets_at: crate::limits::now() + 3000 }),
         week: Some(crate::limits::Window { used: 21.0, resets_at: crate::limits::now() + 4 * 86_400 }),
         month: Some(crate::limits::Window { used: 8.0, resets_at: crate::limits::now() + 20 * 86_400 }),

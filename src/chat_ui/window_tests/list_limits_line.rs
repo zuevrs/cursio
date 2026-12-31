@@ -15,7 +15,7 @@ fn hello(who: &str) -> Event {
 /// A plan with plenty left, so that the chip of the bar does not say it and the line under the field would.
 fn plenty() -> crate::limits::Said {
     let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "3h 30m".into(), at: "17:00".into() };
-    crate::limits::Said { five: Some(part(46)), week: Some(part(71)), month: None, resets: Some("17:00".into()), old: None }
+    crate::limits::Said { pools: Vec::new(), five: Some(part(46)), week: Some(part(71)), month: None, resets: Some("17:00".into()), old: None }
 }
 
 #[gpui_kit::test]
@@ -79,7 +79,7 @@ fn an_agent_that_told_nothing_has_a_state_that_holds_under_the_field_of_its_thre
 fn a_plan_that_is_nearly_gone_still_has_its_chip_in_the_bar_when_the_list_says_the_plan(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let part = |percent: u32| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace: crate::limits::Pace::On, resets_in: "3h 30m".into(), at: "17:00".into() };
-    let _told = crate::testkit::limits::told_in_test("Claude Code", crate::limits::Said { five: Some(part(95)), week: Some(part(45)), month: None, resets: Some("17:00".into()), old: None });
+    let _told = crate::testkit::limits::told_in_test("Claude Code", crate::limits::Said { pools: Vec::new(), five: Some(part(95)), week: Some(part(45)), month: None, resets: Some("17:00".into()), old: None });
     let said = Event::User { text: "hello".into(), queued: false, files: Vec::new() };
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said]);
     size_to(cx, handle, 860.0, 760.0);

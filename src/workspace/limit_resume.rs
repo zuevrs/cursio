@@ -556,7 +556,7 @@ mod tests {
 
     fn told(five_hour: Option<(f32, i64)>, week: Option<(f32, i64)>) -> Limits {
         let window = |pair: Option<(f32, i64)>| pair.map(|(used, resets_at)| Used { used, resets_at });
-        Limits { five_hour: window(five_hour), week: window(week), month: None, seen_at: NOW, plan: None }
+        Limits { pools: Vec::new(), five_hour: window(five_hour), week: window(week), month: None, seen_at: NOW, plan: None }
     }
 
     /// A Thread that is up, was asked something, and whose turn ended as `how` with `words`.

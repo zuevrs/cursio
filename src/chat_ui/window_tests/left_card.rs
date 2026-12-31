@@ -14,7 +14,7 @@ fn hello(who: &str) -> Event {
 fn told_of_the_plan(five: u32, week: u32, week_over: bool) -> crate::limits::Said {
     let part = |percent: u32, pace: crate::limits::Pace| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace, resets_in: "3h 30m".into(), at: "17:00".into() };
     let week_pace = if week_over { crate::limits::Pace::Over } else { crate::limits::Pace::On };
-    crate::limits::Said { five: Some(part(five, crate::limits::Pace::On)), week: Some(part(week, week_pace)), month: None, resets: Some("17:00".into()), old: None }
+    crate::limits::Said { pools: Vec::new(), five: Some(part(five, crate::limits::Pace::On)), week: Some(part(week, week_pace)), month: None, resets: Some("17:00".into()), old: None }
 }
 
 fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&mut Window, &mut App) -> R) -> R {
@@ -165,6 +165,7 @@ fn asked_of_codex(five: f32, week: f32, month: Option<f32>, ago: i64) -> crate::
     let now = crate::limits::now();
     let window = |used: f32, after: i64| crate::limits::Window { used, resets_at: now + after };
     crate::limits::Limits {
+        pools: Vec::new(),
         five_hour: Some(window(five, 3600)),
         week: Some(window(week, 4 * 86_400)),
         month: month.map(|used| window(used, 20 * 86_400)),
@@ -239,7 +240,7 @@ fn the_card_of_codex_has_a_sign_that_asks_again_and_the_numbers_it_brings_are_on
 fn told_with_a_week(week: u32, resets_in: &str, over: bool) -> crate::limits::Said {
     let part = |percent: u32, pace: crate::limits::Pace, resets_in: &str| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace, resets_in: resets_in.into(), at: "17:00".into() };
     let pace = if over { crate::limits::Pace::Over } else { crate::limits::Pace::On };
-    crate::limits::Said { five: Some(part(95, crate::limits::Pace::On, "1h")), week: Some(part(week, pace, resets_in)), month: None, resets: Some("17:00".into()), old: None }
+    crate::limits::Said { pools: Vec::new(), five: Some(part(95, crate::limits::Pace::On, "1h")), week: Some(part(week, pace, resets_in)), month: None, resets: Some("17:00".into()), old: None }
 }
 
 /// The boxes of the card that the chip of the bar opens for an agent that told `said`, and how tall the window told the menu to be before it opened.

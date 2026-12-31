@@ -17,7 +17,7 @@ fn folder(name: &str) -> PathBuf {
 /// What an agent told at `NOW`: the 5 hours reset in three, the week in three days.
 fn told(five: f32, week: f32) -> Limits {
     let window = |used: f32, resets_in: i64| Some(Window { used, resets_at: NOW + resets_in });
-    Limits { five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW, plan: Some("pro".to_string()) }
+    Limits { pools: Vec::new(), five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW, plan: Some("pro".to_string()) }
 }
 
 /// The 5 hours that an answer says were used.

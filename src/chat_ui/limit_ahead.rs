@@ -91,7 +91,7 @@ mod tests {
     }
 
     fn said(five: Option<Part>, week: Option<Part>, month: Option<Part>) -> Said {
-        Said { five, week, month, resets: None, old: None }
+        Said { pools: Vec::new(), five, week, month, resets: None, old: None }
     }
 
     #[test]

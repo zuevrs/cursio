@@ -14,7 +14,7 @@ fn part(percent: u32) -> Part {
 
 /// What an agent told: the 5 hours and the week.
 fn told(five: u32, week: u32) -> Said {
-    Said { five: Some(part(five)), week: Some(part(week)), month: None, resets: None, old: None }
+    Said { pools: Vec::new(), five: Some(part(five)), week: Some(part(week)), month: None, resets: None, old: None }
 }
 
 /// The choices of the days of the Used block that the page told the window of, in order (`true` is 30 days).

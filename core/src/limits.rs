@@ -18,6 +18,7 @@ use crate::sessions::Product;
 use fresh::{newer, newest, told_when};
 pub use fresh::told_no_earlier;
 use login::Logins;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{IsTerminal as _, Read as _, Seek as _, SeekFrom, Write as _};
@@ -97,14 +98,32 @@ impl Period {
 }
 
 /// One window of a limit: how much of it is used (0 to 100), and when it resets.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Window {
     pub used: f32,
     pub resets_at: i64,
 }
 
+/// Windows shared by a group of models, independent of the other groups on the same plan.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct PoolLimits {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub five_hour: Option<Window>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub week: Option<Window>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub month: Option<Window>,
+}
+
+impl PoolLimits {
+    fn has_a_window(&self) -> bool {
+        self.five_hour.is_some() || self.week.is_some() || self.month.is_some()
+    }
+}
+
 /// What an agent said of its limits, and when.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Limits {
     pub five_hour: Option<Window>,
     pub week: Option<Window>,
@@ -114,6 +133,9 @@ pub struct Limits {
     pub seen_at: i64,
     /// The plan, when the agent says it (Codex does).
     pub plan: Option<String>,
+    /// Independent model groups in preference order. The windows above are the compact summary.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pools: Vec<PoolLimits>,
 }
 
 impl Limits {
@@ -121,13 +143,27 @@ impl Limits {
     /// which nothing is known). Nothing when both are over.
     pub fn live(&self, now: i64) -> Option<Limits> {
         let keep = |window: Option<Window>| window.filter(|window| window.resets_at > now);
-        let live = Limits { five_hour: keep(self.five_hour), week: keep(self.week), month: keep(self.month), ..self.clone() };
+        let mut live = self.clone();
+        live.pools.retain_mut(|pool| {
+            pool.five_hour = keep(pool.five_hour);
+            pool.week = keep(pool.week);
+            pool.month = keep(pool.month);
+            pool.has_a_window()
+        });
+        // Re-select on every reset. Antigravity lists Gemini first, but a full window
+        // must yield to a usable one. Reports without a group still supply their own periods.
+        let summary = |period: fn(&PoolLimits) -> Option<Window>, fallback| {
+            live.pools.iter().filter_map(period).min_by_key(|window| window.used >= 100.0).or_else(|| keep(fallback))
+        };
+        live.five_hour = summary(|pool| pool.five_hour, self.five_hour);
+        live.week = summary(|pool| pool.week, self.week);
+        live.month = summary(|pool| pool.month, self.month);
         live.has_a_window().then_some(live)
     }
 
     /// Whether the agent told any window at all, reset or not: what tells a reading whose windows have all run out (`told, and over`) from no reading.
     pub fn has_a_window(&self) -> bool {
-        self.five_hour.is_some() || self.week.is_some() || self.month.is_some()
+        self.five_hour.is_some() || self.week.is_some() || self.month.is_some() || self.pools.iter().any(PoolLimits::has_a_window)
     }
 
     /// The window of this period, where the agent told one.
@@ -180,7 +216,7 @@ pub fn parse_claude_statusline(json: &str) -> Option<Limits> {
         Some(Window { used: percent(one.get("used_percentage"))?, resets_at: seconds(one.get("resets_at"))? })
     };
     let seen_at = root.get("seen_at").and_then(Value::as_i64).unwrap_or(0);
-    let limits = Limits { five_hour: window("five_hour"), week: window("seven_day"), month: None, seen_at, plan: None };
+    let limits = Limits { pools: Vec::new(), five_hour: window("five_hour"), week: window("seven_day"), month: None, seen_at, plan: None };
     limits.has_a_window().then_some(limits)
 }
 
@@ -196,7 +232,7 @@ pub fn parse_claude_rate_limit(update: &Value, now: i64) -> Option<Limits> {
     let resets_at = seconds(rate.get("resetsAt"))?;
     let used = if rate.get("status").and_then(Value::as_str) == Some("rejected") { 100.0 } else { number(rate.get("utilization"))? * 100.0 };
     let window = Some(Window { used: used.clamp(0.0, 100.0) as f32, resets_at });
-    let mut told = Limits { five_hour: None, week: None, month: None, seen_at: now, plan: None };
+    let mut told = Limits { pools: Vec::new(), five_hour: None, week: None, month: None, seen_at: now, plan: None };
     match rate.get("rateLimitType").and_then(Value::as_str)? {
         "five_hour" => told.five_hour = window,
         "seven_day" => told.week = window,
@@ -265,7 +301,7 @@ fn codex_rates(rates: &serde_json::Map<String, Value>, seen_at: i64) -> Option<L
         .and_then(Value::as_str)
         .filter(|plan| !plan.trim().is_empty())
         .map(str::to_string);
-    let mut limits = Limits { five_hour: None, week: None, month: None, seen_at, plan };
+    let mut limits = Limits { pools: Vec::new(), five_hour: None, week: None, month: None, seen_at, plan };
     for (place, key) in ["primary", "secondary"].into_iter().enumerate() {
         let Some(one) = rates.get(key).filter(|one| one.is_object()) else { continue };
         let Some(used) = percent(first(one, &["used_percent", "usedPercent", "used_percentage"])) else { continue };
@@ -1507,6 +1543,8 @@ impl Part {
 /// What a line of limits says, for the sessions' panel and the rail.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Said {
+    /// Each named group's own windows. The compact line still ranks only the summary below.
+    pub pools: Vec<(String, Said)>,
     pub five: Option<Part>,
     pub week: Option<Part>,
     /// The month's, where the plan has one (it stands in the week's place on Codex Free and Go).
@@ -1525,9 +1563,12 @@ pub fn said(limits: &Limits, now: i64, offset: i64) -> Option<Said> {
 
 /// As `said`, where the offset of the user's clock is asked for at each moment it is needed (`reset_clock_by`).
 pub fn said_by(limits: &Limits, now: i64, offset_at: impl Fn(i64) -> i64) -> Option<Said> {
-    let limits = limits.live(now)?;
-    let part = |period: Period| {
-        limits.window(period).map(|window| Part {
+    Some(said_live(limits.live(now)?, now, offset_at))
+}
+
+fn said_live(limits: Limits, now: i64, offset_at: impl Fn(i64) -> i64) -> Said {
+    let part = |period: Period, window: Option<Window>| {
+        window.map(|window| Part {
             percent: window.used.floor() as u32,
             fill: window.used / 100.0,
             pace: pace(window, period.span(), now),
@@ -1535,10 +1576,15 @@ pub fn said_by(limits: &Limits, now: i64, offset_at: impl Fn(i64) -> i64) -> Opt
             at: reset_clock_by(window.resets_at, now, &offset_at),
         })
     };
-    let (five, week, month) = (part(Period::Five), part(Period::Week), part(Period::Month));
-    let resets = five.as_ref().or(week.as_ref()).or(month.as_ref()).map(|part| part.at.clone());
-    let old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("{AS_OF}{}", crate::elapsed::ago((now - limits.seen_at).max(0) as u64)));
-    Some(Said { five, week, month, resets, old })
+    let windows = |five, week, month| {
+        let (five, week, month) = (part(Period::Five, five), part(Period::Week, week), part(Period::Month, month));
+        let resets = five.as_ref().or(week.as_ref()).or(month.as_ref()).map(|part| part.at.clone());
+        Said { five, week, month, resets, old: None, pools: Vec::new() }
+    };
+    let mut said = windows(limits.five_hour, limits.week, limits.month);
+    said.old = (limits.seen_at > 0 && now - limits.seen_at > STALE).then(|| format!("{AS_OF}{}", crate::elapsed::ago((now - limits.seen_at).max(0) as u64)));
+    said.pools = limits.pools.into_iter().map(|pool| (pool.name, windows(pool.five_hour, pool.week, pool.month))).collect();
+    said
 }
 
 /// How the words of a plan's age begin (`as of 12m ago`, `Said::old`): a place that has the numbers beside them says the age alone (`Said::age`).
@@ -1771,7 +1817,7 @@ mod tests {
 
     #[test]
     fn a_window_that_has_reset_is_not_what_is_used_now() {
-        let limits = Limits { five_hour: Some(window(80.0, -1)), week: Some(window(20.0, 3600)), month: None, seen_at: NOW, plan: None };
+        let limits = Limits { pools: Vec::new(), five_hour: Some(window(80.0, -1)), week: Some(window(20.0, 3600)), month: None, seen_at: NOW, plan: None };
         let live = limits.live(NOW).unwrap();
         assert_eq!((live.five_hour, live.week), (None, Some(window(20.0, 3600))));
         assert_eq!(Limits { week: None, ..limits.clone() }.live(NOW), None, "both over: nothing");
@@ -2110,7 +2156,7 @@ mod tests {
     // ---- what is kept of what Claude Code told
 
     fn told(five: f32, week: f32, seen_at: i64) -> Limits {
-        Limits { five_hour: Some(window(five, 3600)), week: Some(window(week, 100_000)), month: None, seen_at, plan: None }
+        Limits { pools: Vec::new(), five_hour: Some(window(five, 3600)), week: Some(window(week, 100_000)), month: None, seen_at, plan: None }
     }
 
     #[test]
@@ -2433,6 +2479,7 @@ mod tests {
     fn a_line_says_the_windows_when_they_reset_and_that_it_is_old() {
         let at = |seconds: i64| TEN + seconds;
         let limits = Limits {
+            pools: Vec::new(),
             five_hour: Some(Window { used: 42.9, resets_at: at(7200) }),
             week: Some(Window { used: 15.0, resets_at: at(3 * 86_400) }),
             month: None,
@@ -2494,7 +2541,7 @@ mod tests {
     /// so many seconds, the week the same, and it was told `ago` seconds before.
     fn left_at_ten(five: Option<(f32, i64)>, week: Option<(f32, i64)>, ago: i64) -> Said {
         let window = |(used, resets_in): (f32, i64)| Window { used, resets_at: TEN + resets_in };
-        let limits = Limits { five_hour: five.map(window), week: week.map(window), month: None, seen_at: TEN - ago, plan: None };
+        let limits = Limits { pools: Vec::new(), five_hour: five.map(window), week: week.map(window), month: None, seen_at: TEN - ago, plan: None };
         said(&limits, TEN, 0).expect("a window that has not reset")
     }
 
@@ -2515,14 +2562,14 @@ mod tests {
         assert_eq!(tightest(&tie).map(|part| part.resets_in.as_str()), Some("1h"), "50 and 50 on the card: the 5 hours");
         let week = left_at_ten(Some((50.0, 3600)), Some((51.0, 86_400)), 0);
         assert_eq!(tightest(&week).map(|part| part.resets_in.as_str()), Some("1d"), "51 is more than 50: the week");
-        assert_eq!(tightest(&Said { five: None, week: None, month: None, resets: None, old: None }), None);
+        assert_eq!(tightest(&Said { pools: Vec::new(), five: None, week: None, month: None, resets: None, old: None }), None);
     }
 
     #[test]
     fn one_window_alone_is_what_is_left_and_no_window_is_nothing() {
         assert_eq!(left_words(&left_at_ten(None, Some((15.0, 86_400)), 0)).as_deref(), Some("85% left"));
         assert_eq!(left_words(&left_at_ten(Some((42.9, 3600)), None, 0)).as_deref(), Some("58% left"), "the card says 42 of it is used");
-        let none = Said { five: None, week: None, month: None, resets: None, old: None };
+        let none = Said { pools: Vec::new(), five: None, week: None, month: None, resets: None, old: None };
         assert_eq!((left_words(&none), left_tip(&none)), (None, None));
         // Nothing is old where nothing was told.
         let old = Said { old: Some("as of 12m ago".to_string()), ..none };
@@ -2533,6 +2580,7 @@ mod tests {
     fn a_window_that_has_reset_does_not_say_what_is_left() {
         // The 5 hours were used to 99 and are over (a new window, of which nothing is known): the week is all there is, and it has 60 left.
         let limits = Limits {
+            pools: Vec::new(),
             five_hour: Some(Window { used: 99.0, resets_at: TEN - 1 }),
             week: Some(Window { used: 40.0, resets_at: TEN + 86_400 }),
             month: None,
@@ -2583,6 +2631,7 @@ mod tests {
         let (steady_now, steady_offset) = clock_for(true);
         assert_eq!((steady_now, steady_offset), (46_727, 0));
         let scene = Limits {
+            pools: Vec::new(),
             five_hour: Some(Window { used: 81.0, resets_at: steady_now + 3600 }),
             week: Some(Window { used: 40.0, resets_at: steady_now + 259_200 }),
             month: None,
@@ -2610,6 +2659,7 @@ mod tests {
 
         // With the deterministic hook off, a reading at `TEN` in +03:00 keeps the words it always had.
         let at_ten = Limits {
+            pools: Vec::new(),
             five_hour: Some(Window { used: 81.0, resets_at: TEN + 3600 }),
             week: Some(Window { used: 40.0, resets_at: TEN + 259_200 }),
             month: None,
@@ -2629,6 +2679,7 @@ mod tests {
         // same words; the clock of the machine, which they do not read, did move between them.
         let tip = |(now, offset): (i64, i64)| {
             let told = Limits {
+                pools: Vec::new(),
                 five_hour: Some(Window { used: 81.0, resets_at: now + 3600 }),
                 week: Some(Window { used: 40.0, resets_at: now + 259_200 }),
                 month: None,

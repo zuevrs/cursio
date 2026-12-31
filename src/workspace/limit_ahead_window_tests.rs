@@ -19,7 +19,7 @@ use gpui_kit::TestAppContext;
 /// What an agent told of its plan: the five hours this much used with this long to go, and a week with room.
 fn told(five: u32, resets_in: &str) -> Said {
     let part = |percent: u32, resets_in: &str| Part { percent, fill: percent as f32 / 100.0, pace: Pace::On, resets_in: resets_in.into(), at: "17:00".into() };
-    Said { five: Some(part(five, resets_in)), week: Some(part(20, "3d 4h")), month: None, resets: Some("17:00".into()), old: None }
+    Said { pools: Vec::new(), five: Some(part(five, resets_in)), week: Some(part(20, "3d 4h")), month: None, resets: Some("17:00".into()), old: None }
 }
 
 /// A window with one tab whose pane is a NEW Thread of `who` (it has said hello and nothing else) in the project folder of a made home, with `agents` as the whole catalogue. `far` makes

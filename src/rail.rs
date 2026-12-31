@@ -4319,7 +4319,7 @@ The folder is /tmp \u{b7} not a banner
             resets_in: "2h".to_string(),
             at: "18:00".to_string(),
         };
-        crate::limits::Said { five: five.map(part), week: week.map(part), month: None, resets: None, old: None }
+        crate::limits::Said { pools: Vec::new(), five: five.map(part), week: week.map(part), month: None, resets: None, old: None }
     }
 
     #[test]

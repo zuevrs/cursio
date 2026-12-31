@@ -6,7 +6,7 @@ use crate::limits::{Shown, Window, now};
 
 fn said(used: f32) -> Limits {
     let at = now();
-    Limits { five_hour: Some(Window { used, resets_at: at + 3600 }), week: Some(Window { used: used / 2.0, resets_at: at + 4 * 86_400 }), month: None, seen_at: at, plan: None }
+    Limits { pools: Vec::new(), five_hour: Some(Window { used, resets_at: at + 3600 }), week: Some(Window { used: used / 2.0, resets_at: at + 4 * 86_400 }), month: None, seen_at: at, plan: None }
 }
 
 #[test]

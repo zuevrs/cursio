@@ -260,7 +260,7 @@ mod tests {
 
     #[test]
     fn a_plan_is_full_when_a_window_that_has_not_reset_is_used_up_and_is_not_when_nothing_was_told() {
-        let said = |five_hour, week| crate::limits::said(&Limits { five_hour, week, month: None, seen_at: NOW, plan: None }, NOW, 0);
+        let said = |five_hour, week| crate::limits::said(&Limits { pools: Vec::new(), five_hour, week, month: None, seen_at: NOW, plan: None }, NOW, 0);
         assert!(!is_full(None), "an agent that told nothing has room");
         assert!(!is_full(said(None, None).as_ref()), "and so has one that told no window");
         assert!(is_full(said(window(100.0, NOW + 60), None).as_ref()), "the five hours are full");
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn an_agent_has_room_when_it_told_freshly_that_no_window_of_its_plan_is_full_and_not_otherwise() {
-        let said = |five_hour, week, seen_at| crate::limits::said(&Limits { five_hour, week, month: None, seen_at, plan: None }, NOW, 0).expect("a window that has not reset is said");
+        let said = |five_hour, week, seen_at| crate::limits::said(&Limits { pools: Vec::new(), five_hour, week, month: None, seen_at, plan: None }, NOW, 0).expect("a window that has not reset is said");
         assert!(has_room(&said(window(12.0, NOW + 3600), None, NOW)), "told just now, with room: the limit has lifted");
         assert!(has_room(&said(window(12.0, NOW + 3600), window(40.0, NOW + 86_400), NOW - 60)), "told a minute ago is still fresh");
         assert!(!has_room(&said(window(100.0, NOW + 3600), None, NOW)), "the five hours are used up: the limit holds");

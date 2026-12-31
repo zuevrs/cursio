@@ -1941,6 +1941,7 @@ mod tests {
     fn told(five: u32, week: u32, old: Option<&str>) -> Said {
         let part = |percent: u32, resets_in: &str, at: &str| Part { percent, fill: percent as f32 / 100.0, pace: Pace::On, resets_in: resets_in.into(), at: at.into() };
         Said {
+            pools: Vec::new(),
             five: Some(part(five, "31m", "13:29")),
             week: Some(part(week, "3d 4h", "Tue 08:59")),
             month: None,

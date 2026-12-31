@@ -7,7 +7,7 @@
 //! window. What was told is kept in a small file of Cursio's, so that a window told before the app was closed is not told again when it opens, and a file that cannot be read is no memory (a line that
 //! comes twice is better than one that never comes).
 
-use super::{Limits, Shown, said};
+use super::{Limits, Shown, said_live};
 use crate::sessions::Product;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -51,11 +51,13 @@ pub struct Near {
 /// The windows of `limits` that are `NEAR_PERCENT` used or more at `now` (on a clock `offset` seconds ahead of UTC), the 5 hours first. A window that has reset is not there, and nothing is near
 /// on the word of an old read: what the agent said a while ago (`STALE`) may be more or less by now, and a line that is told once is not to be told on a guess.
 pub fn near(limits: &Limits, now: i64, offset: i64) -> Vec<Near> {
-    let Some(said) = said(limits, now, offset) else { return Vec::new() };
+    let Some(live) = limits.live(now) else { return Vec::new() };
+    let (five, week, month) = (live.five_hour, live.week, live.month);
+    let said = said_live(live, now, |_| offset);
     if said.old.is_some() {
         return Vec::new();
     }
-    [(Span::Five, said.five, limits.five_hour), (Span::Week, said.week, limits.week), (Span::Month, said.month, limits.month)]
+    [(Span::Five, said.five, five), (Span::Week, said.week, week), (Span::Month, said.month, month)]
         .into_iter()
         .filter_map(|(span, part, window)| {
             let (part, window) = (part?, window?);
@@ -161,7 +163,7 @@ mod tests {
 
     fn told(five: Option<(f32, i64)>, week: Option<(f32, i64)>, seen_at: i64) -> Limits {
         let window = |pair: Option<(f32, i64)>| pair.map(|(used, resets_in)| Window { used, resets_at: NOW + resets_in });
-        Limits { five_hour: window(five), week: window(week), month: None, seen_at, plan: None }
+        Limits { pools: Vec::new(), five_hour: window(five), week: window(week), month: None, seen_at, plan: None }
     }
 
     fn folder(name: &str) -> PathBuf {

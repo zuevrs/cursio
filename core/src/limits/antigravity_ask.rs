@@ -13,10 +13,10 @@
 //! reset after the words `resets in` (or `refreshes in`, `renews in`) written as days, hours, minutes and seconds (`3h 12m`, `2 days 4 hours`). A line that holds less is not a quota that can be put in a window, and
 //! is skipped. A report with no such line is told for what it is (the quotas that were all idle, or the first line it said, masked), never as a number that was guessed. The quotas are folded into the windows of the
 //! card by their own names where they have one (a weekly quota is the week, whenever it resets) and by when they reset where they have not: what resets within five hours is the five-hour window, within a week the
-//! week, later the month; of the quotas in one window the most used one is the window's.
+//! week, later the month; within each model group the most used quota of a period is the one shown.
 
 use super::codex_ask::Launch;
-use super::{Ask, Limits, Period, Window};
+use super::{Ask, Limits, Period, PoolLimits, Window};
 use crate::vendors::VendorId;
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
@@ -451,25 +451,32 @@ fn exit_of(child: &mut Child, deadline: Instant) -> Option<bool> {
 
 /// What the CLI printed, as an answer: the quotas it names, or why there are none. `success` is how the program ended, when that is known.
 pub fn answer_of(text: &str, success: Option<bool>, now: i64) -> Result<Limits, Failure> {
-    if let Some(told) = read_report(text, now) {
-        return Ok(told);
-    }
+    read_report(text, now).ok_or_else(|| failure_of(text, success, now))
+}
+
+/// Other agents share the report syntax but do not share Antigravity's model groups.
+pub(super) fn ungrouped_answer(text: &str, success: Option<bool>, now: i64) -> Result<Limits, Failure> {
+    let quotas = quotas_in(text, now).into_iter().map(|quota| Quota { pool: None, ..quota });
+    fold(quotas, now).ok_or_else(|| failure_of(text, success, now))
+}
+
+fn failure_of(text: &str, success: Option<bool>, now: i64) -> Failure {
     // Quotas that were read and none of which is counting: nothing is wrong and nothing is used, which is not the same as a report that could not be read.
     if success == Some(true) {
         let quotas = quotas_in(text, now);
         if !quotas.is_empty() && quotas.iter().all(|quota| quota.resets_in <= 0) {
-            return Err(Failure::NothingUsed);
+            return Failure::NothingUsed;
         }
     }
     let lower = text.to_lowercase();
     let wants_signing_in = ["sign in", "signed in", "log in", "login", "not authenticated", "authentication", "unauthorized"].iter().any(|word| lower.contains(word));
     if wants_signing_in {
-        return Err(Failure::SignIn);
+        return Failure::SignIn;
     }
     match (said_of(text), success) {
-        (None, _) => Err(Failure::Silent),
-        (Some(said), Some(false)) => Err(Failure::Refused(said)),
-        (Some(said), _) => Err(Failure::NoQuotas(said)),
+        (None, _) => Failure::Silent,
+        (Some(said), Some(false)) => Failure::Refused(said),
+        (Some(said), _) => Failure::NoQuotas(said),
     }
 }
 
@@ -495,33 +502,73 @@ fn masked(word: &str) -> String {
 
 /// A report read as the card's windows: none when no line of it is a quota that is counting.
 pub fn read_report(text: &str, now: i64) -> Option<Limits> {
-    let mut windows: [Option<Quota>; 3] = [None; 3];
-    // A quota with no reset ahead is no window of the card: a group that was not used says the first day of 1970, and a time that has passed is a quota that was renewed since.
-    for quota in quotas_in(text, now) {
-        if quota.resets_in <= 0 || now.checked_add(quota.resets_in).is_none_or(|at| at > crate::asked::LAST_SECOND as i64) {
+    fold(quotas_in(text, now), now)
+}
+
+fn fold(quotas: impl IntoIterator<Item = Quota>, now: i64) -> Option<Limits> {
+    let mut gemini = [None; 3];
+    let mut other = [None; 3];
+    let mut unnamed = [None; 3];
+    for quota in quotas {
+        let Some(resets_at) = now.checked_add(quota.resets_in) else { continue };
+        if quota.resets_in <= 0 || resets_at > crate::asked::LAST_SECOND as i64 {
             continue;
         }
-        // The window that the quota's own name says (a weekly quota is the week, whenever it resets), and where the name says none the one that its reset falls in.
+        let windows = match quota.pool {
+            Some(Pool::Gemini) => &mut gemini,
+            Some(Pool::Other) => &mut other,
+            None => &mut unnamed,
+        };
         let at = quota.window.unwrap_or(match Period::by_reach(quota.resets_in) {
             Period::Five => AT_FIVE_HOURS,
             Period::Week => AT_WEEK,
             Period::Month => AT_MONTH,
         });
-        // The quota of the window that is nearer to being used up is the window's; of two that are as used, the one that resets sooner.
-        let better = |held: &Quota| quota.used > held.used || (quota.used == held.used && quota.resets_in < held.resets_in);
-        if windows[at].as_ref().is_none_or(better) {
-            windows[at] = Some(quota);
+        // Only quotas that share a budget compete. Break a tie by the earlier reset.
+        let better = |held: Window| quota.used > held.used || (quota.used == held.used && resets_at < held.resets_at);
+        if windows[at].is_none_or(better) {
+            windows[at] = Some(Window { used: quota.used, resets_at });
         }
     }
-    let window = |quota: Option<Quota>| quota.map(|quota| Window { used: quota.used, resets_at: now + quota.resets_in });
-    let [five_hour, week, month] = windows.map(window);
-    let told = Limits { five_hour, week, month, seen_at: now, plan: None };
-    told.live(now)
+    let pools = [(Pool::Gemini, gemini), (Pool::Other, other)].into_iter().filter_map(|(pool, [five_hour, week, month])| {
+        let group = PoolLimits { name: pool.name().to_string(), five_hour, week, month };
+        group.has_a_window().then_some(group)
+    }).collect();
+    let [five_hour, week, month] = unnamed;
+    Limits { five_hour, week, month, pools, seen_at: now, plan: None }.live(now)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pool {
+    Gemini,
+    Other,
+}
+
+impl Pool {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::Gemini => "Gemini",
+            Self::Other => "Other models",
+        }
+    }
+
+    /// The report can name a whole group or just one of its models. The label is already lower case.
+    fn of(label: &str) -> Option<Self> {
+        let has = |names: &[&str]| names.iter().any(|name| label.contains(name));
+        if has(&["claude", "gpt", "opus", "sonnet", "haiku", "third-party", "third party", "openai", "anthropic", "other"]) {
+            Some(Self::Other)
+        } else if has(&["gemini", "neon", "argon", "helium", "carbon", "hydrogen", "flash"]) {
+            Some(Self::Gemini)
+        } else {
+            None
+        }
+    }
 }
 
 /// One quota of the report: how much is used, from 0 to 100, in how many seconds it resets (nought or less where it resets at no time ahead), and the window that its own name says it is, if it says one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Quota {
+    pub pool: Option<Pool>,
     pub used: f32,
     pub resets_in: i64,
     /// The place of the window in the card's list (`AT_FIVE_HOURS`, `AT_WEEK`, `AT_MONTH`): none where the name of the quota says no window, and its reset tells.
@@ -559,8 +606,8 @@ pub fn quotas_in(text: &str, now: i64) -> Vec<Quota> {
         // Only the CLI's four-field tab record has an implicit direction.
         // In compact tables, the first column can be the period or the model.
         let record = match fields.as_slice() {
-            [_, name, share, reset] => record_of(name, share, reset, now, heading.or(line.contains('\t').then_some(true))),
-            [name, share, reset] => record_of(name, share, reset, now, heading),
+            [group, name, share, reset] => record_of(group, name, share, reset, now, heading.or(line.contains('\t').then_some(true))),
+            [name, share, reset] => record_of("", name, share, reset, now, heading),
             _ if table && fields.len() > 4 => return None,
             _ => None,
         };
@@ -582,12 +629,12 @@ fn labelled_quota(label: &str, resets_in: i64) -> Option<Quota> {
     let (percent, from, to) = percent_in(label)?;
     let left = left_is_said(label, from, to)?;
     let words: Vec<_> = words_of(label).into_iter().map(|(_, word)| word).collect();
-    Some(quota(percent, left, resets_in, window_named(&words)))
+    Some(quota(Pool::of(&label[..from]), percent, left, resets_in, window_named(&words)))
 }
 
-fn quota(percent: f32, left: bool, resets_in: i64, window: Option<usize>) -> Quota {
+fn quota(pool: Option<Pool>, percent: f32, left: bool, resets_in: i64, window: Option<usize>) -> Quota {
     let used = if left { 100.0 - percent } else { percent };
-    Quota { used: used.clamp(0.0, 100.0), resets_in, window }
+    Quota { pool, used: used.clamp(0.0, 100.0), resets_in, window }
 }
 
 fn quota_of(line: &str) -> Option<Quota> {
@@ -603,7 +650,7 @@ fn absolute_reset(reset: &str, now: i64) -> Option<i64> {
     super::rfc3339(stamp)?.checked_sub(now)
 }
 
-fn record_of(name: &str, share: &str, reset: &str, now: i64, heading: Option<bool>) -> Option<Quota> {
+fn record_of(group: &str, name: &str, share: &str, reset: &str, now: i64, heading: Option<bool>) -> Option<Quota> {
     let (name, share, reset) = (plain(name), plain(share), plain(reset));
     let (percent, from, to) = percent_in(&share)?;
     let resets_in = absolute_reset(&reset, now).or_else(|| reset_in(&reset))?;
@@ -612,7 +659,8 @@ fn record_of(name: &str, share: &str, reset: &str, now: i64, heading: Option<boo
     let left = left_is_said(&share, from, to)
         .or_else(|| left_is_said(&name, name.len(), name.len()))
         .or(heading)?;
-    Some(quota(percent, left, resets_in, window_named(&words)))
+    let pool = Pool::of(&plain(group)).or_else(|| Pool::of(&name));
+    Some(quota(pool, percent, left, resets_in, window_named(&words)))
 }
 
 /// The window of the card that the words of a quota's name say: the week (`Weekly Limit Remaining`), the month, or the five hours (`Five Hour Limit Remaining`, `5h`). None where the name says no window.
@@ -899,10 +947,90 @@ mod tests {
     }
 
     #[test]
+    fn one_full_model_group_does_not_exhaust_the_other() {
+        let now = at(ASKED);
+        let records = "Claude and GPT models\tFive Hour Limit Remaining\t0%\t2026-11-28T00:40:00Z\n\
+            Gemini Models\tFive Hour Limit Remaining\t80%\t2026-11-28T00:49:10Z\n\
+            Claude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-03T20:00:00Z\n\
+            Gemini Models\tWeekly Limit Remaining\t85%\t2026-12-03T21:40:54Z";
+        let told = read_report(records, now).unwrap();
+        let [gemini, other] = told.pools.as_slice() else { panic!("both model groups are counting") };
+        assert_eq!((gemini.name.as_str(), other.name.as_str()), (Pool::Gemini.name(), Pool::Other.name()));
+        assert_eq!((gemini.five_hour.unwrap().used, gemini.week.unwrap().used), (20.0, 15.0));
+        assert_eq!((other.five_hour.unwrap().used, other.week.unwrap().used), (100.0, 50.0));
+        assert_eq!((told.five_hour, told.week), (gemini.five_hour, gemini.week));
+        assert_eq!(read_report(&records.replace('\t', " | "), now), Some(told.clone()));
+        let full = read_report(&records.replace("80%", "0%"), now).unwrap();
+        assert_eq!(full.five_hour.unwrap().used, 100.0);
+        let other_only = read_report(&records.replace("80%", "0%").replacen("0%", "65%", 1), now).unwrap();
+        assert_eq!(other_only.five_hour.unwrap().used, 35.0);
+        assert_eq!(other_only.week, gemini.week);
+        // The text reader shared with other agents still chooses the most used window.
+        let plain = ungrouped_answer(records, Some(true), now).unwrap();
+        assert!(plain.pools.is_empty());
+        assert_eq!((plain.five_hour, plain.week), (other.five_hour, other.week));
+    }
+
+    #[test]
+    fn model_labels_are_recognized_without_guessing_a_group_for_generic_quotas() {
+        let pool = |label: &str| quota_of(&format!("{label} 30% used, resets in 2h")).unwrap().pool;
+        for label in ["Gemini 3.8 Pro", "Neon", "Argon", "Helium", "Carbon", "Hydrogen", "Flash"] {
+            assert_eq!(pool(label), Some(Pool::Gemini), "{label}");
+        }
+        for label in ["Claude Sonnet 5.5", "GPT-5", "Opus", "Sonnet", "Haiku", "Third-party Flash", "third party", "OpenAI", "Anthropic", "Other models"] {
+            assert_eq!(pool(label), Some(Pool::Other), "{label}");
+        }
+        assert_eq!(pool("Pro"), None);
+        let generic = read_report("A\tFive Hour Limit Remaining\t90%\t2026-11-28T00:49:10Z", at(ASKED)).unwrap();
+        assert!(generic.pools.is_empty());
+        let mixed = read_report(REPORT, NOW).unwrap();
+        assert_eq!(mixed.pools.len(), 2);
+        assert_eq!(mixed.pools[0].five_hour, mixed.five_hour);
+        assert_eq!(mixed.pools[1].week, mixed.week);
+    }
+
+    #[test]
+    fn a_warning_uses_the_reset_of_the_pool_that_is_still_counting() {
+        let told = read_report("Gemini 20% used resets in 1m\nClaude 100% used resets in 3h", NOW).unwrap();
+        assert!(crate::limits::near::near(&told, NOW, 0).is_empty());
+        let warnings = crate::limits::near::near(&told, NOW + 60, 0);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!((warnings[0].percent, warnings[0].resets_at), (100, NOW + 3 * 3600));
+    }
+
+    #[test]
+    fn live_and_restored_windows_follow_each_groups_own_reset() {
+        use crate::limits::{Logins, Shown, last};
+        let told = read_report("Gemini 20% used resets in 1h\nGemini Weekly 15% used resets in 2h\n\
+            Claude 70% used resets in 3h\nGPT Monthly 8% used resets in 20 days", NOW).unwrap();
+        let only_pools = Limits { pools: told.pools.clone(), seen_at: NOW, ..Limits::default() };
+        assert!(only_pools.has_a_window());
+        assert_eq!(only_pools.live(NOW), Some(told.clone()));
+        let shown = Shown { antigravity: Some(told.clone()), ..Default::default() };
+        let text = last::text_of(&shown, &Logins::none()).unwrap();
+        assert_eq!(last::read_text(&text, NOW, &Logins::none()).antigravity, Some(told.clone()));
+        let partial = told.live(NOW + 3600).unwrap();
+        assert_eq!(partial.pools.len(), 2);
+        assert_eq!(partial.pools[0].five_hour, None);
+        assert_eq!(partial.five_hour.unwrap().used, 70.0);
+        assert_eq!(partial.week, told.week);
+        let later = told.live(NOW + 7200).unwrap();
+        assert_eq!(later.pools, [told.pools[1].clone()]);
+        assert_eq!(later.week, None);
+        assert_eq!(later.month.unwrap().used, 8.0);
+        assert_eq!(last::read_text(&text, NOW + 7200, &Logins::none()).antigravity, Some(later));
+        assert_eq!(told.live(NOW + 20 * DAY), None);
+        let old = serde_json::to_value(Limits::default()).unwrap();
+        assert!(old.get("pools").is_none());
+        assert_eq!(serde_json::from_value::<Limits>(old).unwrap(), Limits::default());
+    }
+
+    #[test]
     fn what_print_mode_answers_is_read_record_by_record_and_the_group_that_was_not_used_is_no_window() {
         let now = at(ASKED);
         let told = read_report(RECORDS, now).expect("the records of a real answer are quotas");
         // The figure of a record is what is LEFT (99% left is 1% used) and each quota is the window that its own name says; the group of Claude and GPT models resets in 1970 and is not counting.
+        assert_eq!(told.pools, [PoolLimits { name: Pool::Gemini.name().into(), five_hour: told.five_hour, week: told.week, month: None }]);
         assert_eq!(told.five_hour, Some(Window { used: 1.0, resets_at: at("2026-11-28T00:49:10Z") }));
         assert_eq!(told.week, Some(Window { used: 1.0, resets_at: at("2026-12-03T21:40:54Z") }));
         assert_eq!(told.month, None);
@@ -1174,7 +1302,7 @@ mod tests {
 
     #[test]
     fn a_press_is_answered_once_and_what_antigravity_said_stands_beside_the_feed() {
-        let told = Limits { five_hour: Some(Window { used: 61.0, resets_at: NOW + 3000 }), week: None, month: None, seen_at: NOW, plan: None };
+        let told = Limits { pools: Vec::new(), five_hour: Some(Window { used: 61.0, resets_at: NOW + 3000 }), week: None, month: None, seen_at: NOW, plan: None };
         let _answering = answer_in_test(Ok(told));
         assert_eq!(ask_state(), Ask::Idle);
         assert!(!ask_now("Codex"), "only Antigravity has this sign");

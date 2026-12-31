@@ -11,9 +11,9 @@
 //! three windows and a number put under the wrong one is worse than none. Of the quotas in one window the most used one is the window's. omp's document is read where its limits are (`reports[].limits[]`); a
 //! document of Grok's, whose shape is not known, is looked through for objects that say both.
 //!
-//! A document that holds no limit is told for what it is (`Failure`), and what is not a document at all (a line of an error, a notice) is read as the text of any report (`antigravity_ask::answer_of`).
+//! A document that holds no limit is told for what it is (`Failure`), and what is not a document at all (a line of an error, a notice) is read as the text of any report (`antigravity_ask::ungrouped_answer`).
 
-use super::antigravity_ask::{Failure, answer_of};
+use super::antigravity_ask::{Failure, ungrouped_answer};
 use super::{Limits, Period, Window, first, number, rfc3339, seconds};
 use serde_json::Value;
 
@@ -41,7 +41,7 @@ struct Quota {
 
 /// What the program printed, as an answer: the limits of the plan as of the time `now`, or why there are none. `success` is how the program ended, when that is known.
 pub(super) fn read(style: Style, text: &str, success: Option<bool>, now: i64) -> Result<Limits, Failure> {
-    let Some(root) = document_in(text) else { return answer_of(text, success, now) };
+    let Some(root) = document_in(text) else { return ungrouped_answer(text, success, now) };
     let quotas = match style {
         Style::Omp => omp_quotas(&root, now),
         Style::Grok => looked_through(&root, now),
@@ -57,7 +57,7 @@ pub(super) fn read(style: Style, text: &str, success: Option<bool>, now: i64) ->
     if status.starts_with("no") || root.get("reports").is_some() || root.get("limits").is_some() {
         return Err(Failure::NoQuotas(String::new()));
     }
-    answer_of(text, success, now)
+    ungrouped_answer(text, success, now)
 }
 
 /// The JSON document that the text holds: all of it, or what lies between its first `{` and its last `}` where a program printed a notice before or after it. Only an object is a document of these programs.
@@ -271,7 +271,7 @@ fn fold(quotas: Vec<Quota>, now: i64) -> Option<Limits> {
         }
     }
     let window = |quota: &Option<Quota>| quota.as_ref().map(|quota| Window { used: quota.used, resets_at: quota.resets_at });
-    let told = Limits { five_hour: window(&windows[0]), week: window(&windows[1]), month: window(&windows[2]), seen_at: now, plan };
+    let told = Limits { pools: Vec::new(), five_hour: window(&windows[0]), week: window(&windows[1]), month: window(&windows[2]), seen_at: now, plan };
     told.live(now)
 }
 

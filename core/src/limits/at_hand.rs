@@ -463,7 +463,7 @@ mod tests {
     }
 
     fn said() -> Said {
-        Said { five: None, week: None, month: None, resets: None, old: None }
+        Said { pools: Vec::new(), five: None, week: None, month: None, resets: None, old: None }
     }
 
     #[test]

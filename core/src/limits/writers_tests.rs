@@ -25,7 +25,7 @@ fn window(used: f32, resets_in: i64) -> Option<Window> {
 
 /// What an agent told `ago` seconds before `NOW`: the 5 hours reset in three, the week in three days.
 fn told(five: f32, week: f32, ago: i64) -> Limits {
-    Limits { five_hour: window(five, 3 * 3600), week: window(week, THREE_DAYS), month: None, seen_at: NOW - ago, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(five, 3 * 3600), week: window(week, THREE_DAYS), month: None, seen_at: NOW - ago, plan: None }
 }
 
 /// The logins of every agent, all of one name: what a test says of who is in use.
@@ -52,12 +52,12 @@ fn in_the_gap_do(step: impl FnOnce() + 'static) {
 
 /// What the adapter tells of the 5 hours at `at`: it tells one window at a time.
 fn claude_five(used: f32, at: i64) -> Limits {
-    Limits { five_hour: window(used, 2 * 3600), week: None, month: None, seen_at: at, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(used, 2 * 3600), week: None, month: None, seen_at: at, plan: None }
 }
 
 /// What the adapter tells of the week at `at`.
 fn claude_week(used: f32, at: i64) -> Limits {
-    Limits { five_hour: None, week: window(used, THREE_DAYS), month: None, seen_at: at, plan: None }
+    Limits { pools: Vec::new(), five_hour: None, week: window(used, THREE_DAYS), month: None, seen_at: at, plan: None }
 }
 
 /// The 5 hours and the week of what the shared folder holds, as the chip reads them at `at`.
@@ -110,7 +110,7 @@ fn a_reading_with_no_window_left_is_not_put_in_the_place_of_one_that_has_one_and
     let none = Logins::none();
     // What an agent told `ago` seconds before `NOW`, with a 5 hours that reset `resets_in` seconds from `NOW` (before it, where that is below nought).
     let at = |ago: i64, resets_in: i64, used: f32| {
-        Shown { codex: Some(Limits { five_hour: window(used, resets_in), week: None, month: None, seen_at: NOW - ago, plan: None }), ..Shown::default() }
+        Shown { codex: Some(Limits { pools: Vec::new(), five_hour: window(used, resets_in), week: None, month: None, seen_at: NOW - ago, plan: None }), ..Shown::default() }
     };
     // Later, but its only window was over: it says nothing that can be shown, and what stays is what can.
     let usage = folder("over");
@@ -245,7 +245,7 @@ fn a_clock_that_stepped_leaves_no_numbers_standing_over_what_the_clock_tells_nex
     let forward = folder("clock-forward");
     last::keep_at(&forward, &codex(40.0, NOW), &none, NOW).unwrap();
     let later = NOW + 8 * 86_400;
-    let fresh = Limits { five_hour: Some(Window { used: 3.0, resets_at: later + 3 * 3600 }), week: Some(Window { used: 1.0, resets_at: later + THREE_DAYS }), month: None, seen_at: later - 5, plan: None };
+    let fresh = Limits { pools: Vec::new(), five_hour: Some(Window { used: 3.0, resets_at: later + 3 * 3600 }), week: Some(Window { used: 1.0, resets_at: later + THREE_DAYS }), month: None, seen_at: later - 5, plan: None };
     assert_eq!(last::kept(&forward, later, &none), Shown::default(), "nothing of what was kept is left to show");
     last::keep_at(&forward, &Shown { codex: Some(fresh.clone()), ..Shown::default() }, &none, later).unwrap();
     assert_eq!(last::kept(&forward, later, &none).codex, Some(fresh));

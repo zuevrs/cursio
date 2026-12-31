@@ -1,7 +1,7 @@
 //! Asking Cursor Agent for the usage limit of its plan (a refresh sign for Cursor Agent, as `antigravity_ask` is one for Antigravity). Cursor Agent writes its plan into no file that Cursio reads, and its protocol
 //! carries no figure of it, so nothing is known until a person presses the sign on its card; then `cursor-agent usage` is run once, with no terminal. That is a command of the program itself: the unified program's
 //! own `--help` (2.0.9) lists `usage` as "Print your plan's usage limit, or a session's persisted token and cost usage", and Cursor's older program has no such command, so the sign belongs to a computer that has
-//! the unified one (`vendors::cursor::kind`). What it prints is read by the reader that Antigravity's report is read by (`antigravity_ask::answer_of`: a percentage with the word `used` or `remaining` near it and
+//! the unified one (`vendors::cursor::kind`). What it prints is read by the reader that Antigravity's report is read by (`antigravity_ask::ungrouped_answer`: a percentage with the word `used` or `remaining` near it and
 //! a reset after `resets in`, or a record of four fields), and what was read goes where `limits::read` takes what the agents said, so the card, the rail and the chip all show it.
 //!
 //! WHAT HAS NOT BEEN SEEN: the program's own words for that report. The command was found in its help and was never run (a real Cursor Agent is not run by a test, a script or a worker, and a run of it bills the
@@ -253,11 +253,13 @@ fn asking(program: PathBuf) -> Launch {
     Launch { program, args: vec![COMMAND.to_string()] }
 }
 
-/// The question, to the copy of Cursor Agent that is selected (`program`, from `source::selected`). It is started and read as Antigravity's CLI is (`antigravity_ask::run_on`: no terminal, a group of its own, a
+/// The question, to the copy of Cursor Agent that is selected (`program`, from `source::selected`). It is started and read as Antigravity's CLI is (`antigravity_ask::run_text_on`: no terminal, a group of its own, a
 /// deadline, what it prints on both streams read and masked), with the folder of Cursio's own as its place and no word of any Thread, and on the account that is in use (`on`), as a Thread's Cursor Agent is.
 #[cfg(not(any(test, test_support)))]
 fn ask(on: &super::login::On, program: &Path) -> Result<Limits, Failure> {
-    super::antigravity_ask::run_on(&asking(program.to_path_buf()), WITHIN, super::now(), on.env.as_ref())
+    let now = super::now();
+    let (text, success) = super::antigravity_ask::run_text_on(&asking(program.to_path_buf()), WITHIN, on.env.as_ref())?;
+    super::antigravity_ask::ungrouped_answer(&text, success, now)
 }
 
 /// A build for a test starts nothing: the question is answered what the test said (`answer_in_test`), or that there is no Cursor Agent.

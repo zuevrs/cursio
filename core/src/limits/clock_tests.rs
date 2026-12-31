@@ -12,7 +12,7 @@ fn window(used: f32, resets_in: i64) -> Option<Window> {
 
 /// A reading that was told at `seen_at`: the 5 hours reset in one hour, the week in three days.
 fn told(five: f32, week: f32, seen_at: i64) -> Limits {
-    Limits { five_hour: window(five, 3600), week: window(week, THREE_DAYS), month: None, seen_at, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(five, 3600), week: window(week, THREE_DAYS), month: None, seen_at, plan: None }
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn a_clock_that_steps_back_after_a_reset_has_the_window_again_with_the_figure_it
 #[test]
 fn the_pace_of_a_window_is_told_from_the_clock_and_never_moves_the_window_that_presses() {
     // A window that is early in its time and has used much is over the pace, one that has used little late in it is under, and neither says which window presses.
-    let early = Limits { five_hour: window(60.0, FIVE_HOURS - 60), week: window(70.0, 6 * 86_400), month: None, seen_at: NOW, plan: None };
+    let early = Limits { pools: Vec::new(), five_hour: window(60.0, FIVE_HOURS - 60), week: window(70.0, 6 * 86_400), month: None, seen_at: NOW, plan: None };
     let card = said(&early, NOW, 0).unwrap();
     assert_eq!(card.five.as_ref().map(|part| part.pace), Some(Pace::Over));
     assert_eq!(card.pressing().map(|share| (share.period, share.part.percent)), Some((Period::Week, 70)));

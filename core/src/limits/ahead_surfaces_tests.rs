@@ -30,7 +30,7 @@ fn store_of(name: &str, product: Product, names: &[&str]) -> PathBuf {
 /// What an agent told at `seen_at`: the 5 hours and the week, each as `(used, resets_at)`.
 fn told(five: Option<(f32, i64)>, week: Option<(f32, i64)>, seen_at: i64) -> Limits {
     let window = |(used, resets_at): (f32, i64)| Window { used, resets_at };
-    Limits { five_hour: five.map(window), week: week.map(window), month: None, seen_at, plan: None }
+    Limits { pools: Vec::new(), five_hour: five.map(window), week: week.map(window), month: None, seen_at, plan: None }
 }
 
 /// What Claude Code keeps in the folder of an account: `told`, whole, as its status line writes it, in the place of what was there.
@@ -126,7 +126,7 @@ fn of_two_rollouts_of_codex_one_account_one_told_ahead_of_the_clock_stands_alike
 
 /// What an agent told at `seen_at`: `used` of its 5 hours, which reset a week after `NOW`, so that no time of the test is past the reset. The figure says which reading it is.
 fn five_at(used: f32, seen_at: i64) -> Limits {
-    Limits { five_hour: Some(Window { used, resets_at: NOW + WEEK }), week: None, month: None, seen_at, plan: None }
+    Limits { pools: Vec::new(), five_hour: Some(Window { used, resets_at: NOW + WEEK }), week: None, month: None, seen_at, plan: None }
 }
 
 /// How much of its 5 hours a reading says is used.
@@ -189,7 +189,7 @@ fn an_answer_takes_the_place_of_a_held_reading_that_was_told_ahead_of_the_clock_
     let now = right + 3 * MINUTE;
     let mut feed = Feed::empty();
     // Held: 40 of the 5 hours, told five minutes after the clock, which reset two minutes after `right`: by `now` it has none left.
-    feed.shown.codex = Some(Limits { five_hour: Some(Window { used: 40.0, resets_at: right + 2 * MINUTE }), week: None, month: None, seen_at: right + 5 * MINUTE, plan: None });
+    feed.shown.codex = Some(Limits { pools: Vec::new(), five_hour: Some(Window { used: 40.0, resets_at: right + 2 * MINUTE }), week: None, month: None, seen_at: right + 5 * MINUTE, plan: None });
     feed.answered(Product::Codex.name(), five_at(55.0, now), now);
     assert_eq!(used(feed.shown.codex.as_ref()), Some(55.0), "the answer that was asked for stands over a reading that has nothing left to say");
     // A reading that is live and was told later stays, as it did: the pin of the later stamp is for readings that have windows.

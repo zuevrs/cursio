@@ -20,7 +20,7 @@ fn held() -> Fallback {
     let now = crate::limits::now();
     let window = |used: f32, after: i64| crate::limits::Window { used, resets_at: now + after };
     Fallback {
-        told: Some(crate::limits::Limits { five_hour: Some(window(50.0, 3000)), week: Some(window(10.0, 4 * 86_400)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) }),
+        told: Some(crate::limits::Limits { pools: Vec::new(), five_hour: Some(window(50.0, 3000)), week: Some(window(10.0, 4 * 86_400)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) }),
         account: None,
     }
 }
@@ -30,6 +30,7 @@ fn held() -> Fallback {
 fn told_at(five: f32, resets: i64, stamped: i64) -> impl Drop {
     let now = crate::limits::now();
     let told = crate::limits::Limits {
+        pools: Vec::new(),
         five_hour: Some(crate::limits::Window { used: five, resets_at: now + resets }),
         week: None,
         month: None,

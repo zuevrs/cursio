@@ -20,17 +20,17 @@ fn window(used: f32, resets_in: i64) -> Option<Window> {
 
 /// What the adapter tells of the 5 hours at `at`: it tells one window at a time.
 fn five(used: f32, at: i64) -> Limits {
-    Limits { five_hour: window(used, 2 * 3600), week: None, month: None, seen_at: at, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(used, 2 * 3600), week: None, month: None, seen_at: at, plan: None }
 }
 
 /// What the adapter tells of the week at `at`.
 fn week(used: f32, at: i64) -> Limits {
-    Limits { five_hour: None, week: window(used, THREE_DAYS), month: None, seen_at: at, plan: None }
+    Limits { pools: Vec::new(), five_hour: None, week: window(used, THREE_DAYS), month: None, seen_at: at, plan: None }
 }
 
 /// The two windows that a status line tells together.
 fn both(five_used: f32, week_used: f32, at: i64) -> Limits {
-    Limits { five_hour: window(five_used, 2 * 3600), week: window(week_used, THREE_DAYS), month: None, seen_at: at, plan: None }
+    Limits { pools: Vec::new(), five_hour: window(five_used, 2 * 3600), week: window(week_used, THREE_DAYS), month: None, seen_at: at, plan: None }
 }
 
 /// The 5 hours and the week of what the shared folder holds, as the chip reads them at `at`.
@@ -180,7 +180,7 @@ fn a_writer_that_cannot_say_whose_reading_it_tells_leaves_the_reading_of_a_named
     save_claude_as(&usage, &both(30.0, 40.0, NOW), Some("work"), NOW).unwrap();
     let kept = fs::read_to_string(usage.join(CLAUDE_FILE)).unwrap();
     // It tells a later 5 hours (which the merge would have taken in place of `work`'s) and a lower week: they are not `work`'s, whoever's they are.
-    let other = Limits { five_hour: Some(Window { used: 90.0, resets_at: NOW + 4 * 3600 }), week: window(2.0, THREE_DAYS), month: None, seen_at: NOW + 5, plan: None };
+    let other = Limits { pools: Vec::new(), five_hour: Some(Window { used: 90.0, resets_at: NOW + 4 * 3600 }), week: window(2.0, THREE_DAYS), month: None, seen_at: NOW + 5, plan: None };
     save_claude(&usage, &other, NOW + 5).unwrap();
     assert_eq!(fs::read_to_string(usage.join(CLAUDE_FILE)).unwrap(), kept, "not a byte of the file moved");
     assert_eq!(chip(&usage, NOW + 5), Some((window(30.0, 2 * 3600), window(40.0, THREE_DAYS))));

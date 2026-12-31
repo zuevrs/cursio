@@ -29,14 +29,14 @@ fn turn_to(store: &std::path::Path, account: &str) {
 /// What a place knew when it opened at `now`, for a Thread of `account`: half of the 5 hours and a tenth of the week used, the plan `pro`, told ten minutes before.
 fn held(account: Option<&str>, now: i64) -> Fallback {
     let window = |used: f32, after: i64| crate::limits::Window { used, resets_at: now + after };
-    let told = crate::limits::Limits { five_hour: Some(window(50.0, FIVE_IN)), week: Some(window(10.0, WEEK_IN)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) };
+    let told = crate::limits::Limits { pools: Vec::new(), five_hour: Some(window(50.0, FIVE_IN)), week: Some(window(10.0, WEEK_IN)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) };
     Fallback { told: Some(told), account: account.map(str::to_string) }
 }
 
 /// What Codex tells when it is asked on the account in use: `five` per cent of the 5 hours used, which reset in 50 minutes, on the plan `plan`, told just now (the 5 hours alone: a reading with no week).
 fn told(five: f32, plan: &str) -> impl Drop {
     let now = crate::limits::now();
-    let told = crate::limits::Limits { five_hour: Some(crate::limits::Window { used: five, resets_at: now + FIVE_IN }), week: None, month: None, seen_at: now, plan: Some(plan.to_string()) };
+    let told = crate::limits::Limits { pools: Vec::new(), five_hour: Some(crate::limits::Window { used: five, resets_at: now + FIVE_IN }), week: None, month: None, seen_at: now, plan: Some(plan.to_string()) };
     let answering = crate::testkit::limits::answer_in_test(Ok(told));
     assert!(crate::limits::ask_now(WHO), "Codex is asked on the account in use");
     answering

@@ -12,6 +12,7 @@ const TWENTY_DAYS: i64 = 20 * 86_400;
 fn reading(five: Option<f32>, week: Option<f32>, month: Option<f32>) -> Limits {
     let window = |used: f32, resets_in: i64| Window { used, resets_at: NOW + resets_in };
     Limits {
+        pools: Vec::new(),
         five_hour: five.map(|used| window(used, TWO_HOURS)),
         week: week.map(|used| window(used, THREE_DAYS)),
         month: month.map(|used| window(used, TWENTY_DAYS)),
@@ -157,6 +158,7 @@ fn over_every_mix_of_windows_the_choice_is_the_greatest_whole_percent_and_the_ea
 fn the_window_that_presses_moves_to_the_next_when_it_resets_and_never_to_a_zero_that_was_made_up() {
     // The 5 hours are the nearer to the limit and reset in an hour; the week is behind.
     let limits = Limits {
+        pools: Vec::new(),
         five_hour: Some(Window { used: 92.0, resets_at: NOW + 3600 }),
         week: Some(Window { used: 40.0, resets_at: NOW + THREE_DAYS }),
         month: None,

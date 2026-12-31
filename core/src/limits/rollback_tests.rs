@@ -22,7 +22,7 @@ fn folder(name: &str) -> PathBuf {
 
 /// What an agent told at `seen_at`: `used` of its 5 hours, which reset a week after `NOW`, so that no time of these tests is past the reset. The figure says which reading it is.
 fn told(used: f32, seen_at: i64) -> Limits {
-    Limits { five_hour: Some(Window { used, resets_at: NOW + WEEK }), week: None, month: None, seen_at, plan: None }
+    Limits { pools: Vec::new(), five_hour: Some(Window { used, resets_at: NOW + WEEK }), week: None, month: None, seen_at, plan: None }
 }
 
 /// How much of its 5 hours a reading says is used.

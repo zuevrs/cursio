@@ -949,7 +949,7 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
                 effective
             } else if five.is_some() || seven.is_some() {
                 QuotaStatus::from_limits(
-                    &Limits { five_hour: five, week: seven, month: None, seen_at: s.updated_at.unwrap_or(now), plan: None },
+                    &Limits { pools: Vec::new(), five_hour: five, week: seven, month: None, seen_at: s.updated_at.unwrap_or(now), plan: None },
                     now,
                 )
             } else {
@@ -973,7 +973,7 @@ fn build_profile(base: &Path, store: &Store, product: Product, profile: &str, no
 
     // The account's `week` is its long window, the month's where a plan has one in the week's place.
     let long = week.or(month);
-    let told = (five_hour.is_some() || long.is_some()).then_some(Limits { five_hour, week, month, seen_at, plan: None });
+    let told = (five_hour.is_some() || long.is_some()).then_some(Limits { pools: Vec::new(), five_hour, week, month, seen_at, plan: None });
 
     let info = ProfileInfo {
         product: slug.to_string(),
@@ -2285,6 +2285,7 @@ mod tests {
     fn quota_status_tracks_limits_error_messages_and_reset_expiry() {
         let now = 1_760_000_000;
         let ok_limits = Limits {
+            pools: Vec::new(),
             five_hour: Some(Window { used: 42.0, resets_at: now + 3600 }),
             week: Some(Window { used: 30.0, resets_at: now + 86_400 }),
             month: None,
@@ -2294,6 +2295,7 @@ mod tests {
         assert_eq!(QuotaStatus::from_limits(&ok_limits, now), QuotaStatus::Ok);
 
         let warn_limits = Limits {
+            pools: Vec::new(),
             five_hour: Some(Window { used: 85.0, resets_at: now + 3600 }),
             week: Some(Window { used: 50.0, resets_at: now + 86_400 }),
             month: None,
@@ -2307,6 +2309,7 @@ mod tests {
         assert_eq!(QuotaStatus::from_limits(&at(79.9), now), QuotaStatus::Ok);
 
         let exhausted_limits = Limits {
+            pools: Vec::new(),
             five_hour: Some(Window { used: 100.0, resets_at: now + 1800 }),
             week: Some(Window { used: 60.0, resets_at: now + 86_400 }),
             month: None,
@@ -2722,6 +2725,7 @@ mod tests {
                 let base = &base;
                 s.spawn(move || {
                     let limits = Limits {
+                        pools: Vec::new(),
                         five_hour: Some(Window { used: (10 + i * 5) as f32, resets_at: now + 3600 }),
                         week: None,
                         month: None,

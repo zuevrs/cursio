@@ -18,12 +18,12 @@ fn folder(name: &str) -> PathBuf {
 
 /// What an agent told: the 5 hours are full and reset `five_in` seconds after `NOW`.
 fn full(five_in: i64) -> Limits {
-    Limits { five_hour: Some(Window { used: 100.0, resets_at: NOW + five_in }), week: None, month: None, seen_at: NOW, plan: Some("pro".to_string()) }
+    Limits { pools: Vec::new(), five_hour: Some(Window { used: 100.0, resets_at: NOW + five_in }), week: None, month: None, seen_at: NOW, plan: Some("pro".to_string()) }
 }
 
 /// What an agent told: `used` per cent of the 5 hours, which reset `five_in` seconds after `NOW`.
 fn partly(used: f32, five_in: i64) -> Limits {
-    Limits { five_hour: Some(Window { used, resets_at: NOW + five_in }), week: None, month: None, seen_at: NOW, plan: Some("pro".to_string()) }
+    Limits { pools: Vec::new(), five_hour: Some(Window { used, resets_at: NOW + five_in }), week: None, month: None, seen_at: NOW, plan: Some("pro".to_string()) }
 }
 
 /// When the 5 hours of a reading reset.
@@ -191,7 +191,7 @@ fn what_is_said_of_the_plan_is_said_to_the_thread_of_the_account_that_told_it_an
     let _held = accounts::accounts_dir_for_test(&store);
     // A reading that is live at the moment this runs: what is said leaves out a window that has reset.
     let at = now();
-    let told = |used: f32, five_in: i64| Limits { five_hour: Some(Window { used, resets_at: at + five_in }), week: None, month: None, seen_at: at, plan: Some("pro".to_string()) };
+    let told = |used: f32, five_in: i64| Limits { pools: Vec::new(), five_hour: Some(Window { used, resets_at: at + five_in }), week: None, month: None, seen_at: at, plan: Some("pro".to_string()) };
     // What is said of the 5 hours to the Thread of the first, of the second, of the person's own login, and to one that told nothing of its account: how much is used.
     let used = || [Some("first"), Some("second"), Some(""), None].map(|account| said_on("Codex", account).and_then(|said| said.five).map(|part| part.percent));
     codex_ask::settle(Ok(told(40.0, 3000)), at, "first");

@@ -7,7 +7,7 @@ use crate::vendors::cursor::kind::{ProgramKind, forced};
 
 fn told(used: f32) -> Limits {
     let now = super::super::now();
-    Limits { five_hour: Some(Window { used, resets_at: now + 3600 }), week: None, month: None, seen_at: now, plan: None }
+    Limits { pools: Vec::new(), five_hour: Some(Window { used, resets_at: now + 3600 }), week: None, month: None, seen_at: now, plan: None }
 }
 
 #[test]

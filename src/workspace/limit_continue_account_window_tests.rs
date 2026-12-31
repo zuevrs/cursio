@@ -18,7 +18,7 @@ use gpui_kit::TestAppContext;
 /// What Claude Code told: `five` per cent of its 5 hours used, told just now, so that a plan with room is one that says it has.
 fn said_of(five: u32) -> limits::Said {
     let part = limits::Part { percent: five, fill: five as f32 / 100.0, pace: limits::Pace::On, resets_in: "2h".to_string(), at: "17:00".to_string() };
-    limits::Said { five: Some(part), week: None, month: None, resets: Some("17:00".to_string()), old: None }
+    limits::Said { pools: Vec::new(), five: Some(part), week: None, month: None, resets: Some("17:00".to_string()), old: None }
 }
 
 #[gpui_kit::test]

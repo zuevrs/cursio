@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn a_press_is_answered_once_and_what_codex_said_goes_into_the_feed() {
-        let told = Limits { five_hour: Some(Window { used: 61.0, resets_at: NOW + 3000 }), week: None, month: None, seen_at: NOW, plan: Some("pro".to_string()) };
+        let told = Limits { pools: Vec::new(), five_hour: Some(Window { used: 61.0, resets_at: NOW + 3000 }), week: None, month: None, seen_at: NOW, plan: Some("pro".to_string()) };
         let _answering = answer_in_test(Ok(told.clone()));
         assert_eq!(ask_state(), Ask::Idle);
         assert!(!ask_now("Claude Code"), "only Codex has a sign");

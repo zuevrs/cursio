@@ -73,8 +73,8 @@ fn a_fresh_zero_and_a_reading_that_is_over_are_told_apart_in_the_bars_of_every_a
             }
             _ => {
                 let window = |used: f32, resets_in: i64| Some(Window { used, resets_at: NOW + resets_in });
-                save_claude(&fresh.dir, &Limits { five_hour: window(0.0, 7200), week: window(0.0, 7200), month: None, seen_at: NOW, plan: None }, NOW).unwrap();
-                save_claude(&over.dir, &Limits { five_hour: window(40.0, -1), week: window(12.0, -1), month: None, seen_at: NOW - 100, plan: None }, NOW).unwrap();
+                save_claude(&fresh.dir, &Limits { pools: Vec::new(), five_hour: window(0.0, 7200), week: window(0.0, 7200), month: None, seen_at: NOW, plan: None }, NOW).unwrap();
+                save_claude(&over.dir, &Limits { pools: Vec::new(), five_hour: window(40.0, -1), week: window(12.0, -1), month: None, seen_at: NOW - 100, plan: None }, NOW).unwrap();
             }
         }
         assert_eq!(

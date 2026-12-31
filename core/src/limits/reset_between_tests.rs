@@ -10,7 +10,7 @@ fn window(resets_at: i64) -> Option<Window> {
 }
 
 fn told(five_hour: Option<Window>, week: Option<Window>, month: Option<Window>) -> Limits {
-    Limits { five_hour, week, month, seen_at: NOW - 60, plan: None }
+    Limits { pools: Vec::new(), five_hour, week, month, seen_at: NOW - 60, plan: None }
 }
 
 #[test]

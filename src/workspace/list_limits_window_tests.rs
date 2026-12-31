@@ -29,7 +29,7 @@ fn part(percent: u32) -> Part {
 
 /// What an agent told: the 5 hours and the week.
 fn told(five: u32, week: u32) -> Said {
-    Said { five: Some(part(five)), week: Some(part(week)), month: None, resets: None, old: None }
+    Said { pools: Vec::new(), five: Some(part(five)), week: Some(part(week)), month: None, resets: None, old: None }
 }
 
 /// A window of 1000 x 700 with the vertical list and two tabs in it.
@@ -165,7 +165,7 @@ fn a_piece_is_the_mark_in_the_ring_of_the_window_that_presses_most_and_its_figur
     let _heard = crate::chat_ui::screen_reader::hear();
     let _on = on_in_test(&[("Codex", false)]);
     // Codex on a plan that has only a week: 8% of it is used, and no 5-hour window is made up for it.
-    let _told = crate::testkit::limits::told_in_test("Codex", Said { five: None, week: Some(part(8)), month: None, resets: None, old: None });
+    let _told = crate::testkit::limits::told_in_test("Codex", Said { pools: Vec::new(), five: None, week: Some(part(8)), month: None, resets: None, old: None });
     let (_guard, handle, ws, _clock) = scene(cx);
     let rest = boxes(cx, handle, &ws);
     assert!(rest.contains_key("side-limits-codex-ring"), "the ring is there at rest: {:?}", strip_names(&rest));
@@ -193,8 +193,8 @@ fn a_piece_is_the_mark_in_the_ring_of_the_window_that_presses_most_and_its_figur
 fn the_pointer_lights_one_piece_at_a_time_with_its_figure_and_nothing_of_the_row_moves_with_it(cx: &mut TestAppContext) {
     let _on = on_in_test(&[("Codex", false), ("Antigravity", false)]);
     let _agy = crate::testkit::limits::antigravity_present_in_test();
-    let _codex = crate::testkit::limits::told_in_test("Codex", Said { five: None, week: Some(part(48)), month: None, resets: None, old: None });
-    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", Said { five: Some(part(0)), week: None, month: None, resets: None, old: None });
+    let _codex = crate::testkit::limits::told_in_test("Codex", Said { pools: Vec::new(), five: None, week: Some(part(48)), month: None, resets: None, old: None });
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", Said { pools: Vec::new(), five: Some(part(0)), week: None, month: None, resets: None, old: None });
     let (_guard, handle, ws, _clock) = scene(cx);
     for width in [crate::sidebar::LEAST, crate::sidebar::MOST] {
         cx.update(|cx| ws.update(cx, |ws, _| ws.sidebar.width = Some(width)));
@@ -232,8 +232,8 @@ fn the_pointer_lights_one_piece_at_a_time_with_its_figure_and_nothing_of_the_row
 fn the_keyboard_lights_its_piece_as_the_pointer_does_and_one_piece_is_lit_at_a_time_by_what_the_last_input_was(cx: &mut TestAppContext) {
     let _on = on_in_test(&[("Codex", false), ("Antigravity", false)]);
     let _agy = crate::testkit::limits::antigravity_present_in_test();
-    let _codex = crate::testkit::limits::told_in_test("Codex", Said { five: None, week: Some(part(48)), month: None, resets: None, old: None });
-    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", Said { five: Some(part(0)), week: None, month: None, resets: None, old: None });
+    let _codex = crate::testkit::limits::told_in_test("Codex", Said { pools: Vec::new(), five: None, week: Some(part(48)), month: None, resets: None, old: None });
+    let _antigravity = crate::testkit::limits::told_in_test("Antigravity", Said { pools: Vec::new(), five: Some(part(0)), week: None, month: None, resets: None, old: None });
     cx.update(crate::app::bind_keys);
     let (_guard, handle, ws, _clock) = scene(cx);
     let rest = boxes(cx, handle, &ws);
@@ -426,7 +426,7 @@ fn a_press_on_a_line_opens_the_card_of_its_plan_and_leaves_settings_alone(cx: &m
 /// What Antigravity says when it is asked: the 5 hours and the week.
 fn said_when_asked() -> limits::Limits {
     let now = limits::now();
-    limits::Limits { five_hour: Some(limits::Window { used: 42.0, resets_at: now + 3 * 3600 }), week: Some(limits::Window { used: 61.0, resets_at: now + 4 * 86_400 }), month: None, seen_at: now, plan: None }
+    limits::Limits { pools: Vec::new(), five_hour: Some(limits::Window { used: 42.0, resets_at: now + 3 * 3600 }), week: Some(limits::Window { used: 61.0, resets_at: now + 4 * 86_400 }), month: None, seen_at: now, plan: None }
 }
 
 /// What Antigravity said a while ago, more than ten minutes: the numbers of its line are old, and the sign that gets them afresh stands beside them.

@@ -214,7 +214,7 @@ mod tests {
 
     fn said(five: Option<u32>, week: Option<u32>, month: Option<u32>) -> Said {
         let on = |percent: Option<u32>| percent.map(|percent| part(percent, Pace::On));
-        Said { five: on(five), week: on(week), month: on(month), resets: None, old: None }
+        Said { pools: Vec::new(), five: on(five), week: on(week), month: on(month), resets: None, old: None }
     }
 
     fn standing(said: Option<&Said>) -> Standing<'_> {
@@ -263,7 +263,7 @@ mod tests {
     fn a_window_that_reset_is_not_named_and_both_having_reset_leaves_no_line() {
         let now = 1_790_000_000;
         let window = |used: f32, resets_in: i64| crate::limits::Window { used, resets_at: now + resets_in };
-        let told = |five: Option<crate::limits::Window>, week: Option<crate::limits::Window>| crate::limits::Limits { five_hour: five, week, month: None, seen_at: now - 60, plan: None };
+        let told = |five: Option<crate::limits::Window>, week: Option<crate::limits::Window>| crate::limits::Limits { pools: Vec::new(), five_hour: five, week, month: None, seen_at: now - 60, plan: None };
         let live = crate::limits::said(&told(Some(window(80.0, -1)), Some(window(20.0, 3600))), now, 0).unwrap();
         assert_eq!(words(&live).as_deref(), Some("20%"), "the five hours reset: only the week is told");
         assert!(crate::limits::said(&told(Some(window(80.0, -1)), Some(window(20.0, 0))), now, 0).is_none(), "both reset: the agent says nothing now");

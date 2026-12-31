@@ -53,6 +53,7 @@ pub(super) fn hear(cx: &mut TestAppContext, opened: &Opened, pane: PaneId, event
 /// it is at every moment of a test (a read that is told to be old is not believed: `limits::near`'s own tests hold that).
 fn claude_told(five: f32, five_in: i64, week: f32) -> Shown {
     let limits = Limits {
+        pools: Vec::new(),
         five_hour: Some(Window { used: five, resets_at: NOW + five_in }),
         week: Some(Window { used: week, resets_at: NOW + 86_400 }),
         month: None,

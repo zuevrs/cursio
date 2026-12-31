@@ -42,6 +42,7 @@ fn turn_to(store: &Path, product: Product, account: &str) {
 /// where a Thread reads it. What is held is given back when it is dropped, so a test holds each answer until its end.
 fn codex_told(five_in: i64) -> impl Drop {
     let told = crate::limits::Limits {
+        pools: Vec::new(),
         five_hour: Some(crate::limits::Window { used: 100.0, resets_at: NOW + five_in }),
         week: None,
         month: None,
@@ -274,7 +275,7 @@ fn a_message_set_for_the_reset_of_the_first_account_is_said_at_its_moment_when_t
 fn told_of_the_plan(five: u32, week: u32, week_over: bool) -> crate::limits::Said {
     let part = |percent: u32, pace: crate::limits::Pace| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace, resets_in: "3h 30m".into(), at: "17:00".into() };
     let week_pace = if week_over { crate::limits::Pace::Over } else { crate::limits::Pace::On };
-    crate::limits::Said { five: Some(part(five, crate::limits::Pace::On)), week: Some(part(week, week_pace)), month: None, resets: Some("17:00".into()), old: None }
+    crate::limits::Said { pools: Vec::new(), five: Some(part(five, crate::limits::Pace::On)), week: Some(part(week, week_pace)), month: None, resets: Some("17:00".into()), old: None }
 }
 
 /// The window drawn at the width the plan's tests draw it at, after the Thread is told to draw again (what it reads of the limits and of the accounts is read when it draws), and the boxes of what is
@@ -297,6 +298,7 @@ fn chip_of(view: &Entity<ChatView>, cx: &mut TestAppContext) -> Option<(u32, Opt
 fn codex_told_live(used: f32, five_in: i64, plan: &str) -> impl Drop {
     let now = crate::limits::now();
     let told = crate::limits::Limits {
+        pools: Vec::new(),
         five_hour: Some(crate::limits::Window { used, resets_at: now + five_in }),
         week: None,
         month: None,

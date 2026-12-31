@@ -24,7 +24,7 @@ fn turn_to(store: &std::path::Path, account: &str) {
 /// What a place knew when it opened its card for a Thread of `account`, at `now`: half of the 5 hours (to reset in 50 minutes) and a tenth of the week used, the plan `pro`, told ten minutes before.
 fn held(account: Option<&str>, now: i64) -> Fallback {
     let window = |used: f32, after: i64| crate::limits::Window { used, resets_at: now + after };
-    let told = crate::limits::Limits { five_hour: Some(window(50.0, 3000)), week: Some(window(10.0, 4 * 86_400)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) };
+    let told = crate::limits::Limits { pools: Vec::new(), five_hour: Some(window(50.0, 3000)), week: Some(window(10.0, 4 * 86_400)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) };
     Fallback { told: Some(told), account: account.map(str::to_string) }
 }
 
@@ -36,7 +36,7 @@ fn told(five: f32, plan: &str) -> impl Drop {
 /// The same, with the 5 hours resetting `resets` seconds on.
 fn told_by(five: f32, plan: &str, resets: i64) -> impl Drop {
     let now = crate::limits::now();
-    let told = crate::limits::Limits { five_hour: Some(crate::limits::Window { used: five, resets_at: now + resets }), week: None, month: None, seen_at: now, plan: Some(plan.to_string()) };
+    let told = crate::limits::Limits { pools: Vec::new(), five_hour: Some(crate::limits::Window { used: five, resets_at: now + resets }), week: None, month: None, seen_at: now, plan: Some(plan.to_string()) };
     let answering = crate::testkit::limits::answer_in_test(Ok(told));
     assert!(crate::limits::ask_now(WHO), "Codex is asked on the account in use");
     answering
@@ -46,7 +46,7 @@ fn told_by(five: f32, plan: &str, resets: i64) -> impl Drop {
 /// minutes before.
 fn held_unused(account: Option<&str>, now: i64) -> Fallback {
     let window = |after: i64| crate::limits::Window { used: 0.0, resets_at: now + after };
-    let told = crate::limits::Limits { five_hour: Some(window(12_630)), week: Some(window(4 * 86_400 + 7_200)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) };
+    let told = crate::limits::Limits { pools: Vec::new(), five_hour: Some(window(12_630)), week: Some(window(4 * 86_400 + 7_200)), month: None, seen_at: now - 600, plan: Some("pro".to_string()) };
     Fallback { told: Some(told), account: account.map(str::to_string) }
 }
 

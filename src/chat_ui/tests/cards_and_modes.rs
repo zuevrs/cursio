@@ -691,6 +691,7 @@ Final paragraph";
     pub(super) fn told_used(five: u32, week: u32, pace: crate::limits::Pace, old: Option<&str>) -> crate::limits::Said {
         let part = |percent: u32, resets_in: &str, at: &str| crate::limits::Part { percent, fill: percent as f32 / 100.0, pace, resets_in: resets_in.into(), at: at.into() };
         crate::limits::Said {
+            pools: Vec::new(),
             five: Some(part(five, "31m", "13:29")),
             week: Some(part(week, "3d 4h", "Tue 08:59")),
             month: None,
@@ -709,7 +710,7 @@ Final paragraph";
         assert_eq!(old.words, "55% left, as of 12m ago", "a figure told a while ago says so on the chip");
         assert!(old.tip.ends_with(". As of 12m ago"), "{}", old.tip);
         assert_eq!(left_chip(None), None, "an agent that has not told has no chip");
-        let nothing = crate::limits::Said { five: None, week: None, month: None, resets: None, old: None };
+        let nothing = crate::limits::Said { pools: Vec::new(), five: None, week: None, month: None, resets: None, old: None };
         assert_eq!(left_chip(Some(&nothing)), None, "and one that told of no window has none");
     }
 

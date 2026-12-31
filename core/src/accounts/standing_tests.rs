@@ -128,6 +128,7 @@ fn an_account_is_said_with_the_windows_that_its_own_folder_holds_each_in_the_pla
     let team = add_in_a_click(&base, Product::Claude, "team", NOW).unwrap();
     add_in_a_click(&base, Product::Claude, "idle", NOW).unwrap();
     let told = |five: f32, long: f32, resets: i64| Limits {
+        pools: Vec::new(),
         five_hour: Some(Window { used: five, resets_at: NOW + 3_600 }),
         week: Some(Window { used: long, resets_at: NOW + resets }),
         month: None,

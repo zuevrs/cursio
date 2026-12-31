@@ -20,7 +20,7 @@ fn window(used: f32, resets_in: i64) -> Option<Window> {
 
 /// What an agent told `ago` seconds before `NOW`: the 5 hours reset in three, the week in three days, and the plan is `pro` for every account here.
 fn told(five: f32, week: f32, ago: i64) -> Limits {
-    Limits { five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW - ago, plan: Some("pro".to_string()) }
+    Limits { pools: Vec::new(), five_hour: window(five, 3 * 3600), week: window(week, 3 * 86_400), month: None, seen_at: NOW - ago, plan: Some("pro".to_string()) }
 }
 
 fn empty_feed() -> Mutex<Feed> {

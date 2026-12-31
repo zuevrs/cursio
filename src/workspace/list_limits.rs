@@ -592,7 +592,7 @@ mod tests {
 
     fn said(five: Option<u32>, week: Option<u32>, month: Option<u32>) -> Said {
         let on = |percent: Option<u32>| percent.map(|percent| part(percent, Pace::On));
-        Said { five: on(five), week: on(week), month: on(month), resets: None, old: None }
+        Said { pools: Vec::new(), five: on(five), week: on(week), month: on(month), resets: None, old: None }
     }
 
     /// An agent that is on, here and signed in, that has told `said`: the facts that the window would read.
@@ -743,9 +743,28 @@ mod tests {
     }
 
     #[test]
+    fn an_exhausted_model_group_does_not_turn_the_whole_ring_red() {
+        let now = 1_790_000_000;
+        let pool = |name: &str, used| limits::PoolLimits {
+            name: name.into(),
+            five_hour: Some(limits::Window { used, resets_at: now + 3600 }),
+            ..Default::default()
+        };
+        for (gemini, other, expected) in [(20.0, 100.0, 20), (100.0, 35.0, 35), (100.0, 100.0, 100)] {
+            let limits = limits::Limits { pools: vec![pool("Gemini", gemini), pool("Other models", other)], seen_at: now, ..Default::default() };
+            let lines = plan(&[one("Antigravity", Tells::ByItself, limits::said(&limits, now, 0))]);
+            let line = &lines[0];
+            assert_eq!(line.head.percent, expected);
+            assert_eq!(line.head.level == Level::Danger, expected == 100);
+            assert_eq!(line.said.pools.len(), 2);
+        }
+    }
+
+    #[test]
     fn antigravity_uses_the_same_live_window_for_the_ring_and_the_figure_in_both_modes() {
         let now = 1_790_000_000;
         let told = limits::Limits {
+            pools: Vec::new(),
             five_hour: Some(limits::Window { used: 15.0, resets_at: now + 3600 }),
             week: Some(limits::Window { used: 40.0, resets_at: now + 900 }),
             month: Some(limits::Window { used: 100.0, resets_at: now }),

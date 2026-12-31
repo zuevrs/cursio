@@ -26,7 +26,7 @@ fn three(name: &str) -> PathBuf {
 /// What an agent told: `five` of the 5 hours used, the week a half of that, `ago` seconds before `NOW`.
 fn told(five: f32, ago: i64) -> Limits {
     let window = |used: f32, resets_in: i64| Some(Window { used, resets_at: NOW + resets_in });
-    Limits { five_hour: window(five, 3 * 3600), week: window(five / 2.0, 3 * 86_400), month: None, seen_at: NOW - ago, plan: Some("pro".to_string()) }
+    Limits { pools: Vec::new(), five_hour: window(five, 3 * 3600), week: window(five / 2.0, 3 * 86_400), month: None, seen_at: NOW - ago, plan: Some("pro".to_string()) }
 }
 
 /// The 5 hours that the feed says Codex has used.

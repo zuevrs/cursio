@@ -295,17 +295,41 @@ fn told(said: &Said) -> Vec<Share<'_>> {
     said.ranked()
 }
 
+struct Group<'a> {
+    name: Option<&'a str>,
+    windows: Vec<Share<'a>>,
+}
+
+/// Keep the same periods aligned across model groups. Show an unlabelled period
+/// only when no group supplied it, so the compact summary never becomes another bar.
+fn groups(said: &Said) -> Vec<Group<'_>> {
+    const OTHER: &str = tr_const!("Other models");
+    let mut groups = Vec::new();
+    for (name, pool) in &said.pools {
+        let name = if name == OTHER { tr!(OTHER) } else { name.as_str() };
+        groups.push(Group { name: Some(name), windows: pool.shares() });
+    }
+    let mut windows = told(said);
+    windows.retain(|share| !said.pools.iter().any(|(_, pool)| pool.part(share.period).is_some()));
+    if !windows.is_empty() {
+        groups.push(Group { name: None, windows });
+    }
+    groups
+}
+
 /// What resting the pointer on one of the quiet lines of the plan says of each window the agent told (the foot of the tab list, the line under the field): a line in the card's own words and the window's
 /// language (`5-hour limit: 85% used · Resets in 1h (13:58)`), the one that presses most first. The window is said used or left as the figure of the line says it (`block_words`), so that a tip never gives the
 /// number of the figure another meaning.
 pub fn window_lines(said: &Said, left: bool) -> Vec<String> {
-    told(said)
-        .into_iter()
-        .map(|share| {
+    let mut lines = Vec::new();
+    for group in groups(said) {
+        lines.extend(group.name.map(str::to_string));
+        lines.extend(group.windows.into_iter().map(|share| {
             let head = block_words(share.part, left);
             format!("{}: {head} \u{b7} {}", title(share.period), resets_line(share.part))
-        })
-        .collect()
+        }));
+    }
+    lines
 }
 
 /// The word that says a window is going, for what is read and for the card, where the figure's colour is not seen: `Limit reached` from the whole, `Almost used up` from nine in ten, `Running low` from three in four
@@ -331,7 +355,10 @@ pub fn window_spoken(share: Share<'_>, left: bool) -> String {
 /// direction of the figure (`left`), so that a number is never read as used where the eye reads it as left.
 pub fn spoken(who: &str, said: &Said, left: bool) -> String {
     let mut words = vec![who.to_string()];
-    words.extend(told(said).into_iter().map(|share| window_spoken(share, left)));
+    for group in groups(said) {
+        words.extend(group.name.map(str::to_string));
+        words.extend(group.windows.into_iter().map(|share| window_spoken(share, left)));
+    }
     words.extend(updated_line(said));
     words.join(". ")
 }
@@ -437,7 +464,7 @@ fn unit_of(text: String) -> Div {
 /// the period (`Weekly`) with, where the window is going, the word for it (`state_word`). Where the pace says when the window is full (`full_in_of`) that is one dim line under all of these. The section is named
 /// `{stem}-{at}` and its parts `{stem}-{at}-used`, `-resets`, `-bar`, `-title` (the period), `-state` and `-pace`: a script reads the first window as the first section, whichever window it is. It stands in no frame of
 /// its own, and a reader finds it as a meter with the window's name and the figure's words.
-fn window_block(at: usize, share: Share<'_>, stem: &str, stale: bool, on: Tone, theme: &Theme) -> AnyElement {
+fn window_block(at: usize, share: Share<'_>, pool: Option<&str>, stem: &str, stale: bool, on: Tone, theme: &Theme) -> AnyElement {
     let Share { period, part } = share;
     let id = format!("{stem}-{at}");
     let name = |part: &str, element: Div| {
@@ -503,9 +530,13 @@ fn window_block(at: usize, share: Share<'_>, stem: &str, stale: bool, on: Tone, 
     let section = div().id(SharedString::from(id.clone())).w_full().min_w_0().flex().flex_col().gap(px(SECTION_GAP)).child(top).child(bar).child(beneath).children(line);
     let section = crate::probe::named(section, move || id);
     // A reader hears the window by name and the figure by its direction, then when it resets: the section is a meter of 0 to 100, whose value is what the figure says.
+    let label = match pool {
+        Some(pool) => SharedString::from(format!("{pool} · {}", title(period))),
+        None => SharedString::from(title(period)),
+    };
     let section = section
         .role(gpui_kit::Role::Meter)
-        .aria_label(SharedString::from(title(period)))
+        .aria_label(label)
         .aria_value(SharedString::from(format!("{}. {}", block_words(part, left), resets_line(part))))
         .aria_min_numeric_value(0.0)
         .aria_max_numeric_value(100.0)
@@ -521,8 +552,25 @@ fn window_block(at: usize, share: Share<'_>, stem: &str, stale: bool, on: Tone, 
 /// card of an agent in Settings) draws under that head. Parts are named `{stem}-{at}...` (`window_block`).
 pub fn windows(said: &Said, stem: &str, on: Tone, theme: &Theme) -> Vec<AnyElement> {
     let stale = said.age().is_some();
-    let sections: Vec<AnyElement> = told(said).into_iter().enumerate().map(|(at, share)| window_block(at, share, stem, stale, on, theme)).collect();
-    let mut column = card_kit::between(sections, |_| card_kit::hairline(theme, on, 0.0).into_any_element());
+    let mut column = Vec::new();
+    let mut at = 0;
+    for group in groups(said) {
+        if at > 0 {
+            column.push(card_kit::hairline(theme, on, 0.0).into_any_element());
+        }
+        if let Some(name) = group.name {
+            let label = div().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE))
+                .font_weight(crate::theme::medium()).text_color(theme.text_dim).child(SharedString::from(name.to_string()));
+            let id = format!("{stem}-pool-{at}");
+            column.push(crate::probe::named(label, move || id).into_any_element());
+        }
+        let sections = group.windows.into_iter().map(|share| {
+            let section = window_block(at, share, group.name, stem, stale, on, theme);
+            at += 1;
+            section
+        }).collect();
+        column.extend(card_kit::between(sections, |_| card_kit::hairline(theme, on, 0.0).into_any_element()));
+    }
     if unexplained(said) {
         column.push(
             div()
@@ -772,7 +820,7 @@ pub fn state_hint(who: &str, kind: Kind) -> String {
 /// Whether a window is marked as used up faster than its time passes (the dot beside its figure) and has no pace line of its own to say what that comes to: the window's numbers, such as the
 /// agent told them, give no clear forecast (`full_in_of`). The card then says the one thing that it always said, once, under the sections.
 fn unexplained(said: &Said) -> bool {
-    said.shares().iter().any(|share| share.part.pace == Pace::Over && full_in_of(share.period, share.part).is_none())
+    groups(said).into_iter().flat_map(|group| group.windows).any(|share| share.part.pace == Pace::Over && full_in_of(share.period, share.part).is_none())
 }
 
 /// How many seconds a length of time stands for as `elapsed::span_fine` writes it in the language that is spoken (`Part::resets_in`): `3d 4h`, `2h 10m`, `35m`, `42s`, and `3д 4ч`, `2ч 10мин` in a
@@ -811,13 +859,14 @@ const GAP: f32 = design::SM;
 /// between two sections with the room round it, the one line under the sections where a window goes faster than its time and says no more, and the foot that says when the agent told. A menu is told how tall it is
 /// before it opens (`newroom::menus::left`), and one that is told too little is put over the head of the pane.
 pub fn height(said: &Said) -> f32 {
-    let shares = said.shares();
+    let shares: Vec<_> = groups(said).into_iter().flat_map(|group| group.windows).collect();
     // A line under a section's figures is its own height and the room that the section puts before it; one under all the sections has the gap that the column puts before it.
     let paced = shares.iter().filter(|share| full_in_of(share.period, share.part).is_some()).count();
     let wrapped: usize = shares.iter().map(|share| lines_more(*share)).sum();
     let under = if unexplained(said) { GAP + card_kit::NOTE_LINE } else { 0.0 };
     let rules = shares.len().saturating_sub(1);
     card_kit::row_height(1.0, true)
+        + said.pools.len() as f32 * (GAP + card_kit::NOTE_LINE)
         + shares.len() as f32 * (GAP + SECTION)
         + wrapped as f32 * card_kit::NOTE_LINE
         + rules as f32 * (GAP + 1.0)
@@ -893,7 +942,7 @@ mod tests {
     // may not fit side by side (`lines_more`), and the card ends with the one foot that says when the agent told, counted with the rest.
     #[test]
     fn the_height_counts_the_head_a_section_for_each_window_the_hairline_between_them_and_the_line_of_the_pace() {
-        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, month: None, resets: None, old: None };
+        let said = |five: Option<Part>, week: Option<Part>| Said { pools: Vec::new(), five, week, month: None, resets: None, old: None };
         let none = height(&said(None, None));
         let one = height(&said(Some(quick(10, Pace::On)), None));
         let two = height(&said(Some(quick(10, Pace::On)), Some(quick(20, Pace::On))));
@@ -908,7 +957,7 @@ mod tests {
     // for a window that is going is under the bar with the period, so it adds no line of its own.
     #[test]
     fn a_section_whose_figure_and_reset_time_may_not_fit_side_by_side_is_counted_with_a_line_more_and_the_word_for_a_window_that_is_going_adds_none() {
-        let said = |five: Part| Said { five: Some(five), week: None, month: None, resets: None, old: None };
+        let said = |five: Part| Said { pools: Vec::new(), five: Some(five), week: None, month: None, resets: None, old: None };
         let short_words = height(&said(quick(10, Pace::On)));
         // English: `10% used` and `Resets in 3h 30m (17:00)` stand side by side in the card's width.
         assert_eq!(height(&said(part(10, Pace::On))), short_words, "the figure and the reset time with its clock fit on a line in the card's width");
@@ -954,7 +1003,7 @@ mod tests {
     #[test]
     // MENDED to the new fact: the card draws its sections in the order that the figure of the quiet lines is chosen by (`Said::ranked`): the one that presses most first, and the card's order breaks a tie.
     fn the_windows_that_press_most_come_most_used_first_and_the_card_order_breaks_a_tie() {
-        let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { five, week, month, resets: None, old: None };
+        let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { pools: Vec::new(), five, week, month, resets: None, old: None };
         let names = |said: &Said| told(said).iter().map(|share| format!("{} {}", short(share.period), share.part.percent)).collect::<Vec<_>>();
         assert_eq!(names(&said(Some(part(46, Pace::On)), Some(part(71, Pace::On)), None)), ["Week 71", "5h 46"], "the week presses more, so it is first");
         assert_eq!(names(&said(Some(part(71, Pace::On)), Some(part(71, Pace::On)), None)), ["5h 71", "Week 71"], "as used as each other: the card's order");
@@ -970,7 +1019,7 @@ mod tests {
 
     #[test]
     fn the_headline_is_the_window_that_presses_most_in_the_ink_of_the_worst_window_there_is() {
-        let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { five, week, month, resets: None, old: None };
+        let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { pools: Vec::new(), five, week, month, resets: None, old: None };
         let head = |period, percent, level| Some(Headline { period, percent, level });
         assert_eq!(headline(&said(Some(part(18, Pace::On)), Some(part(9, Pace::On)), None)), head(Period::Five, 18, Level::Ok));
         assert_eq!(headline(&said(Some(part(78, Pace::On)), Some(part(40, Pace::On)), None)), head(Period::Five, 78, Level::Warn), "from three in four it warns");
@@ -984,7 +1033,7 @@ mod tests {
 
     #[test]
     fn the_tip_says_each_window_in_the_cards_words_and_used_or_left_as_the_figure_does() {
-        let said = |old: Option<&str>| Said { five: Some(part(85, Pace::On)), week: Some(part(10, Pace::On)), month: None, resets: None, old: old.map(str::to_string) };
+        let said = |old: Option<&str>| Said { pools: Vec::new(), five: Some(part(85, Pace::On)), week: Some(part(10, Pace::On)), month: None, resets: None, old: old.map(str::to_string) };
         let used = window_lines(&said(None), false);
         assert_eq!(used.len(), 2, "a line for each window that was told, and none for the one that was not: {used:?}");
         assert!(used[0].starts_with("5-hour limit: 85% used") && used[0].contains("Resets in 3h 30m") && used[0].ends_with("(17:00)"), "{}", used[0]);
@@ -996,16 +1045,16 @@ mod tests {
         // How long ago it was told stands in the words that the card's head has, and only where it is long ago.
         assert_eq!(updated_line(&said(Some("as of 12m ago"))).as_deref(), Some("Updated 12m ago"));
         assert_eq!(updated_line(&said(None)), None);
-        assert!(window_lines(&Said { five: None, week: None, month: None, resets: None, old: None }, false).is_empty(), "no window told, no line");
+        assert!(window_lines(&Said { pools: Vec::new(), five: None, week: None, month: None, resets: None, old: None }, false).is_empty(), "no window told, no line");
     }
 
     #[test]
     fn a_month_is_told_after_the_week_and_has_its_own_words() {
-        let said = Said { five: None, week: None, month: Some(part(8, Pace::On)), resets: None, old: None };
+        let said = Said { pools: Vec::new(), five: None, week: None, month: Some(part(8, Pace::On)), resets: None, old: None };
         assert_eq!(told(&said).iter().map(|share| short(share.period)).collect::<Vec<_>>(), ["Month"]);
         assert_eq!(told(&said).len(), 1);
         assert_eq!((title(Period::Month), short(Period::Month)), ("Monthly limit", "Month"));
-        let all = Said { five: Some(quick(46, Pace::On)), week: Some(quick(71, Pace::On)), month: Some(quick(8, Pace::On)), resets: None, old: None };
+        let all = Said { pools: Vec::new(), five: Some(quick(46, Pace::On)), week: Some(quick(71, Pace::On)), month: Some(quick(8, Pace::On)), resets: None, old: None };
         assert_eq!(height(&all) - height(&Said { month: None, ..all.clone() }), GAP + SECTION + GAP + 1.0, "a section for the month and its hairline, counted as the others are");
     }
 
@@ -1084,7 +1133,7 @@ mod tests {
         assert_eq!(window_spoken(share, true), "Weekly limit: 92% left. Resets in 3h 30m (17:00)");
         let full = part(100, Pace::On);
         assert_eq!(window_spoken(Share { period: Period::Five, part: &full }, false), "5-hour limit: 100% used. Resets in 3h 30m (17:00). Limit reached");
-        let said = Said { five: Some(part(70, Pace::On)), week: Some(part(8, Pace::On)), month: None, resets: None, old: Some("as of 12m ago".to_string()) };
+        let said = Said { pools: Vec::new(), five: Some(part(70, Pace::On)), week: Some(part(8, Pace::On)), month: None, resets: None, old: Some("as of 12m ago".to_string()) };
         let words = spoken("Codex", &said, false);
         assert!(words.starts_with("Codex. 5-hour limit: 70% used."), "the window that presses most is first, and the agent before it: {words}");
         assert!(words.contains("Weekly limit: 8% used") && words.ends_with("Updated 12m ago"), "{words}");
@@ -1092,8 +1141,51 @@ mod tests {
     }
 
     #[test]
+    fn the_card_and_reader_keep_each_models_windows_and_warning_together() {
+        use crate::limits::{PoolLimits, Window, said};
+        let now = 1_790_000_000;
+        let pool = |name: &str, five: f32, week: f32, after| PoolLimits {
+            name: name.into(),
+            five_hour: Some(Window { used: five, resets_at: now + after }),
+            week: Some(Window { used: week, resets_at: now + after + 86_400 }),
+            month: None,
+        };
+        let limits = Limits {
+            pools: vec![pool("Gemini", 20.0, 15.0, 3600), pool("Other models", 100.0, 50.0, 7200)],
+            seen_at: now,
+            ..Default::default()
+        };
+        let card = said(&limits, now, 0).unwrap();
+        let sections = groups(&card);
+        assert_eq!(sections.len(), 2);
+        let figures = |group: &Group<'_>| group.windows.iter().map(|share| (share.period, share.part.percent)).collect::<Vec<_>>();
+        assert_eq!(figures(&sections[0]), [(Period::Five, 20), (Period::Week, 15)]);
+        assert_eq!(figures(&sections[1]), [(Period::Five, 100), (Period::Week, 50)]);
+        let full = state_word(sections[1].windows[0].part).unwrap();
+        for left in [false, true] {
+            let words = spoken("Antigravity", &card, left);
+            let lines = window_lines(&card, left);
+            let mut rest = words.as_str();
+            for (section, pool) in sections.iter().zip(&limits.pools) {
+                assert_eq!(section.name, Some(pool.name.as_str()));
+                assert!(lines.contains(&pool.name));
+                rest = rest.split_once(&pool.name).unwrap().1;
+                for share in &section.windows {
+                    let window = window_spoken(*share, left);
+                    assert_eq!(window.contains(full), share.part.percent == 100);
+                    rest = rest.split_once(&window).unwrap().1;
+                }
+            }
+            assert_eq!(words.matches(full).count(), 1);
+            assert_eq!(lines.len(), 6, "two labels and four windows with no repeated summary");
+        }
+        let single = said(&limits, now + 86_400 + 3600, 0).unwrap();
+        assert_eq!(groups(&single)[0].name, Some(limits.pools[1].name.as_str()));
+    }
+
+    #[test]
     fn the_headline_of_a_window_that_used_nothing_is_a_zero_and_the_period_is_the_one_that_presses() {
-        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, month: None, resets: None, old: None };
+        let said = |five: Option<Part>, week: Option<Part>| Said { pools: Vec::new(), five, week, month: None, resets: None, old: None };
         // Both windows are at nothing: a figure of 0 is a figure, and the card's order (the 5 hours first) breaks the tie.
         assert_eq!(headline(&said(Some(part(0, Pace::Under)), Some(part(0, Pace::Under)))), Some(Headline { period: Period::Five, percent: 0, level: Level::Ok }));
         // A plan that has only a week has no 5-hour window made up for it.

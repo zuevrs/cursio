@@ -35,7 +35,7 @@ fn home_of(store: &Path, account: &str) -> PathBuf {
 /// What an agent told at `seen_at`: the 5 hours and the week, each as `(used, resets_at)`.
 fn told(five: Option<(f32, i64)>, week: Option<(f32, i64)>, seen_at: i64) -> Limits {
     let window = |(used, resets_at): (f32, i64)| Window { used, resets_at };
-    Limits { five_hour: five.map(window), week: week.map(window), month: None, seen_at, plan: None }
+    Limits { pools: Vec::new(), five_hour: five.map(window), week: week.map(window), month: None, seen_at, plan: None }
 }
 
 /// What Claude Code keeps in the folder of an account: `told`, whole, as its status line writes it, in the place of what was there.
@@ -206,7 +206,7 @@ fn the_month_of_a_plan_is_the_month_on_the_page_as_in_the_ring_also_in_the_days_
 fn a_window_that_the_store_kept_says_no_length_and_is_put_by_its_reset_as_every_window_that_says_none_is() {
     let now = NOW;
     let store = store_of("kept", Product::Claude, &["three-days", "week-and-a-day", "a-second-more", "twenty-days"]);
-    let week = |resets_in: i64| Limits { five_hour: None, week: Some(Window { used: 40.0, resets_at: now + resets_in }), month: None, seen_at: now, plan: None };
+    let week = |resets_in: i64| Limits { pools: Vec::new(), five_hour: None, week: Some(Window { used: 40.0, resets_at: now + resets_in }), month: None, seen_at: now, plan: None };
     for (account, resets_in, is_month) in [("three-days", 72 * HOUR, false), ("week-and-a-day", WEEK + DAY, false), ("a-second-more", WEEK + DAY + 1, true), ("twenty-days", 480 * HOUR, true)] {
         accounts::record_limits_in(&store, Product::Claude, account, &week(resets_in), now).unwrap();
         let page = row(&store, Product::Claude, account, now);
