@@ -610,10 +610,10 @@ fn a_press_the_person_said_yes_to_still_goes_through_the_guard_and_is_done_once(
     assert_eq!((denied["ok"].clone(), code(&denied)), (json!(false), "denied"), "{denied}");
     assert!(joined.rig.fake.clicks().is_empty());
 
-    // Acting while another Thread is selected revokes the grant. Returning cannot restore its approval.
+    // Acting while another Thread is selected revokes the grant and ends its lease (`window_gone`). Returning cannot restore its approval.
     *eyes.thread.locked() = Some(THREAD.to_string());
     let retired = joined.click(&frame, "Delete");
-    assert_eq!((retired["ok"].clone(), code(&retired)), (json!(false), "revoked"), "{retired}");
+    assert_eq!((retired["ok"].clone(), code(&retired)), (json!(false), "window_gone"), "{retired}");
     assert!(joined.rig.fake.clicks().is_empty());
 
     // A new grant and look require a separate approval before exactly one Delete.

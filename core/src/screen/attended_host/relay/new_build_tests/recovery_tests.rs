@@ -217,8 +217,9 @@ fn from_the_screen_button_to_the_next_build_nothing_old_is_kept_and_every_new_ye
     assert_eq!(fx.screen.pressed(), ["w-b Delete"], "nothing was pressed while the person's hands were on the window");
     fx.screen.stands(Standing::Running);
     fx.press(ui::Intent::Resume);
+    // Pausing forgets the pre-pause frame (`look_first` / `stale_frame`), so the agent must preview again before acting.
     let (blind, was_error) = fx.acts(IN_THREAD, &fifth_look["frame"], delete(), press());
-    assert!(was_error && code(&blind) == "stale", "the agent looks again before it does anything: {blind}");
+    assert!(was_error && code(&blind) == "look_first", "the agent looks again before it does anything: {blind}");
 
     // 9. Both Escapes: the platform says that the person took the window back. The share is over, and said to be over by the keys; every call of the agent that follows is refused where it
     // comes in, and nothing more is asked of the platform for it.

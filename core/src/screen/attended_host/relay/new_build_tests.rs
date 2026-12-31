@@ -505,8 +505,9 @@ fn the_persons_hand_holds_the_replay_back_and_their_stop_ends_it_at_the_step_it_
     // The hand is taken off and the person lets it go on: the screen was theirs meanwhile, so what the agent looked at before is not trusted, and it looks again.
     fx.screen.stands(Standing::Running);
     fx.press(ui::Intent::Resume);
+    // Pausing forgets the pre-pause frame (`look_first` / `stale_frame`), so the agent must preview again before acting.
     let (blind, was_error) = fx.does(IN_THREAD, &tree["frame"], &steps[2]);
-    assert!(was_error && code(&blind) == "stale", "{blind}");
+    assert!(was_error && code(&blind) == "look_first", "{blind}");
     assert_eq!(fx.screen.pressed(), before);
     let tree = fx.look(IN_THREAD);
     let (done, was_error) = fx.does(IN_THREAD, &tree["frame"], &steps[2]);
