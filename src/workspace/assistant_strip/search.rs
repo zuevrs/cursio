@@ -21,6 +21,11 @@ impl Flight {
     }
 }
 
+/// Names can be shared by bots in different Projects.
+pub(super) fn in_scope(scope: Option<&super::AssistantId>, owner: &super::AssistantId) -> bool {
+    scope.is_none_or(|id| id == owner)
+}
+
 pub(super) fn index(fields: &[&str]) -> String {
     fields.join("\n").to_lowercase()
 }

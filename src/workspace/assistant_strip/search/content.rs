@@ -140,29 +140,36 @@ impl Sources {
 }
 
 impl Request {
-    pub fn run(self) -> Option<Page> {
+    #[cfg(test)]
+    pub fn run(self) -> Option<Page> { self.run_in(None) }
+
+    pub fn run_in(self, scope: Option<&AssistantId>) -> Option<Page> {
         if self.stopped() { return None }
         let people = self.sources.snapshot()?;
         let mut page = Page { partial: self.limited, ..Page::default() };
         let parsed = Words::parse(&self.words.join(" "))?;
-        self.memory(&people, &mut page);
+        self.memory(scope, &people, &mut page);
         if self.stopped() { return None }
-        self.rooms(&people, &mut page);
-        if self.stopped() { return None }
-        let gated = Gated::of(people, self.sources.tasks.read(), &Disk);
-        let found = engine::completed(&gated, self.index.as_deref(), parsed,
-            &engine::Limits { rows: EACH, looked: 24_000 }, &self.stop,
-            |op| granted(gated.people(), &op.owner, &op.project, op.made));
-        page.partial |= found.more != 0 || found.stopped.is_some() || found.skipped.not_read != 0
-            || found.skipped.not_kept != 0 || gated.unreadable().is_some();
-        for hit in found.hits {
-            let project = ProjectId::parse(&hit.project.id)?;
-            page.hits.push(Hit {
-                project, name: hit.owner.name.clone(), snippet: hit.sentence.clone(),
-                owner: Some(AssistantId::parse(&hit.owner.id)?), target: Target::Task(Box::new(hit)),
-            });
+        if scope.is_none() {
+            self.rooms(&people, &mut page);
+            if self.stopped() { return None }
+            let gated = Gated::of(people, self.sources.tasks.read(), &Disk);
+            let found = engine::completed(&gated, self.index.as_deref(), parsed,
+                &engine::Limits { rows: EACH, looked: 24_000 }, &self.stop,
+                |op| granted(gated.people(), &op.owner, &op.project, op.made));
+            page.partial |= found.more != 0 || found.stopped.is_some() || found.skipped.not_read != 0
+                || found.skipped.not_kept != 0 || gated.unreadable().is_some();
+            for hit in found.hits {
+                let project = ProjectId::parse(&hit.project.id)?;
+                page.hits.push(Hit {
+                    project, name: hit.owner.name.clone(), snippet: hit.sentence.clone(),
+                    owner: Some(AssistantId::parse(&hit.owner.id)?), target: Target::Task(Box::new(hit)),
+                });
+            }
+            if self.sources.enabled { self.threads(scope, gated.people(), &mut page) }
+        } else if self.sources.enabled {
+            self.threads(scope, &people, &mut page);
         }
-        if self.sources.enabled { self.threads(gated.people(), &mut page) }
         if self.stopped() { return None }
         // Grants may have changed while another channel was being read.
         // Reopen each store once per page, even for a dozen matches in one Room.
@@ -188,7 +195,7 @@ impl Request {
 
     fn stopped(&self) -> bool { self.stop.load(Ordering::Acquire) }
 
-    fn memory(&self, people: &Snapshot, page: &mut Page) {
+    fn memory(&self, scope: Option<&AssistantId>, people: &Snapshot, page: &mut Page) {
         let book = self.sources.memory.inspect();
         if book.has_unread_rows() || book.found().forbids_writing().is_some() {
             page.partial = true;
@@ -196,7 +203,7 @@ impl Request {
         }
         for note in book.all().iter().rev() {
             if self.stopped() { return }
-            if !approved(people, note) { continue }
+            if !super::in_scope(scope, &note.owner) || !approved(people, note) { continue }
             let Some(snippet) = saved::excerpt(&note.text, &self.words) else { continue };
             if page.hits.len() == EACH { page.partial = true; break }
             let Some(one) = people.get(&note.owner) else { continue };
@@ -243,10 +250,11 @@ impl Request {
         }
     }
 
-    fn threads(&self, people: &Snapshot, page: &mut Page) {
+    fn threads(&self, scope: Option<&AssistantId>, people: &Snapshot, page: &mut Page) {
         let start = Instant::now();
         let mut left = EACH;
         for key in &self.keys {
+            if !super::in_scope(scope, &key.scope.assistant) { continue }
             if self.stopped() { return }
             if left == 0 || start.elapsed() > Duration::from_secs(3) { page.partial = true; break }
             let Some(one) = people.get(&key.scope.assistant) else { continue };
@@ -264,6 +272,33 @@ impl Request {
             }
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn scoped_memory_filters_before_the_limit_even_for_same_named_bots() {
+    use crate::testkit::assistant_find::fixtures::World;
+    let world = World::new("bot-scoped-memory");
+    let a = world.folder("north/app");
+    let b = world.folder("south/app");
+    let first = world.of_project("River", &a);
+    let other = world.of_project("River", &b);
+    let people = world.people().read();
+    let sources = Sources {
+        people: world.people(), tasks: world.tasks(), memory: Memory::at(world.top.join("memory.json")),
+        here: a.project.clone(), data: world.top.clone(), revision: people.revision(), enabled: false,
+    };
+    for (owner, project, count) in [(&first, &a.project, 1), (&other, &b.project, EACH + 1)] {
+        let anchor = Anchor::check(&people, owner, project).unwrap();
+        for i in 0..count {
+            sources.memory.change(|book, now| book.save(&anchor, &format!("Harbour decision {i}"), None, now)).unwrap();
+        }
+    }
+    let request = Request { sources, keys: Vec::new(), index: None, words: vec!["harbour".into()], stop: Default::default(), limited: false };
+    let page = request.run_in(Some(&first)).unwrap();
+    assert_eq!(page.hits.len(), 1);
+    assert_eq!(page.hits[0].owner.as_ref(), Some(&first));
+    assert!(matches!(page.hits[0].target, Target::Memory { .. }));
 }
 
 #[cfg(test)]

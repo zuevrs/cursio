@@ -162,6 +162,14 @@ struct ThreadSeat {
 }
 
 impl Assistant {
+    /// Visits move a binding to the end of the record. Its generation stays
+    /// fixed even if the clock goes back or several Threads start in one second.
+    pub fn home_binding(&self, project: &ProjectId, archived: impl Fn(&Binding) -> bool) -> Option<&Binding> {
+        self.bindings.iter().filter(|tie| tie.part == Part::Talks && &tie.project == project
+            && tie.is_active() && tie.conversation.is_some() && !archived(tie))
+            .min_by_key(|tie| (tie.generation, tie.id.as_str()))
+    }
+
     pub fn thread_seat(&self, tie: &Binding) -> Option<super::record::Seat> {
         if tie.part != Part::Talks { return None }
         let Some(value) = self.other.get(THREAD_SEATS).and_then(|map| map.get(tie.id.as_str())) else {

@@ -55,6 +55,8 @@ mod groups;
 mod priority;
 mod preview;
 mod thread_rows;
+#[cfg(all(test, feature = "offscreen"))]
+mod stability_tests;
 mod suggestions;
 
 fn can_begin(pulse: Pulse) -> bool {
@@ -221,9 +223,10 @@ impl Workspace {
             rows.push((LINE, self.assistant_more_row(lines.len(), pulse, cx)));
         }
         if !collapsed {
-            for row in self.room_rows(cx) {
-                drawn += card() + CARD_GAP;
-                rows.push((card() + CARD_GAP, row));
+            for (height, row, selected) in self.room_rows(cx) {
+                if let Some(key) = selected { reveal = Some((key, rows.len())); }
+                drawn += height;
+                rows.push((height, row));
             }
         }
         if branches.queued.replace(false) {
@@ -626,13 +629,14 @@ impl Workspace {
     /// and the revision drawn in the row when putting a bot away.
     pub(super) fn open_assistant_menu(&mut self, id: AssistantId, revision: u64, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         #[derive(Clone, Copy)]
-        enum Pick { New, Edit, Memory, Duplicate, Share, Group, Archive }
+        enum Pick { New, Search, Edit, Memory, Duplicate, Share, Group, Archive }
         let theme = self.theme;
         let owner = cx.weak_entity();
         let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
             let mut menu = menu.min_w(px(200.0)).scrollable(false);
             for (pick, key, title, icon) in [
                 (Pick::New, "assistant-menu-new-thread", tr!("New Thread"), assets::PLUS),
+                (Pick::Search, "assistant-menu-search", tr!("Search"), assets::SEARCH),
                 (Pick::Edit, "assistant-menu-edit", tr!("Edit…"), assets::PENCIL),
                 (Pick::Memory, "assistant-menu-decisions", tr!("Memory"), assets::BOOK),
                 (Pick::Duplicate, "assistant-menu-like", tr!("Duplicate…"), assets::COPY),
@@ -652,6 +656,7 @@ impl Workspace {
                         this.close_tab_menu(window, cx);
                         match pick {
                             Pick::New => this.new_bot_thread(&id, None, at, window, cx),
+                            Pick::Search => this.search_for_bot(&id, at, window, cx),
                             Pick::Edit => this.open_assistant_sheet(Some(id.clone()), window, cx),
                             Pick::Memory => this.open_assistant_notes(id.clone(), super::assistant_notes::View::Decisions, window, cx),
                             Pick::Duplicate => this.open_assistant_sheet_like(id.clone(), window, cx),
@@ -799,6 +804,27 @@ impl Workspace {
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
         if self.repair_from_sidebar(one, window, cx) { return }
         let act = self.assistant_act(id.as_str(), cx);
+        // An expanded owner is also a way back from a child to the anchored
+        // conversation. A draft without a saved session keeps its focus.
+        if self.assistants.branches.open.contains(id.as_str()) {
+            let focused = self.tabs.get(self.active).map(|tab| tab.focused);
+            let held = focused.and_then(|pane| self.tie_of_pane(pane, &snapshot, cx))
+                .filter(|tie| &tie.assistant == id);
+            let project = held.as_ref().and_then(|tie| tie.binding.as_ref().map(|_| &tie.project))
+                .or_else(|| match &act {
+                    Act::Resume { binding, .. } => one.bindings.iter().find(|b| &b.id == binding).map(|b| &b.project),
+                    _ => None,
+                });
+            if let Some(home) = project.and_then(|project| self.sidebar_home(one, project))
+                && held.as_ref().and_then(|tie| tie.binding.as_ref()) != Some(&home.id)
+                && crate::assistants::reopen::eligible(&snapshot, id, home)
+            {
+                if self.focused_room(cx).is_some() {
+                    self.room_action(crate::chat_ui::assistant_room::Action::Close, window, cx);
+                }
+                return self.open_bound_thread(id, &home.project, home.id.as_str(), window, cx);
+            }
+        }
         if matches!(act, Act::Refuse(_)) && one.allowed.len() > 1 {
             return self.rail_home(id, at, window, cx);
         }
@@ -819,7 +845,7 @@ impl Workspace {
             }
         };
         if let Some(pane) = pane {
-            if self.room_summaries(cx).iter().any(|room| room.4) {
+            if self.focused_room(cx).is_some() {
                 self.room_action(crate::chat_ui::assistant_room::Action::Close, window, cx);
             }
             self.space_conversation(pane, id, cx);
@@ -829,7 +855,7 @@ impl Workspace {
 
     /// Home is a page, not a request to resume the default Thread. A restored
     /// child may already host it while the default has no usable resume row.
-    fn rail_home(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workspace) fn rail_home(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         use super::assistants::Act;
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
@@ -1054,6 +1080,17 @@ impl Workspace {
         }))
     }
 
+    fn sidebar_home<'a>(&self, one: &'a crate::assistants::record::Assistant, project: &ProjectId)
+        -> Option<&'a crate::assistants::binding::Binding>
+    {
+        one.home_binding(project, |binding| {
+            let Some(session) = binding.conversation.as_deref() else { return false };
+            let agent = &binding.who.agent;
+            let past = self.assistant_resume_row(agent, session).ok().flatten();
+            past.is_some_and(|p| p.archived) || self.thread_marks(agent, session, past.map(|p| p.at)).1
+        })
+    }
+
     // Search and disclosure share the same eligibility checks. Only search
     // needs every Project label, and closed branches need only live panes.
     fn assistant_items(&self, line: &Line, mut branch: Option<&mut Branch>, cx: &gpui_kit::App) -> Vec<Item> {
@@ -1094,10 +1131,12 @@ impl Workspace {
             });
         }
         let pending = threads.len();
+        let homes: HashSet<_> = one.allowed.iter().filter_map(|folder|
+            self.sidebar_home(one, &folder.project).map(|tie| &tie.id)).collect();
         for binding in one.bindings.iter().rev().filter(|b| matches!(b.part, Part::Talks)) {
             let Some(session) = binding.conversation.as_deref().filter(|s| !s.is_empty()) else { continue };
             let Some(folder) = one.allowed.iter().find(|folder| folder.project == binding.project) else { continue };
-            let agent_changed = binding.who.agent != one.talks.agent
+            let agent_changed = (binding.who.agent != one.talks.agent && one.thread_seat(binding).is_none())
                 || binding.retired.is_some_and(|end| matches!(end.why, crate::assistants::binding::Ended::AgentChanged));
             if !binding.who.host.is_empty() || binding.who.host != one.host || !binding.who.account.is_empty()
                 || conflicts.contains(session)
@@ -1139,7 +1178,7 @@ impl Workspace {
                     age = age.min(terminal.silent_for().as_secs());
                 }
             }
-            let home = snapshot.binding_of(&line.id, Part::Talks, &binding.project).is_some_and(|b| b.id == binding.id);
+            let home = homes.contains(&binding.id);
             let order = thread_rows::Order { age, archived, home, pinned: self.thread_pinned(&mark), ..Default::default() };
             if let Some(branch) = branch.as_deref_mut() {
                 if !archived && at > UNIX_EPOCH { branch.activity(Some(age)); }
@@ -1167,10 +1206,8 @@ impl Workspace {
                     && self.folder_label(std::path::Path::new(&other.root)) == label) {
                     folder.root.clone()
                 } else { label };
-                detail = if one.allowed.len() == 1 { project } else { format!("{project} · {detail}") };
+                detail = if one.allowed.len() == 1 || detail.is_empty() { project } else { format!("{project} · {detail}") };
             }
-            // Opening uses the last visited active binding per Project. Pins,
-            // pending launches and display order are independent of that choice.
             if home && searching {
                 detail = if detail.is_empty() {
                     tr!("Default Thread").to_owned()
@@ -1398,9 +1435,10 @@ mod tests {
         });
         boxes(cx, handle, &ws);
         with(cx, handle, &ws, |ws, window, cx| {
-            assert!(ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
-            // The sidebar enters the existing chat even from Overview. Another
-            // press must stay there instead of interpreting Act::Back as navigation.
+            // Home now leaves the conversation visible. The old Overview was removed
+            // with the inspector, and only a task result can cover the Thread.
+            assert!(!ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
+            assert_eq!(ws.panes[&71204].terminal.read(cx).session(), Some("downstream"));
             for _ in 0..2 {
                 ws.sidebar_conversation(&owner, window.mouse_position(), window, cx);
                 assert_eq!(ws.tabs[ws.active].focused, 71204);
@@ -1408,7 +1446,8 @@ mod tests {
             }
             ws.rail_home(&owner, window.mouse_position(), window, cx);
             assert_eq!(ws.tabs[ws.active].focused, 71204);
-            assert!(ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
+            assert!(!ws.panes[&71204].chat.as_ref().unwrap().read(cx).space_is_up());
+            assert_eq!(ws.panes[&71204].terminal.read(cx).session(), Some("downstream"));
         });
         assert_eq!(counts(cx, &ws), before);
         assert_eq!(store.read().revision(), revision);
@@ -1537,10 +1576,15 @@ struct Destination {
 
 impl Workspace {
     fn assistant_destinations(&self, cx: &gpui_kit::App) -> Vec<Destination> {
+        self.search_destinations(None, cx)
+    }
+
+    fn search_destinations(&self, scope: Option<&AssistantId>, cx: &gpui_kit::App) -> Vec<Destination> {
         let snapshot = self.assistants_seen().snapshot;
         let mut results = Vec::new();
         let mut folded = Vec::new();
         for line in self.assistant_lines(cx) {
+            if !search::in_scope(scope, &line.id) { continue }
             let Some(one) = snapshot.get(&line.id).filter(|one| one.is_active()) else { continue };
             let mut threads = Vec::new();
             for item in self.assistant_items(&line, None, cx) {
@@ -1572,6 +1616,19 @@ impl Workspace {
                     title: item.title, context,
                 });
             }
+            if let Some(list) = self.assistants.branches.lists.borrow().get(line.id.as_str()) {
+                threads.sort_by_cached_key(|row| row.thread.as_ref().map(|binding| {
+                    let pinned = binding.conversation.as_deref().is_some_and(|session| {
+                        let (key, _) = self.thread_marks(&binding.who.agent, session, None);
+                        self.thread_pinned(&key)
+                    });
+                    list.display_rank(binding.id.as_str(), pinned)
+                }));
+            }
+            if scope.is_some() {
+                results.extend(threads);
+                continue;
+            }
             // Home names the assistant. A search result must not capture a
             // conversation that can change before the person presses Return.
             let home = !threads.is_empty() || one.bindings.iter().any(|tie| {
@@ -1584,15 +1641,6 @@ impl Workspace {
                 assistant: line.id.clone(), revision: one.revision, thread: None, pending: None, work: None, home, archived: false,
                 index: search::index(&[&title, &context]), title, context,
             });
-            if let Some(list) = self.assistants.branches.lists.borrow().get(line.id.as_str()) {
-                threads.sort_by_cached_key(|row| row.thread.as_ref().map(|binding| {
-                    let pinned = binding.conversation.as_deref().is_some_and(|session| {
-                        let (key, _) = self.thread_marks(&binding.who.agent, session, None);
-                        self.thread_pinned(&key)
-                    });
-                    list.display_rank(binding.id.as_str(), pinned)
-                }));
-            }
             // Pending work stays searchable without growing the row menu.
             let slug = branch_slug(&line);
             for (key, title, project, target) in self.work_choices(&line.id) {
@@ -1642,15 +1690,30 @@ impl Workspace {
     }
 
     fn open_assistant_search(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let results = Rc::new(self.assistant_destinations(cx));
+        self.bot_search(None, at, window, cx);
+    }
+
+    fn search_for_bot(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.bot_search(Some(id.clone()), at, window, cx);
+    }
+
+    fn bot_search(&mut self, scope: Option<AssistantId>, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = if let Some(id) = &scope {
+            let people = self.assistants.store.read();
+            let Some(one) = people.get(id).filter(|one| one.is_active() && self.machine.is_none()) else {
+                return self.notice_error(tr!("Search bots again"), cx);
+            };
+            format!("{} · {}", tr!("Search"), one.name)
+        } else { tr!("Search bots").to_owned() };
+        let results = Rc::new(self.search_destinations(scope.as_ref(), cx));
         let (theme, this) = (self.theme, cx.entity().downgrade());
         // The field is made here, so that the window can hold it while the menu is up: a script's `type` is given to it (`Workspace::type_text`).
-        let field = cx.new(|cx| Field::new(tr!("Search bots"), theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(prompt, theme, 12.5, window, cx));
         let held = field.clone();
         let popup = crate::controls::build_menu(window, cx, Some(424.0), move |menu, window, cx| {
             let menu = menu.min_w(px(320.0));
             let focus = field.read(cx).focus.clone();
-            search::listen(&field, results.clone(), this.clone(), theme, window, cx);
+            search::listen(&field, results.clone(), scope.clone(), this.clone(), theme, window, cx);
             // The window gives the keyboard to the first row of a menu when it has put it up, one turn after this: the field takes it after that, so that what is typed is what is
             // searched for, and the first press of the arrow down begins at the first row.
             window.defer(cx, move |window, cx| {

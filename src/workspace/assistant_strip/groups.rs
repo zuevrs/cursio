@@ -492,15 +492,32 @@ fn room_pair(members: &[super::AssistantId], count: usize, people: &crate::assis
 
 // Rooms own conversations. Folder disclosure and placement never hide them.
 impl super::Workspace {
-    pub(super) fn room_rows(&self, cx: &mut super::Context<Self>) -> Vec<gpui_kit::AnyElement> {
+    pub(super) fn room_rows(&self, cx: &mut super::Context<Self>) -> Vec<(f32, gpui_kit::AnyElement, Option<String>)> {
         use super::*;
         let theme = self.theme;
         let rooms = self.room_summaries(cx);
         if rooms.is_empty() { return Vec::new() }
         let people = self.assistants_seen().snapshot;
-        rooms.into_iter().zip(self.room_unread(cx)).map(|((id, title, count, preview, selected, age), unread)| {
+        let mut rows = Vec::new();
+        for room in rooms {
+            let super::super::assistant_room_host::SidebarRoom {
+                id, title, count, faces, preview, age, unread, archived, threads, focused,
+            } = room;
+            let expanded = self.assistants.branches.rooms.contains(id.as_str());
+            let selected = focused.is_some() && !expanded;
             let key = format!("side-{}", id.as_str());
-            let faces = room_pair(&self.room_faces(&id, cx), count, &people, theme);
+            let faces = room_pair(&faces, count, &people, theme);
+            let name = format!("{key}-toggle");
+            let toggle = id.clone();
+            let icon = if expanded { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT };
+            let button = head_button(SharedString::from(name.clone()), icon, theme)
+                .tooltip(widgets::tip(if expanded { tr!("Show less") } else { tr!("Expand") }, None, None, theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    conversations::toggle(&mut this.assistants.branches.rooms, toggle.as_str());
+                    cx.notify();
+                }));
+            let open = id.clone();
             let row = div().id(SharedString::from(key.clone())).flex().w_full().min_w_0().flex_none()
                 .role(gpui_kit::Role::Button)
                 .aria_label(SharedString::from(format!("{} · {title} · {count} · {preview}", tr!("Room"))))
@@ -520,12 +537,44 @@ impl super::Workspace {
                             .text_size(px(WORDS)).line_height(px(16.0)).font_weight(crate::theme::medium())
                             .bg(theme.accent).text_color(theme.on_fill)
                             .child(if unread > 99 { "99+".to_owned() } else { unread.to_string() })))))
+                .child(probe::named(button, || name))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
-                    this.open_room(Some(id.clone()), window, cx);
+                    this.open_room(Some(open.clone()), window, cx);
                 }));
             let handle = self.assistants.stop_of(&key, cx);
-            probe::named(controls::key_stop(row, &handle, key.clone(), &theme), || key).into_any_element()
-        }).collect()
+            let row = probe::named(controls::key_stop(row, &handle, key.clone(), &theme), || key.clone());
+            rows.push((card() + CARD_GAP, row.into_any_element(), selected.then_some(key.clone())));
+            if !expanded { continue }
+            let new = (!archived).then_some(None);
+            for (i, thread) in threads.into_iter().map(Some).chain(new).enumerate() {
+                let target = thread.as_ref().map(|t| t.id.clone());
+                let selected = target.is_some() && target == focused;
+                let name = format!("{key}-{}", target.as_ref().map_or("new", |t| t.as_str()));
+                let title = thread.as_ref().map(|t| t.title.as_str()).filter(|s| !s.is_empty()).unwrap_or(tr!("New Thread"));
+                let unread = thread.as_ref().map_or(0, |t| t.unread);
+                let lead = if thread.is_some() {
+                    tree_slot().text_size(px(WORDS)).text_color(theme.text_faint).child((i + 1).to_string())
+                } else { tree_slot().child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint)) };
+                let room = id.clone();
+                let row = div().id(SharedString::from(name.clone())).flex_none().flex().items_center()
+                    .w_full().h(px(THREAD)).pr(px(design::SM)).gap(px(design::SM)).rounded_by(design::row_corner(THREAD))
+                    .cursor_pointer().when(selected, |row| row.bg(design::picked_tab(&theme))).lit_shaped(&theme, Lit::Row)
+                    .child(lead)
+                    .child(div().min_w_0().flex_1().truncate().text_size(px(NAME))
+                        .text_color(if selected || unread > 0 { theme.text } else { theme.text_dim }).child(title.to_owned()))
+                    .when(unread > 0, |row| row.child(div().flex_none().rounded(px(design::SM)).px(px(design::XS))
+                        .text_size(px(WORDS)).line_height(px(16.0)).bg(theme.accent).text_color(theme.on_fill)
+                        .child(unread.to_string())))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.visit_room_thread(&room, target.as_ref(), window, cx);
+                    }));
+                let handle = self.assistants.stop_of(&name, cx);
+                let row = probe::named(controls::key_stop(row, &handle, name.clone(), &theme), || name.clone());
+                rows.push((THREAD, row.into_any_element(), selected.then_some(name)));
+            }
+        }
+        rows
     }
 }

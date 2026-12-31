@@ -24,6 +24,30 @@ fn in_two_projects(all: &mut Snapshot, name: &str) -> AssistantId {
     all.create(Draft { allowed: vec![allowed("/work/a"), allowed("/work/b")], ..personal(name) }, 1).unwrap()
 }
 
+#[test]
+fn home_survives_visits_and_falls_back_only_in_the_affected_project() {
+    let mut all = empty();
+    let id = in_two_projects(&mut all, "Reviewer");
+    let (a, b) = (project("/work/a"), project("/work/b"));
+    let first = all.bind(&id, Part::Talks, &a, &on("work"), 4).unwrap();
+    all.attach_conversation(&id, &first, "first").unwrap();
+    let other = all.bind(&id, Part::Talks, &b, &on("work"), 4).unwrap();
+    all.attach_conversation(&id, &other, "other").unwrap();
+    let second = all.sibling(&id, &first, &a, &on("work"), 4).unwrap();
+    all.attach_conversation(&id, &second, "second").unwrap();
+    let third = all.sibling(&id, &first, &a, &on("work"), 3).unwrap();
+    all.attach_conversation(&id, &third, "third").unwrap();
+    for _ in 0..4 {
+        all.assistants[0].bindings.rotate_left(1);
+        let one = all.get(&id).unwrap();
+        assert_eq!(one.home_binding(&a, |_| false).unwrap().id, first);
+        assert_eq!(one.home_binding(&a, |tie| tie.id == first).unwrap().id, second);
+        assert_eq!(one.home_binding(&b, |_| false).unwrap().id, other);
+    }
+    all.close_binding(&id, &first, 6).unwrap();
+    assert_eq!(all.get(&id).unwrap().home_binding(&a, |_| false).unwrap().id, second);
+}
+
 fn ghost_binding() -> BindingId {
     BindingId::fresh(|_| false).unwrap()
 }

@@ -10,7 +10,7 @@ use std::sync::{Arc, atomic::Ordering};
 type Owner = gpui_kit::WeakEntity<Workspace>;
 
 pub(in crate::workspace::assistant_strip) fn listen(
-    field: &Entity<Field>, rows: Rc<Vec<Destination>>, owner: Owner, theme: Theme,
+    field: &Entity<Field>, rows: Rc<Vec<Destination>>, scope: Option<AssistantId>, owner: Owner, theme: Theme,
     window: &mut Window, cx: &mut Context<PopupMenu>,
 ) {
     let flight = Rc::new(RefCell::new(Flight::default()));
@@ -31,13 +31,14 @@ pub(in crate::workspace::assistant_strip) fn listen(
         let presses = if query.trim().is_empty() { 1 } else { 2 };
         window.defer(cx, move |window, cx| assistant_down(presses, window, cx));
         if !search { return }
+        let scope = scope.clone();
         let (field, rows, owner) = (field.downgrade(), rows.clone(), owner.clone());
         cx.spawn_in(window, async move |menu, cx| {
             cx.background_executor().timer(std::time::Duration::from_millis(160)).await;
             if stop.load(Ordering::Acquire) { return }
-            let Ok(Some(request)) = owner.update(cx, |ws, cx| ws.bot_request(words, stop.clone(), cx)) else { return };
+            let Ok(Some(request)) = owner.update(cx, |ws, cx| ws.bot_request(scope.as_ref(), words, stop.clone(), cx)) else { return };
             let sources = request.sources.clone();
-            let page = cx.background_executor().spawn(async move { request.run() }).await;
+            let page = cx.background_executor().spawn(async move { request.run_in(scope.as_ref()) }).await;
             if stop.load(Ordering::Acquire) { return }
             let _ = menu.update_in(cx, |menu, window, cx| {
                 let Some(field) = field.upgrade() else { return };
@@ -150,7 +151,7 @@ impl Workspace {
             .and_then(|b| self.bot_thread(b, &folder.root, cx)).as_ref() == Some(place.thread())
     }
 
-    fn bot_request(&self, words: Vec<String>, stop: Arc<std::sync::atomic::AtomicBool>, cx: &gpui_kit::App) -> Option<Request> {
+    fn bot_request(&self, scope: Option<&AssistantId>, words: Vec<String>, stop: Arc<std::sync::atomic::AtomicBool>, cx: &gpui_kit::App) -> Option<Request> {
         if self.machine.is_some() { return None }
         let people = self.assistants_seen().snapshot;
         let enabled = crate::session_index::limit_of(self.config.search_threads_mb()).is_some();
@@ -162,7 +163,7 @@ impl Workspace {
         let mut left = 64;
         let mut limited = false;
         if enabled {
-            'bots: for one in people.active().filter(|one| one.host.is_empty()) {
+            'bots: for one in people.active().filter(|one| one.host.is_empty() && super::in_scope(scope, &one.id)) {
                 for folder in &one.allowed {
                     let mut group: Vec<saved::Key> = Vec::new();
                     for binding in one.bindings.iter().rev().filter(|b| b.project == folder.project && b.part == Part::Talks) {
@@ -185,7 +186,7 @@ impl Workspace {
                 }
             }
         }
-        let index = if enabled { self.bot_task_index() } else { None };
+        let index = if enabled && scope.is_none() { self.bot_task_index() } else { None };
         Some(Request { sources, keys, index, stop, words, limited })
     }
 

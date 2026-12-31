@@ -97,7 +97,32 @@ impl Write {
     fn delivery(&self) -> bool { matches!(self, Self::Post { .. } | Self::Resume | Self::Checkpoint | Self::Stop) }
 }
 
+#[derive(Clone)]
+pub(super) struct SidebarThread {
+    pub id: RoomThreadId,
+    pub title: String,
+    pub unread: u64,
+}
+
+fn sidebar_threads(room: &Room) -> Vec<SidebarThread> {
+    room.threads().map(|t| SidebarThread { id: t.id.clone(), title: t.title.to_owned(), unread: t.unread() }).collect()
+}
+
+pub(super) struct SidebarRoom {
+    pub id: RoomId,
+    pub title: String,
+    pub count: usize,
+    pub faces: Vec<AssistantId>,
+    pub preview: String,
+    pub age: String,
+    pub unread: u64,
+    pub archived: bool,
+    pub threads: Vec<SidebarThread>,
+    pub focused: Option<RoomThreadId>,
+}
+
 struct Summary {
+    threads: Vec<SidebarThread>,
     id: RoomId,
     title: String,
     count: usize,
@@ -131,6 +156,7 @@ fn list(project: &ProjectId) -> Vec<Summary> {
             if let Ok(store) = load(project, &id) {
                 let room = store.room();
                 rooms.push(Summary {
+                    threads: sidebar_threads(room),
                     id, title: room.title.clone(), count: room.members.len(), archived: room.archived, unread: room.unread(),
                     latest: room.latest_message().cloned(),
                     faces: room.members.iter().take(2).cloned().collect(),
@@ -248,15 +274,6 @@ impl Workspace {
         Some(ProjectId::of("", &root))
     }
 
-    // Same order as room_rows, including archived rooms.
-    pub(super) fn room_unread(&self, cx: &gpui_kit::App) -> Vec<u64> {
-        let Some(project) = self.room_project(cx) else { return Vec::new() };
-        let host = &self.projects.rooms;
-        host.summaries(&project, |row| {
-            host.live.get(&row.id).map_or(row.unread, |live| live.store.room().unread())
-        })
-    }
-
     /// Only a saved room visible over the focused pane owns a sidebar selection.
     pub(super) fn focused_room(&self, cx: &gpui_kit::App) -> Option<&RoomId> {
         let open = self.projects.rooms.open.get(&self.tabs.get(self.active)?.focused)?;
@@ -264,7 +281,7 @@ impl Workspace {
         visible(&open.project, &self.room_project(cx)?).then_some(id)
     }
 
-    pub(super) fn room_summaries(&self, cx: &gpui_kit::App) -> Vec<(RoomId, String, usize, String, bool, String)> {
+    pub(super) fn room_summaries(&self, cx: &gpui_kit::App) -> Vec<SidebarRoom> {
         let Some(project) = self.room_project(cx) else { return Vec::new() };
         let focused = self.focused_room(cx);
         let host = &self.projects.rooms;
@@ -286,17 +303,30 @@ impl Workspace {
                     let who = match &entry.sender { Sender::User => tr!("You"), Sender::Assistant(id) => name(id) };
                     format!("{who} · {}", crate::graphemes::head(&entry.text, 100))
                 } else { row.faces.iter().map(name).collect::<Vec<_>>().join(", ") };
-            (row.id.clone(), row.title.clone(), row.count, preview.split_whitespace().collect::<Vec<_>>().join(" "),
-                focused == Some(&row.id), age)
+            let room = live.map(|r| r.store.room());
+            let threads = if self.assistants.branches.rooms.contains(row.id.as_str()) {
+                room.map_or_else(|| row.threads.clone(), sidebar_threads)
+            } else { Vec::new() };
+            // Search and a pending write can both put the pane ahead of the persisted selection.
+            let focused = focused.filter(|id| *id == &row.id)
+                .and_then(|_| host.open.get(&self.tabs.get(self.active)?.focused)).map(|open| open.thread.clone());
+            SidebarRoom {
+                id: row.id.clone(), title: row.title.clone(), count: row.count, faces: row.faces.clone(),
+                preview: preview.split_whitespace().collect::<Vec<_>>().join(" "), age, focused, threads,
+                unread: room.map_or(row.unread, Room::unread), archived: row.archived,
+            }
         })
     }
 
-    /// The sidebar needs only the two identities already read for the index.
-    pub(super) fn room_faces(&self, id: &RoomId, cx: &gpui_kit::App) -> Vec<AssistantId> {
-        let Some(project) = self.room_project(cx) else { return Vec::new() };
-        let index = self.projects.rooms.index.borrow();
-        [Room::home_project(), &project].into_iter().filter_map(|key| index.get(key))
-            .flatten().find(|row| &row.id == id).map(|row| row.faces.clone()).unwrap_or_default()
+    /// Keep the host in charge of drafts, queued writes and read receipts.
+    pub(super) fn visit_room_thread(&mut self, id: &RoomId, thread: Option<&RoomThreadId>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focused_room(cx) != Some(id) {
+            self.open_room(Some(id.clone()), window, cx);
+        }
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };
+        if self.focused_room(cx) != Some(id) || self.projects.rooms.creating.contains_key(&pane) { return }
+        let action = thread.map_or(Action::NewThread, |key| Action::Switch(key.clone()));
+        self.room_action(action, window, cx);
     }
 
     pub(super) fn open_room(&mut self, id: Option<RoomId>, window: &mut Window, cx: &mut Context<Self>) {

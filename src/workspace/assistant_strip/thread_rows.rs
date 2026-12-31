@@ -13,21 +13,15 @@ pub struct Order {
 }
 
 impl Order {
-    fn group(self) -> u8 {
-        if self.archived { 5 }
+    pub fn sort_key(self) -> u8 {
+        if self.archived { 3 }
         else if self.home { 0 }
-        else if self.waiting { 1 }
-        else if self.active { 2 }
-        else if self.pinned { 3 }
-        else { 4 }
-    }
-
-    pub fn sort_key(self) -> (u8, u64) {
-        (self.group(), self.age)
+        else if self.pinned { 1 }
+        else { 2 }
     }
 
     pub fn older(self) -> bool {
-        self.archived || (self.group() == 4 && !self.unread && !self.selected && self.age >= 86_400)
+        self.archived || (self.sort_key() == 2 && !self.active && !self.waiting && !self.unread && !self.selected && self.age >= 86_400)
     }
 }
 
@@ -43,9 +37,10 @@ mod tests {
             Order { age: 86_399, ..old }, Order { archived: true, home: true, ..old }];
         let mut order = (0..rows.len()).collect::<Vec<_>>();
         order.sort_by_key(|&i| rows[i].sort_key());
-        assert_eq!(order, [4,3,2,1,7,0,5,6,8]);
+        // Attention and age affect disclosure alone. Only Home and pins lead the launch order.
+        assert_eq!(order, [4,1,0,2,3,5,6,7,8]);
         order.retain(|&i| !rows[i].older());
-        assert_eq!(order, [4,3,2,1,7,5,6]);
+        assert_eq!(order, [4,1,2,3,5,6,7]);
     }
 }
 
@@ -54,8 +49,41 @@ mod ui {
     use super::super::*;
     use crate::workspace::assistants::{Act, pulse_of};
 
+    fn identity(agent: &str, model: Option<&str>, theme: Theme) -> (&'static str, gpui_kit::Hsla, String, String) {
+        let name = crate::assistants::lines::agent_name(agent);
+        let (logo, ink) = crate::vendors::by_key(agent).map_or((assets::BOT, theme.text_dim), |vendor| {
+            let card = vendor.spec();
+            (card.logo, widgets::painted(widgets::agent_icons(), card.mark.ink, theme).on)
+        });
+        let (tag, detail) = match model.filter(|value| !value.is_empty()) {
+            Some(model) => (crate::chat_options::model_chip_label(&crate::pricing::short_name(model), 12),
+                format!("{name} · {model}")),
+            None => (name.clone(), name),
+        };
+        (logo, ink, tag, detail)
+    }
+
+    #[cfg(all(test, feature = "offscreen"))]
+    #[gpui_kit::test]
+    fn thread_identity_distinguishes_providers_and_models(cx: &mut gpui_kit::TestAppContext) {
+        use crate::workspace::assistants_tests::scene;
+        let ((_guard, _, ws, _clock), _) = scene(cx, "thread-identity", &[(71881, "test")]);
+        let theme = ws.read_with(cx, |ws, _| ws.theme);
+        for look in [crate::config::AgentIcons::Plain, crate::config::AgentIcons::Colour] {
+            widgets::set_agent_icons(look);
+            let claude = identity("claude", Some("claude-sonnet-4-6"), theme);
+            let codex = identity("codex", Some("gpt-5"), theme);
+            assert_ne!(claude.0, codex.0);
+            assert_ne!(claude.2, codex.2);
+            assert_ne!(claude.2, identity("claude", Some("claude-opus-4-6"), theme).2);
+            assert!(claude.3.contains("claude-sonnet-4-6"));
+            assert_ne!(identity("claude", None, theme).2, identity("codex", None, theme).2);
+        }
+        widgets::set_agent_icons(crate::config::AgentIcons::Plain);
+    }
+
     impl Workspace {
-        pub(in crate::workspace::assistant_strip) fn new_bot_thread(
+        pub(in crate::workspace) fn new_bot_thread(
             &mut self, id: &AssistantId, project: Option<&ProjectId>, at: gpui_kit::Point<gpui_kit::Pixels>,
             window: &mut Window, cx: &mut Context<Self>,
         ) {
@@ -135,9 +163,10 @@ mod ui {
             for (i, (parent, row)) in parents.into_iter().zip(workers).enumerate() {
                 nested.push((parent, Some(row), selected.as_ref().filter(|(_, pos)| *pos == i).map(|(key, _)| key.clone())));
             }
+            let focused = self.tabs.get(self.active).filter(|_| self.focused_room(cx).is_none()).map(|tab| tab.focused);
             for item in &mut items {
                 let order = &mut item.order;
-                order.selected = item.live.is_some_and(|pane| self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane));
+                order.selected = focused.is_some() && item.live == focused;
                 let pulse = item.live.and_then(|pane| self.panes.get(&pane)).map(|pane| pulse_of(pane, pane.terminal.read(cx)));
                 order.waiting = pulse == Some(Pulse::Waiting) || branch.questions.contains(&item.key);
                 order.active |= pulse == Some(Pulse::Working) || branch.busy.contains(&item.key)
@@ -145,16 +174,20 @@ mod ui {
                 order.unread = matches!(pulse, Some(Pulse::Done | Pulse::Failed));
                 order.failed = pulse == Some(Pulse::Failed);
             }
-            if let Some(list) = state.lists.borrow().get(line.id.as_str()) {
-                items.sort_by_key(|item| (item.order.sort_key(), list.rank(&item.key)));
-            }
+            let mut lists = state.lists.borrow_mut();
+            let list = lists.entry(line.id.as_str().to_owned()).or_default();
+            items.sort_by(|a, b| {
+                let rank = |item: &Item| (item.order.sort_key(), list.rank(&item.key));
+                rank(a).cmp(&rank(b)).then_with(|| a.key.cmp(&b.key))
+            });
             branch.first = None;
             let push_worker = |branch: &mut Branch, row, selected: &Option<String>| {
                 if let Some(key) = selected { branch.selected = Some((key.clone(), branch.rows.len())); }
                 branch.rows.push(row);
             };
             for item in items {
-                if item.order.older() {
+                let folded = item.order.archived || !list.keep_visible(&item.key, item.order.older());
+                if folded {
                     older += 1;
                     if !show_all { continue }
                 }
@@ -226,6 +259,18 @@ mod ui {
                 Action::Thread(project, key) => (Some(one.bindings.iter()
                     .find(|b| b.id.as_str() == key && &b.project == project)?.clone()), None),
             };
+            let binding = thread.as_ref().or_else(|| {
+                let key = held.as_ref()?.2.as_ref()?;
+                one.bindings.iter().find(|tie| &tie.id == key)
+            });
+            let terminal = item.live.and_then(|pane| self.panes.get(&pane)).map(|pane| pane.terminal.read(cx));
+            let seat = binding.and_then(|tie| one.thread_seat(tie));
+            let agent = binding.map(|tie| tie.who.agent.as_str()).or_else(|| terminal.and_then(Self::assistant_provider))
+                .unwrap_or(&one.talks.agent);
+            let model = terminal.and_then(crate::workspace::assistant_toolbox::worker::reported_model)
+                .or_else(|| seat.as_ref()?.model.as_deref());
+            let (logo, ink, tag, mut detail) = identity(agent, model, theme);
+            if !item.detail.is_empty() { detail.push_str(&format!(" · {}", item.detail)); }
             let dest = Destination { assistant: line.id.clone(), revision: line.revision, thread, pending, work: None,
                 home: false, archived: order.archived, title: item.title.clone(), context: String::new(), index: String::new() };
             let target = dest.target();
@@ -239,13 +284,15 @@ mod ui {
                 .w_full().h(px(THREAD)).pr(px(design::SM)).gap(px(design::SM)).rounded_by(design::row_corner(THREAD))
                 .cursor_pointer().when(order.selected, |row| row.bg(design::picked_tab(&theme)))
                 .lit_shaped(&theme, Lit::Row)
-                .child(tree_slot().children(assistant_mark(pulse, &key, &theme)))
+                .child(tree_slot().relative().child(glyph(logo, 14.0, ink))
+                    .children(assistant_mark(pulse, &key, &theme).map(|mark| div().absolute().right_0().bottom_0().child(mark))))
                 .child(div().min_w_0().flex_1().truncate().text_size(px(NAME)).font_weight(gpui_kit::FontWeight::NORMAL)
                     .text_color(if order.selected || order.unread { theme.text } else { theme.text_dim }).child(label.clone()))
                 .when(order.pinned, |row| row.child(glyph(assets::PINNED, controls::ICON_SMALL, theme.text_dim)))
                 .children((children > 0).then(|| div().flex_none().text_color(theme.text_dim).text_size(px(WORDS))
                     .child(tr_n!(children, "{words} worker", "{words} workers", words = children.to_string()))))
-                .tooltip(widgets::tip_with(label, item.detail.clone(), theme))
+                .child(div().min_w_0().max_w(px(70.0)).truncate().text_size(px(10.5)).text_color(theme.text_faint).child(tag))
+                .tooltip(widgets::tip_with(label, detail, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     if let Some((project, pane, binding)) = &held {

@@ -26,6 +26,7 @@ pub struct Branches {
     pub limit: std::cell::Cell<Option<f32>>,
     pub(super) room_faces: std::cell::RefCell<BTreeMap<std::path::PathBuf, (usize, Vec<super::AssistantId>)>>,
     workers_closed: BTreeSet<String>,
+    pub(in crate::workspace) rooms: BTreeSet<String>,
     pub open: BTreeSet<String>,
     pub all: BTreeSet<String>,
 }
@@ -52,6 +53,7 @@ impl Branches {
             previews: Default::default(), conflicts: Default::default(),
             room_faces: Default::default(),
             workers_closed: Default::default(),
+            rooms: Default::default(),
             dirty: Default::default(),
             history: Default::default(),
             queued: Default::default(),
@@ -169,12 +171,14 @@ impl Branches {
 
     pub fn toggle_open(&mut self, owner: &str) {
         self.invalidate_reveal(owner);
+        if let Some(list) = self.lists.get_mut().get_mut(owner) { list.exposed.clear(); }
         toggle(&mut self.open, owner);
         self.dirty.get_mut().open.insert(owner.to_owned());
     }
 
     pub fn toggle_all(&mut self, owner: &str) {
         self.invalidate_reveal(owner);
+        if let Some(list) = self.lists.get_mut().get_mut(owner) { list.exposed.clear(); }
         toggle(&mut self.all, owner);
         self.dirty.get_mut().all.insert(owner.to_owned());
     }
@@ -291,12 +295,13 @@ pub fn recent_indices(count: usize, all: bool, selected: Option<usize>, unread: 
     indices
 }
 
-/// Visits change the store's Home preference. Keep a separate order for each
+/// Visits change the store's resume order. Keep a separate order for each
 /// assistant, including closed bindings while their history is unavailable.
 #[derive(Default)]
 pub struct ThreadList {
     order: BTreeMap<String, usize>,
     page: Vec<String>,
+    exposed: BTreeSet<String>,
     pins: Vec<String>,
     changed: bool,
     pending_count: usize,
@@ -346,6 +351,14 @@ impl ThreadList {
                 *slot = key.to_owned();
             }
         }
+    }
+
+    /// Reading an old reply or leaving a selected draft must not remove
+    /// a visible row until the reader changes disclosure.
+    pub fn keep_visible(&mut self, key: &str, older: bool) -> bool {
+        if older { return self.exposed.contains(key) }
+        if !self.exposed.contains(key) { self.exposed.insert(key.to_owned()); }
+        true
     }
 
     pub fn rank(&self, key: &str) -> usize {
