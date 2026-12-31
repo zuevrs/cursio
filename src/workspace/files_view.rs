@@ -7,8 +7,6 @@ use crate::empty_steps::Empty;
 
 /// How tall the head of the panel at the right is: it is ONE row, the switch between the files and the changes at the left and the tools and the way to put the panel away at the right.
 pub(super) const DOCK_HEAD: f32 = 36.0;
-/// Leave the floating sheet's grip above the first row and its anchored menus.
-pub(super) const SHEET_TOP: f32 = 12.0;
 
 /// What the Files tab says while the files are being read, in Cursor's file tree's place for it: a ring over the words, both in the middle of a box that is as wide as the panel and 72
 /// points tall at the least, 8 in from its edges and 8 between the ring and the words, the words 13 over 18 in the quiet ink. The state block of the other panels has the ring beside
@@ -199,9 +197,9 @@ impl Workspace {
         // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
         let outlined = self.card_has_outline();
         let floating = self.files.fills && id == "files";
-        let frame = if floating { assistant_sheet::floating_sheet(&theme).pt(px(SHEET_TOP)) } else { div() };
-        frame
+        div()
             .id(id)
+            .when(floating, |card| card.occlude())
             // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
             .key_context("FilesPanel")
             .absolute()
@@ -213,11 +211,12 @@ impl Workspace {
             .flex()
             .flex_col()
             // A panel is filled as a pane is and casts what a pane's card casts (`controls::card_lift`: Classic's soft shadow, none for the Glass of a Mac).
-            .when(!floating, |card| card.shaped(Form::Control).bg(crate::design::fill(&theme, Tone::Panel))
-                .shadow(controls::card_lift(&theme)))
+            .shaped(Form::Control)
+            .bg(design::fill(&theme, Tone::Panel))
+            .shadow(controls::card_lift(&theme))
             // The line round a panel is the design's one rim (`design::edge`: 7 per cent of the text mixed into the panel's own fill, one point inside the box) as the line round a pane is, where
             // a card has one at all (`card_has_outline`). The Glass of a Mac had it and Classic had none (design65, his A949j: one rim, one look for the panes and both panels).
-            .when(outlined && !floating, |card| card.edge(&theme, Tone::Panel))
+            .when(outlined, |card| card.edge(&theme, Tone::Panel))
     }
 
     /// The icon in the head that opens the search of the files: the field is the row under the head (`search_well`), and every key that opened the search before opens it now
@@ -387,7 +386,7 @@ impl Workspace {
     pub(super) fn render_files(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         if let Some(panel) = &self.files.card.assistant {
-            return self.assistant_files_view(panel, rect, window, cx);
+            return self.ease_files_card(self.assistant_files_view(panel, rect, window, cx), rect);
         }
         // While the folder of the pane in front has not answered the panel has no tree to show: the one it holds is the folder's before it, and its files are not this folder's (`files_waiting_for`).
         let waiting_for = self.files_waiting_for();
@@ -396,8 +395,7 @@ impl Workspace {
         // Where the Thread in front works in more than one repository a row of words over the body names them and turns the panel to one (`project_repos`); the body has that much less room.
         let repo_row = self.repo_bar(view, window, cx);
         let above = if repo_row.is_some() { project_repos::BAR_HEIGHT } else { 0.0 };
-        let inset = if self.files.fills { SHEET_TOP } else { 0.0 };
-        let body_rect = Rect { h: (rect.h - above - inset).max(0.0), ..rect };
+        let body_rect = Rect { h: (rect.h - above).max(0.0), ..rect };
         let query = self.files_query(cx);
         let searching = !query.is_empty();
         // The count of what has changed is the switch's (`Changes 3`). `changed_only` (the tree lists only those files) is set by nothing
@@ -592,11 +590,17 @@ impl Workspace {
             };
             failed.named("state-files-failed")
         });
-        // The Files tab at rest has the tree in a column of its own (`files_split`) and the file that is read at its right; the results of a search and the states that have no tree take the whole tab.
-        // A tab too narrow for both shows the file while one is open and the tree while none is (`files_panel::files_columns`).
-        let split = in_tree && !searching;
-        let file_open = view == card::View::Files && !searching && self.previewing();
-        let columns = files_panel::files_columns(rect.w, self.files.tree_width, file_open);
+        // A floating list uses the whole card. Only keep a second column when there is a file to read.
+        let wide = filling && in_tree && self.previewing() && rect.w >= files_fill::SHEET_SPLIT;
+        let split = wide || (!filling && in_tree && !searching);
+        let file_open = view == card::View::Files && self.previewing() && (!searching || wide);
+        let columns = if split {
+            files_panel::files_columns(rect.w, self.files.tree_width, file_open)
+        } else if file_open {
+            files_panel::Columns::File
+        } else {
+            files_panel::Columns::Tree
+        };
         let tree_w = match columns {
             files_panel::Columns::Both(width) => width,
             _ => rect.w,
@@ -856,10 +860,14 @@ impl Workspace {
             ))
             // The checks of the pull request and the sheet that makes one lie over the panel.
             .children(self.ship_overlays(rect, cx));
-        // It grows from the edge of the window it stands at: the right one, or the left one where the list is at the right (`tabs_side::FilesAt`).
+        self.ease_files_card(card, rect)
+    }
+
+    fn ease_files_card(&self, card: Stateful<gpui_kit::Div>, rect: Rect) -> gpui_kit::AnyElement {
+        // Both views grow from the edge that holds the dock.
         let grows_from_left = self.files.at.get().left();
         widgets::eased(
-            widgets::moves() && !self.files.resizing && !filling,
+            widgets::moves() && !self.files.resizing && !self.files.fills,
             card,
             "dock-width-files",
             design::motion::SIDEBAR.time,
@@ -872,7 +880,7 @@ impl Workspace {
 
     /// The Files tab at rest: the tree in a column of its own at the left, `width` wide, with the edge that is taken to make the column wider or narrower (`render_tree_edge`), and the rest
     /// of the tab at its right, where the file is read (`read`: `render_preview`); the part is empty while no file is open.
-    fn files_split(&self, tree: gpui_kit::AnyElement, width: f32, read: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn files_split(&self, tree: gpui_kit::AnyElement, width: f32, read: Option<gpui_kit::AnyElement>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         div()
             .flex_1()
             .min_h_0()
@@ -947,8 +955,7 @@ impl Workspace {
         let layer = div().absolute().top_0().left_0().size_full();
         let layer = if at.left() { layer } else { layer.tab_group().tab_index(1) };
         let layer = layer.child(self.render_files(rect, window, cx));
-        if self.files.card.assistant.is_some() { return (vec![layer.into_any_element()], false) }
-        if let Some(crossing) = self.crossing_now() {
+        if self.files.card.assistant.is_none() && let Some(crossing) = self.crossing_now() {
             let (from, to) = (crossing.from, rect.x);
             let glide = widgets::eased(true, layer, ("files-crossing", crossing.serial), widgets::MOTION, move |layer: gpui_kit::Div, done| {
                 layer.left(px(tabs_side::crossing_x(from, to, done) - to))

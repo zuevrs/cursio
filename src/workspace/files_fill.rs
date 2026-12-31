@@ -23,11 +23,25 @@ pub(super) fn fill_room(room: &Room) -> Option<Rect> {
     Some(Rect::new(left, top, right - left, bottom - top))
 }
 
-/// Centre the sheet in the available work area on either side of the tab list.
-/// Keep the dock geometry intact so opening a preview never resizes a terminal.
-fn sheet_rect(area: Rect) -> Rect {
-    let w = (area.w * 0.84).min(960.0);
-    let h = (area.h * 0.80).min(700.0);
+pub(super) const SHEET_EDGE: f32 = crate::design::LG;
+pub(super) const SHEET_WIDE: f32 = 1080.0;
+pub(super) const SHEET_TALL: f32 = 720.0;
+pub(super) const SHEET_COMPACT: f32 = 560.0;
+pub(super) const SHEET_COMPACT_TALL: f32 = 520.0;
+pub(super) const SHEET_SPLIT: f32 = 760.0;
+const NOTICE_LANE: f32 = notice_card::TOP + notice_card::HEIGHT + notice_card::BETWEEN;
+
+/// Keep the sheet centred and leave the same clearance whether a notice is present or absent.
+fn sheet_rect(area: Rect, two_column: bool, reserve_top_lane: bool) -> Rect {
+    let lane = if reserve_top_lane { NOTICE_LANE } else { 0.0 };
+    let available = (area.w - 2.0 * SHEET_EDGE).max(0.0);
+    let (width, height) = if two_column && available >= SHEET_SPLIT {
+        (SHEET_WIDE, SHEET_TALL)
+    } else {
+        (SHEET_COMPACT, SHEET_COMPACT_TALL)
+    };
+    let w = available.min(width);
+    let h = (area.h - 2.0 * (SHEET_EDGE + lane)).clamp(0.0, height);
     Rect::new(area.x + (area.w - w) / 2.0, area.y + (area.h - h) / 2.0, w, h)
 }
 
@@ -55,11 +69,12 @@ pub(super) fn fill_box(from: Rect, to: Rect, elapsed: Duration) -> Rect {
 pub(super) struct FillGlide {
     pub(super) from: Rect,
     pub(super) since: Instant,
+    // Use the destination while moving. The drawn width may still be on the other side of the split.
+    wide: bool,
 }
 
-/// Where a glide begins, when this frame finds the panel between its card and the room it fills: the box it was drawn at in the frame before (`before`, with whether it filled the window then),
-/// when it is drawn in both frames and fills the window in one of them and not in the other (`now` says whether it fills it in this one, none where it is not drawn). A panel that opens or is put
-/// away, or only stays where it is, does not glide here: its opening has its own move.
+/// Start at the last drawn box when a visible panel changes mode (docked or floating,
+/// compact or wide). Opening the panel from scratch has its own animation.
 pub(super) fn glide_start(before: Option<(bool, Rect)>, now: Option<bool>) -> Option<Rect> {
     match (before, now) {
         (Some((was, at)), Some(now)) if was != now => Some(at),
@@ -74,14 +89,19 @@ impl FilesPanel {
     fn follow_fill(&mut self, card: Option<Rect>, fill: Option<Rect>, moves: bool, now: Instant) {
         let ends = fill.or(card);
         let filling = ends.map(|_| fill.is_some());
-        if let Some(from) = glide_start(self.fill_stood, filling).filter(|_| moves) {
-            self.fill_glide = Some(FillGlide { from, since: now });
+        let wide = fill.map(|rect| rect.w >= SHEET_SPLIT);
+        let from = glide_start(self.fill_stood, filling).or_else(|| {
+            let (true, at) = self.fill_stood? else { return None };
+            let was_wide = self.fill_glide.map_or(at.w >= SHEET_SPLIT, |glide| glide.wide);
+            glide_start(Some((was_wide, at)), wide)
+        });
+        if !moves || ends.is_none() {
+            self.fill_glide = None;
+        } else if let Some(from) = from {
+            self.fill_glide = Some(FillGlide { from, since: now, wide: wide.unwrap_or(false) });
         }
         let drawn = ends.map(|rect| self.fill_glide_at(rect, moves, now).unwrap_or(rect));
         self.fill_stood = filling.zip(drawn);
-        if ends.is_none() {
-            self.fill_glide = None;
-        }
     }
 
     /// The box of the panel at `now` while it is between its card and the room it fills, `to` being the box it ends in; none when it is not on the move, or where motion is not wanted.
@@ -99,7 +119,25 @@ impl Workspace {
         if !self.files.open || one_row || room.files.is_none() {
             self.files.fills = false;
         }
-        self.files.fills.then(|| fill_room(room)).flatten().map(sheet_rect)
+        if !self.files.fills { return None }
+        let mut area = fill_room(room)?;
+        let two_column = if let Some(panel) = &self.files.card.assistant {
+            panel.has_siblings()
+        } else {
+            match self.files.card.view {
+                card::View::Files => self.previewing() && self.files.tree.is_some() && self.files_waiting_for().is_none(),
+                card::View::Changes => self.card_peeking() && !self.repos_together(),
+                _ => false,
+            }
+        };
+        let reserve = self.config.notifications.position.at_top();
+        if reserve {
+            // The notice stack starts lower when the first row of panes has its own header.
+            let extra = (notice_card::top_of(self.first_row_head_reach()) - notice_card::TOP - SHEET_EDGE).max(0.0);
+            area.y += extra;
+            area.h -= 2.0 * extra;
+        }
+        Some(sheet_rect(area, two_column, reserve))
     }
 
     /// Looked at in each frame, after `files_fill_rect`, with the card where the panel stands and the room it fills when it does: the panel glides between the two where motion is wanted
@@ -286,6 +324,57 @@ mod tests {
         let files_at_the_left = Some(Rect::new(210.0, 8.0, 300.0, 700.0));
         let panes_after = Rect::new(518.0, 8.0, 500.0, 700.0);
         assert_eq!(fill_room(&room(panes_after, files_at_the_left)), Some(Rect::new(210.0, 8.0, 808.0, 700.0)));
+    }
+
+    #[test]
+    fn only_a_detail_with_room_for_both_columns_expands_the_sheet() {
+        let area = Rect::new(120.0, 40.0, SHEET_WIDE + 4.0 * SHEET_EDGE, SHEET_TALL + 4.0 * SHEET_EDGE);
+        let list = sheet_rect(area, false, false);
+        let detail = sheet_rect(area, true, false);
+        assert_eq!((list.w, list.h), (SHEET_COMPACT, SHEET_COMPACT_TALL));
+        assert_eq!((detail.w, detail.h), (SHEET_WIDE, SHEET_TALL));
+        assert_eq!(list.center(), area.center());
+        assert_eq!(detail.center(), area.center());
+        let limit = Rect { w: SHEET_SPLIT + 2.0 * SHEET_EDGE, ..area };
+        assert_eq!(sheet_rect(limit, true, false).w, SHEET_SPLIT);
+        let narrow = Rect { w: limit.w - 1.0, ..limit };
+        assert_eq!(sheet_rect(narrow, true, false), sheet_rect(narrow, false, false));
+    }
+
+    #[test]
+    fn the_sheet_keeps_its_edges_and_the_top_notice_lane_even_in_a_short_room() {
+        for wide in [false, true] {
+            let area = Rect::new(23.0, 41.0, if wide { SHEET_WIDE } else { SHEET_COMPACT }, SHEET_COMPACT_TALL);
+            for reserve in [false, true] {
+                let rect = sheet_rect(area, wide, reserve);
+                let gap = SHEET_EDGE + if reserve { NOTICE_LANE } else { 0.0 };
+                assert_eq!((rect.x, rect.right()), (area.x + SHEET_EDGE, area.right() - SHEET_EDGE));
+                assert_eq!((rect.y, rect.bottom()), (area.y + gap, area.bottom() - gap));
+                let tiny = Rect { w: SHEET_EDGE, h: SHEET_EDGE, ..area };
+                let clamped = sheet_rect(tiny, wide, reserve);
+                assert_eq!((clamped.w, clamped.h), (0.0, 0.0));
+                assert_eq!(clamped.center(), tiny.center());
+            }
+        }
+    }
+
+    #[test]
+    fn opening_and_closing_a_detail_glides_once_and_can_reverse_midway() {
+        let (mut panel, now) = (FilesPanel::default(), Instant::now());
+        let list = sheet_rect(the_room(), false, false);
+        let detail = sheet_rect(the_room(), true, false);
+        panel.follow_fill(Some(card()), Some(list), true, now);
+        panel.follow_fill(Some(card()), Some(detail), true, now);
+        assert_eq!(panel.fill_glide_at(detail, true, now), Some(list));
+        let next = now + GLIDE.time / 4;
+        panel.follow_fill(Some(card()), Some(detail), true, next);
+        let at = panel.fill_glide_at(detail, true, next).unwrap();
+        assert!(list.w < at.w && at.w < detail.w);
+        panel.follow_fill(Some(card()), Some(list), true, next);
+        assert_eq!(panel.fill_glide_at(list, true, next), Some(at));
+        panel.follow_fill(Some(card()), Some(detail), false, next);
+        assert_eq!(panel.fill_stood, Some((true, detail)));
+        assert!(panel.fill_glide.is_none());
     }
 
     #[test]

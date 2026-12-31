@@ -44,7 +44,7 @@ pub(super) fn missing_location(index: usize) -> Vec<Row> {
 pub(super) fn file_page(name: &str) -> Page {
     let file = Path::new(name);
     let folder = Folder { relative: file.parent().map(Path::to_path_buf).unwrap_or_default(), ..Folder::default() };
-    Page::File(folder, file.file_name().unwrap_or_default().to_string_lossy().into_owned(), 0)
+    Page::file(folder, file.file_name().unwrap_or_default().to_string_lossy().into_owned())
 }
 
 pub(super) fn open_at(index: usize, name: &str, request: &Page) -> Page {
@@ -77,7 +77,7 @@ pub(super) fn unavailable(retry: Page) -> Vec<Row> {
     // Keep an exact retry even when several levels disappeared. Back
     // walks up within this scope or returns to the same sealed result.
     let back = match retry.origin() {
-        Page::File(folder, ..) => Some(Page::Browse(folder.clone())),
+        Page::File { folder, .. } => Some(Page::Browse(folder.clone())),
         Page::Browse(folder) | Page::Filter(folder) => folder.relative.parent().map(|parent| {
             Page::Browse(Folder { relative: parent.to_owned(), ..Folder::default() })
         }),
@@ -113,7 +113,7 @@ pub(super) fn browse(root: &path::Directory, folder: Folder) -> Option<Vec<Row>>
             let child = Folder { relative: folder.relative.join(name), query: String::new(), offset: 0, ..folder.clone() };
             out.push(button(&format!("{short}/"), &format!("dir-{index}"), Page::Browse(child)));
         } else {
-            out.push(button(&short, &format!("file-{index}"), Page::File(folder.clone(), name, 0)));
+            out.push(button(&short, &format!("file-{index}"), Page::file(folder.clone(), name)));
         }
     }
     pages(&mut out, offset, count, |offset| Page::Browse(Folder { offset, ..folder.clone() }));
@@ -226,6 +226,26 @@ mod tests {
     }
 
     #[test]
+    fn switching_files_keeps_one_shallow_copy_of_the_browsed_page() {
+        let folder = Folder { query: "draft".into(), offset: PAGE, ..Folder::default() };
+        let rows = vec![
+            button("one", "file-0", Page::file(folder.clone(), "one".into())),
+            button("two", "file-1", Page::file(folder.clone(), "two".into())),
+        ];
+        let mut current = Page::Browse(folder);
+        for key in ["file-0", "file-1", "file-0"] {
+            let mut action = pick(rows.clone(), key);
+            action.keep_listing(Some(&current), if matches!(current, Page::Browse(_)) { &rows } else { &[] });
+            let Page::File { folder, siblings, .. } = &action else { panic!() };
+            assert_eq!((folder.query.as_str(), folder.offset), ("draft", PAGE));
+            assert_eq!(siblings.len(), rows.len());
+            assert!(siblings.iter().all(|row| matches!(&row.2, Some(Page::File { siblings, .. }) if siblings.is_empty())));
+            current = action;
+        }
+        assert!(matches!(file_page("one"), Page::File { siblings, .. } if siblings.is_empty()));
+    }
+
+    #[test]
     fn attached_link_keeps_its_grant_and_line_through_recovery() {
         let temp = std::env::temp_dir().join(format!("files-attached-{}", std::process::id()));
         std::fs::create_dir(&temp).unwrap();
@@ -255,7 +275,7 @@ mod tests {
         let mut action = *page;
         for revision in ["corrected", "reopened"] {
             let Page::Linked(inner, 17) = &action else { panic!() };
-            let Page::File(folder, leaf, _) = inner.as_ref() else { panic!() };
+            let Page::File { folder, name: leaf, .. } = inner.as_ref() else { panic!() };
             let relative = folder.relative.join(leaf);
             assert_eq!(dir.path().join(&relative), file);
             std::fs::remove_file(&file).unwrap();
@@ -285,7 +305,7 @@ mod tests {
             assert!(matches!(pick(failed(), "retry"), Page::Browse(edit) if edit.query == folder.query));
             let Page::Browse(clear) = pick(failed(), "clear") else { panic!() };
             assert_eq!(clear.relative, folder.relative);
-            assert!(matches!(pick(browse(&dir, clear).unwrap(), "file-0"), Page::File(_, _, _)));
+            assert!(matches!(pick(browse(&dir, clear).unwrap(), "file-0"), Page::File { .. }));
         }
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -293,9 +313,9 @@ mod tests {
     #[test]
     fn missing_link_keeps_retry_and_walks_back_inside_the_same_folder() {
         let folder = Folder { relative: PathBuf::from("drafts").join("local"), ..Folder::default() };
-        let page = Page::Linked(Box::new(Page::File(folder.clone(), "entry".into(), 0)), 9);
+        let page = Page::Linked(Box::new(Page::file(folder.clone(), "entry".into())), 9);
         let Page::Linked(file, 9) = pick(unavailable(page.clone()), "retry") else { panic!() };
-        assert!(matches!(*file, Page::File(held, name, 0) if held.relative == folder.relative && name == "entry"));
+        assert!(matches!(*file, Page::File { folder: held, name, start: 0, .. } if held.relative == folder.relative && name == "entry"));
         let back = pick(unavailable(page), "back");
         assert!(matches!(&back, Page::Browse(held) if held.relative == folder.relative));
         let up = pick(unavailable(back), "back");
@@ -326,7 +346,7 @@ mod tests {
             let plain = browse(&root, Folder::default()).unwrap();
             assert!(plain.iter().all(|row| !matches!(row.1.as_str(), "find" | "filter" | "refresh" | "locations")));
             let mut folder = Folder { query: "draft/Δelta.txt".into(), ..Folder::default() };
-            let Page::File(folder, file, _) = pick(browse(&root, folder).unwrap(), "file-0") else { panic!() };
+            let Page::File { folder, name: file, .. } = pick(browse(&root, folder).unwrap(), "file-0") else { panic!() };
             assert_eq!(folder.query, file);
             let Preview::Text(words) = root.inspect(&file).unwrap() else { panic!() };
             assert_eq!(words, project);
@@ -337,7 +357,7 @@ mod tests {
             assert!(clear.query.is_empty());
             let Page::Browse(mut child) = pick(browse(&root, clear).unwrap(), "dir-0") else { panic!() };
             child.query = "δEL".into();
-            assert!(matches!(pick(browse(&root, child).unwrap(), "file-0"), Page::File(_, name, _) if name == "Δelta.txt"));
+            assert!(matches!(pick(browse(&root, child).unwrap(), "file-0"), Page::File { name, .. } if name == "Δelta.txt"));
         }
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -369,7 +389,7 @@ mod tests {
                 Some(Page::Browse(folder)) if folder.extension == "rs" => Some(folder),
                 _ => None,
             }).unwrap();
-            let Page::File(folder, file, _) = pick(browse(&root, folder).unwrap(), "file-0") else { panic!() };
+            let Page::File { folder, name: file, .. } = pick(browse(&root, folder).unwrap(), "file-0") else { panic!() };
             let text = root.inspect(&file).unwrap();
             let rows = preview(&file, text, 0, Page::Browse(folder), true, |_| Page::Retry);
             let Page::Browse(back) = pick(rows, "back") else { panic!() };
@@ -390,14 +410,14 @@ mod tests {
         std::fs::write(&file, "first").unwrap();
         let mut action = pick(browse(&root, Folder::default()).unwrap(), "file-0");
         for text in ["second", "third"] {
-            let Page::File(folder, name, start) = action else { panic!() };
+            let Page::File { folder, name, start, siblings } = action else { panic!() };
             // The panel tool reloads its current page without adding a row to the preview.
             assert!(matches!(root.inspect(&name), Some(Preview::Text(_))));
-            let refresh = Page::File(folder, name.clone(), start);
+            let refresh = Page::File { folder, name: name.clone(), start, siblings };
             std::fs::remove_file(&file).unwrap();
             assert!(root.inspect(&name).is_none());
             action = pick(unavailable(refresh), "retry");
-            assert!(matches!(&action, Page::File(_, target, 0) if target == &name));
+            assert!(matches!(&action, Page::File { name: target, start: 0, .. } if target == &name));
             std::fs::write(&file, text).unwrap();
             assert!(matches!(root.inspect(&name), Some(Preview::Text(value)) if value == text));
         }
@@ -438,7 +458,7 @@ mod tests {
             let directory = path::Directory::project(&base)?;
             let content = reference::inspect(&directory, "review.md")?;
             preview("review.md", content, PAGE, Page::Retry, same_project, |at| {
-                Page::File(Folder::default(), "review.md".into(), at)
+                Page::File { folder: Folder::default(), name: "review.md".into(), start: at, siblings: Vec::new() }
             }).into_iter().find_map(|row| match row.2 {
                 Some(Page::Draft(_, words)) => Some(words),
                 _ => None,

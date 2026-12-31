@@ -41,7 +41,7 @@ enum Page {
     Filter(Folder),
     Find(Folder),
     Task(OperationId, String),
-    File(Folder, String, usize),
+    File { folder: Folder, name: String, start: usize, siblings: Vec<Row> },
     Changes(usize),
     Result(usize, OperationId, String, Option<String>, usize),
     Locations,
@@ -54,14 +54,34 @@ enum Page {
 }
 
 impl Page {
+    fn file(folder: Folder, name: String) -> Self {
+        Self::File { folder, name, start: 0, siblings: Vec::new() }
+    }
+
+    // Only the opened file carries the listing. The actions inside that listing stay shallow,
+    // even after switching files repeatedly or paging through a preview.
+    fn keep_listing(&mut self, current: Option<&Page>, rows: &[Row]) {
+        if let Self::Draft(source, _) = self {
+            return source.keep_listing(current, rows);
+        }
+        let Self::File { siblings, .. } = self else { return };
+        if !siblings.is_empty() { return }
+        match current.map(Page::origin) {
+            Some(Self::Browse(_)) => *siblings = rows.to_vec(),
+            Some(Self::File { siblings: held, .. }) => siblings.clone_from(held),
+            _ => {}
+        }
+    }
+
     fn origin(&self) -> &Page {
         match self {
-            Page::Linked(inner, _) => inner.as_ref(),
+            Page::Linked(inner, _) | Page::Draft(inner, _) => inner.origin(),
             other => other,
         }
     }
 }
 
+#[derive(Clone)]
 struct Row(String, String, Option<Page>);
 
 fn recovery_rows() -> Vec<Row> {
@@ -287,14 +307,16 @@ impl Workspace {
                 match page {
                     Page::Browse(folder) => rows::browse(&held.folder, folder),
                     Page::Filter(folder) => rows::filters(&held.folder, folder),
-                    Page::File(folder, name, start) => {
+                    Page::File { folder, name, start, .. } => {
                         let back = Page::Browse(folder.clone());
                         let file = folder.relative.join(&name);
                         let content = reference::inspect(&held.folder, file.to_str()?)?;
                         let label = held.folder.path().file_name()?.to_str()?;
                         let title = format!("{label} · {}", file.display());
                         let start = rows::linked_offset(&content, line, start);
-                        Some(rows::preview(&title, content, start, back, held.selected == held.current, |at| Page::File(folder.clone(), name.clone(), at)))
+                        Some(rows::preview(&title, content, start, back, held.selected == held.current, |start| Page::File {
+                            folder: folder.clone(), name: name.clone(), start, siblings: Vec::new(),
+                        }))
                     }
                     Page::Changes(offset) => {
                         let book = stores.tasks.read();
@@ -399,10 +421,11 @@ impl Workspace {
         }).detach();
     }
 
-    fn files_action(&mut self, action: Page, window: &mut Window, cx: &mut Context<Self>) {
+    fn files_action(&mut self, mut action: Page, window: &mut Window, cx: &mut Context<Self>) {
         let Some(panel) = self.files.card.assistant.as_mut() else { return };
         let (pane, scope, assistant) = (panel.pane, panel.scope.clone(), panel.owner.clone());
         if self.tabs.get(self.active).is_none_or(|tab| tab.focused != pane) { return }
+        action.keep_listing(panel.page.as_ref(), &panel.rows);
         let picking = panel.locations.take().is_some();
         if picking { window.focus(&self.card_stop_handle("assistant-files-locations", cx), cx); }
         cx.notify();
