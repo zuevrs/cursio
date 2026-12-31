@@ -200,6 +200,7 @@ impl Edit {
 /// The card while it is open.
 pub(super) struct Card {
     activity: ActivityPanel,
+    inbox: InboxPanel,
     focus_prompt: Entity<Field>,
     adding: bool,
     expanded_note: Option<DecisionId>,
@@ -252,6 +253,10 @@ pub(super) struct Card {
 }
 
 impl Card {
+    pub(super) fn inbox_reply_field(&self) -> Option<&Entity<Field>> {
+        self.inbox.reply.as_ref().map(|(_, field)| field)
+    }
+
     fn can_manage(&self) -> bool {
         self.project().is_some() && self.clearing.is_none() && self.edit.is_none() && self.recovery.is_none()
             && self.removing.is_none() && self.choosing.is_none()
@@ -699,6 +704,7 @@ impl Workspace {
         self.assistants.notes.card = Some(Card {
             focus_prompt,
             activity: ActivityPanel::default(),
+            inbox: InboxPanel::default(),
             adding: false,
             expanded_note: None,
             builder: false,
@@ -1282,6 +1288,12 @@ impl Workspace {
         match event.keystroke.key.as_str() {
             "escape" => {
                 cx.stop_propagation();
+                if view == View::Background && let Some(card) = self.assistants.notes.card.as_mut()
+                    && !card.inbox.busy && card.inbox.reply.take().is_some() {
+                    window.focus(&card.focus, cx);
+                    cx.notify();
+                    return;
+                }
                 if view == View::Decisions && let Some(card) = self.assistants.notes.card.as_mut() {
                     if card.adding && !editing {
                         card.adding = false;
@@ -1332,6 +1344,12 @@ impl Workspace {
                 }
             }
             "enter" => {
+                if view == View::Background && self.assistants.notes.card.as_ref().and_then(Card::inbox_reply_field)
+                    .is_some_and(|field| field.read(cx).focus.is_focused(window)) {
+                    // Only the explicit send action can approve a reply.
+                    cx.stop_propagation();
+                    return;
+                }
                 if view == View::Decisions && self.assistants.notes.card.as_ref().is_some_and(|card| card.topics.typing(window, cx)) {
                     cx.stop_propagation();
                     if !event.is_held {
@@ -2467,6 +2485,7 @@ impl Workspace {
         let Some(card) = self.assistants.notes.card.as_mut().filter(|c| c.view == View::Background) else { return };
         card.activity.all = false;
         card.activity.evidence = None;
+        self.refresh_inbox(InboxAction::Load, cx);
         self.refresh_activity();
         if let Some(card) = self.assistants.notes.card.as_ref() {
             let text = card.activity.data.focus.clone();
@@ -2696,6 +2715,7 @@ impl Workspace {
         let panel = &card.activity;
         let board = panel.scope.as_ref().and_then(|scope| panel.data.projects.get(scope));
         let mut out = Vec::new();
+        out.extend(self.inbox_section(card, window, cx));
         let mut pending = self.pending_automation_rows(card, cx);
         if let Some(board) = board {
             if panel.version != self.delegate.task_revision.get() {
@@ -3142,3 +3162,211 @@ impl Workspace {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "assistant_notes_look_tests.rs"]
 mod look_tests;
+
+use crate::assistants::{channels::{self, Admission, ChannelConfig, ReplyPolicy}, inbox::{Inbox, InboundMessage, Status}};
+use super::assistant_share::{can_poll, channel_name, poll_channels, reply_to_channel};
+
+#[derive(Default)]
+struct InboxPanel {
+    rows: Vec<InboundMessage>,
+    busy: bool,
+    notice: Option<Result<String, String>>,
+    reply: Option<(String, Entity<Field>)>,
+    shown: usize,
+}
+
+enum InboxAction {
+    Load,
+    Check,
+    Send { channel: ChannelConfig, message: String, text: String, approved: bool },
+}
+
+pub(super) fn inbox_preview(text: &str) -> String {
+    let clean = channels::scrub(text);
+    let line = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let head = crate::graphemes::head(&line, 160);
+    if head.len() == line.len() { line } else { format!("{head}…") }
+}
+
+pub(super) fn inbox_channel<'a>(channels: &'a [ChannelConfig], message: &InboundMessage) -> Option<&'a ChannelConfig> {
+    if !matches!(message.status, Status::Pending | Status::Routed) { return None }
+    channels.iter().find(|row| row.id == message.channel_id && row.kind == message.kind && row.enabled
+        && row.who_can_ask.admit(&message.sender, &message.chat_id) != Admission::Denied)
+}
+
+fn inbox_status(status: Status) -> &'static str {
+    match status {
+        Status::Pending => tr!("Pending"),
+        Status::Routed => tr!("Routed"),
+        Status::Replied => tr!("Replied"),
+        Status::Dismissed => tr!("Dismissed"),
+    }
+}
+
+impl Workspace {
+    /// Keep disk reads and network calls out of render. A late result belongs
+    /// only to the card which started it, even when the same bot reopens.
+    fn refresh_inbox(&mut self, action: InboxAction, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_mut().filter(|c| c.view == View::Background && !c.inbox.busy) else { return };
+        let Some(one) = card.base.get(&card.id).filter(|one| one.is_active() && one.host.is_empty()) else { return };
+        if self.machine.is_some() { return }
+        let channels = channels::read(one);
+        let id = card.id.clone();
+        let owner = card.focus_prompt.entity_id();
+        let store = self.assistants.store.clone();
+        card.inbox.busy = true;
+        card.inbox.notice = None;
+        cx.spawn(async move |this, cx| {
+            let (rows, notice, sent) = cx.background_executor().spawn(async move {
+                let mut sent = false;
+                let notice = match action {
+                    InboxAction::Load => None,
+                    InboxAction::Check => Some(channels.map_err(|why| why.to_string())
+                        .and_then(|rows| poll_channels(&store, &id, &rows))),
+                    InboxAction::Send { channel, message, text, approved } => {
+                        let result = reply_to_channel(&store, &id, &channel, &message, &text, approved);
+                        sent = result.is_ok();
+                        Some(result.map(|_| tr!("Replied").to_owned()).map_err(|why| why.to_string()))
+                    }
+                };
+                let rows = Inbox::here(&id).read().map(|mut rows| { rows.reverse(); rows });
+                (rows, notice, sent)
+            }).await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(card) = this.assistants.notes.card.as_mut().filter(|c| c.focus_prompt.entity_id() == owner) else { return };
+                let panel = &mut card.inbox;
+                panel.busy = false;
+                panel.notice = notice;
+                if sent { panel.reply = None; }
+                match rows {
+                    Ok(rows) => {
+                        if let Some((id, _)) = &panel.reply {
+                            match rows.iter().position(|row| row.id == *id && matches!(row.status, Status::Pending | Status::Routed)) {
+                                Some(index) => panel.shown = panel.shown.max(index + 1),
+                                None => panel.reply = None,
+                            }
+                        }
+                        panel.rows = rows;
+                    }
+                    Err(why) => panel.notice = Some(Err(why.to_string())),
+                }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    fn inbox_decide(&mut self, message: &str, route: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(card) = self.assistants.notes.card.as_ref().filter(|card| !card.inbox.busy) else { return };
+        let id = card.id.clone();
+        let result = if route {
+            self.tabs.get(self.active).map(|tab| tab.focused)
+                .ok_or_else(|| crate::assistants::Fault::Text(tr!("Open the assistant’s Thread again").into()))
+                .and_then(|pane| self.bot_inbox_route_to_thread(&id, message, pane, window, cx))
+        } else { self.bot_inbox_dismiss(&id, message) };
+        match result {
+            Ok(()) if route => self.leave_assistant_notes(window, cx),
+            Ok(()) => self.refresh_inbox(InboxAction::Load, cx),
+            Err(why) => {
+                if let Some(card) = self.assistants.notes.card.as_mut() { card.inbox.notice = Some(Err(why.to_string())); }
+                cx.notify();
+            }
+        }
+    }
+
+    fn inbox_section(&self, card: &Card, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let one = card.base.get(&card.id).filter(|one| one.is_active() && one.host.is_empty())?;
+        let channels = channels::read(one).unwrap_or_default();
+        let panel = &card.inbox;
+        let pending = panel.rows.iter().filter(|m| m.status == Status::Pending).count();
+        if channels.is_empty() && pending == 0 && panel.notice.is_none() { return None }
+        let theme = self.theme;
+        let mut tools = div().flex().gap(px(design::SM)).items_center()
+            .child(anatomy::sub(theme.text_dim).child(format!("{} · {pending}", tr!("Pending"))));
+        if panel.busy {
+            let status = if panel.reply.is_some() { tr!("Sending…") } else { tr!("Checking…") };
+            tools = tools.child(anatomy::sub(theme.text_dim).child(status));
+        } else if panel.reply.is_some() {
+            tools = tools.child(anatomy::sub(theme.text_dim).child(tr!("Reply")));
+        } else if channels.iter().any(can_poll) {
+            tools = tools.child(self.notes_chip("bot-inbox-check".into(), tr!("Check now"), cx,
+                |this, _, cx| this.refresh_inbox(InboxAction::Check, cx)));
+        } else {
+            tools = tools.child(self.notes_chip("bot-inbox-refresh".into(), tr!("Refresh"), cx,
+                |this, _, cx| this.refresh_inbox(InboxAction::Load, cx)));
+        }
+        let mut rows = Vec::new();
+        if let Some(result) = &panel.notice {
+            let (words, ink) = match result { Ok(words) => (words, theme.text_dim), Err(why) => (why, theme.warn) };
+            rows.push(anatomy::sub(ink).p(px(design::SM)).child(words.clone()).into_any_element());
+        }
+        if panel.rows.is_empty() && !panel.busy && panel.notice.is_none() {
+            rows.push(anatomy::sub(theme.text_dim).p(px(design::MD)).child(tr!("No messages yet")).into_any_element());
+        }
+        let shown = panel.shown.max(5);
+        for (i, message) in panel.rows.iter().take(shown).enumerate() {
+            let mut item = div().flex().flex_col().gap(px(design::XS)).p(px(design::MD))
+                .child(div().flex().items_center().gap(px(design::SM))
+                    .child(anatomy::row_title(&theme, channel_name(message.kind)))
+                    .child(anatomy::sub(theme.text_dim).flex_1().min_w_0().truncate()
+                        .child(tr_f!("From {sender} · Group or DM {chat}", sender = inbox_preview(&message.sender), chat = inbox_preview(&message.chat_id))))
+                    .child(anatomy::sub(theme.text_dim).child(inbox_status(message.status))))
+                .child(anatomy::sub(theme.text).child(inbox_preview(&message.text)));
+            let channel = inbox_channel(&channels, message);
+            if let Some((id, field)) = &panel.reply && id == &message.id && let Some(channel) = channel {
+                if !panel.busy {
+                    let channel = channel.clone();
+                    let approved = channel.who_can_ask.reply_policy == ReplyPolicy::Ask;
+                    let message = id.clone();
+                    let send = self.notes_chip(format!("bot-inbox-send-{i}"), if approved { tr!("Send reply") } else { tr!("Send") }, cx,
+                        move |this, _, cx| {
+                            let Some(card) = this.assistants.notes.card.as_ref() else { return };
+                            let Some((id, field)) = &card.inbox.reply else { return };
+                            if id != &message { return }
+                            let text = field.read(cx).text().trim().to_owned();
+                            if text.is_empty() { return }
+                            this.refresh_inbox(InboxAction::Send { channel: channel.clone(), message: message.clone(), text, approved }, cx);
+                        });
+                    let cancel = self.notes_chip(format!("bot-inbox-cancel-{i}"), tr!("Cancel"), cx, |this, window, cx| {
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            card.inbox.reply = None;
+                            window.focus(&card.focus, cx);
+                            cx.notify();
+                        }
+                    });
+                    item = item.child(div().flex().items_center().gap(px(design::XS))
+                        .child(div().min_w_0().flex_1().child(self.notes_well(field, "bot-inbox-draft", window, cx))).child(cancel).child(send));
+                }
+            } else if !panel.busy && panel.reply.is_none() && matches!(message.status, Status::Pending | Status::Routed) {
+                let mut actions = div().flex().flex_wrap().gap(px(design::XS));
+                if message.status == Status::Pending && channel.is_some() {
+                    let id = message.id.clone();
+                    actions = actions.child(self.notes_chip(format!("bot-inbox-route-{i}"), tr!("Route to Thread"), cx,
+                        move |this, window, cx| this.inbox_decide(&id, true, window, cx)));
+                }
+                if channel.is_some_and(can_poll) {
+                    let id = message.id.clone();
+                    actions = actions.child(self.notes_chip(format!("bot-inbox-reply-{i}"), tr!("Reply"), cx, move |this, window, cx| {
+                        if let Some(card) = this.assistants.notes.card.as_mut() {
+                            let field = cx.new(|cx| Field::new(tr!("Reply"), theme, 13.0, window, cx));
+                            window.focus(&field.read(cx).focus.clone(), cx);
+                            card.inbox.reply = Some((id.clone(), field));
+                            cx.notify();
+                        }
+                    }));
+                }
+                let id = message.id.clone();
+                actions = actions.child(self.notes_chip(format!("bot-inbox-dismiss-{i}"), tr!("Dismiss"), cx,
+                    move |this, window, cx| this.inbox_decide(&id, false, window, cx)));
+                item = item.child(actions);
+            }
+            rows.push(item.into_any_element());
+        }
+        if panel.rows.len() > shown {
+            rows.push(div().p(px(design::SM)).child(self.notes_chip("bot-inbox-more".into(), tr!("Show more"), cx, move |this, _, cx| {
+                if let Some(card) = this.assistants.notes.card.as_mut() { card.inbox.shown = shown + 10; cx.notify(); }
+            })).into_any_element());
+        }
+        Some(anatomy::section(anatomy::caption_with(&theme, tr!("Bot Inbox"), tools), anatomy::rows(&theme, rows)).into_any_element())
+    }
+}

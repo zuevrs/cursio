@@ -6,42 +6,86 @@ use crate::assistant_grants::rule_offer::StandingRuleSummary;
 use crate::assistants::id::ProjectId;
 use crate::chat_ui::RulePresentation;
 
+impl Sheet {
+    pub(in crate::workspace) fn package_owner(&self) -> Option<Option<(AssistantId, u64)>> {
+        if self.tab != Tab::General { return None }
+        match &self.form {
+            Which::New => Some(None),
+            Which::Edit { id, seen } if self.host.is_empty() && self.fields.reach == Reach::Personal
+                && self.fault.is_none() && self.base.get(id).is_some_and(|one| one.host.is_empty() && self.fields.matches_saved(one))
+                => Some(Some((id.clone(), *seen))),
+            _ => None,
+        }
+    }
+
+    pub(super) fn destination_changed(&self) -> bool {
+        matches!(&self.form, Which::Edit { id, .. } if self.base.get(id).is_some_and(|one|
+            self.host != one.host || !self.host.is_empty() && Fields::of(one).folders != self.fields.folders))
+    }
+}
+
 impl Workspace {
-    pub(super) fn bot_computer(&self, sheet: &Sheet, owner: Option<&AssistantId>, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let host = match owner {
-            Some(id) => sheet.base.get(id).map(|one| one.host.as_str()),
-            None => self.machine.as_deref(),
-        }.unwrap_or_default();
-        let name = if host.is_empty() {
-            crate::sidebar::this_mac().to_owned()
-        } else {
-            crate::report::redact(host).replace(char::is_control, " ")
-        };
-        let row = div().flex_none().w_full().flex().gap(px(design::SM)).items_center()
-            .child(anatomy::label(&self.theme, tr!("Computer")))
-            .child(anatomy::sub(self.theme.text_dim).flex_1().min_w_0().truncate().child(name));
-        let Some(id) = owner.cloned() else { return row };
-        let pause = !sheet.paused;
-        let label = if pause { tr!("Pause bot") } else { tr!("Resume bot") };
-        row.child(self.notes_button("assistant-sheet-pause".into(), label, widgets::Kind::Secondary, cx,
-            move |this, window, cx| {
-                this.commit_bot_edit(window, cx);
-                let Some(sheet) = this.assistants.sheet.as_mut() else { return };
-                let Which::Edit { id: current, seen } = &sheet.form else { return };
-                if current != &id || sheet.refused.is_some() || !sheet.base.get(&id).is_some_and(|one| sheet.fields.matches_saved(one)) {
-                    return;
-                }
-                let result = crate::assistant_availability::set_paused(id.as_str(), Some(*seen), pause);
-                sheet.paused = crate::assistant_availability::paused(id.as_str());
-                sheet.fault = result.err();
-                if sheet.fault.is_none() {
-                    this.delegate.forget();
-                    this.mend_waiting_hand_offs();
-                    if !pause { this.keep_triggers_stepped(window, cx); this.refresh_bot_look(id.clone(), cx); }
-                    cx.refresh_windows();
-                }
-                cx.notify();
-            }))
+    pub(super) fn bot_computer(&self, sheet: &Sheet, fixed: bool, ring: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let name = if sheet.host.is_empty() { tr!("On this computer").to_owned() }
+            else { crate::report::redact(&sheet.host).replace(char::is_control, " ") };
+        if fixed {
+            return anatomy::row(&theme, tr!("Computer"), None, anatomy::sub(theme.text_dim).truncate().child(name)).into_any_element();
+        }
+        let pick = controls::chip("bot-computer-pick", name, theme).chevron().on(Tone::Floating)
+            .when(ring, |chip| chip.shadow(controls::focus_ring(&theme)))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.bot_computer_menu(window, cx);
+            }));
+        anatomy::row(&theme, tr!("Computer"), None, probe::named(pick, || "bot-computer-pick".into())).into_any_element()
+    }
+
+    pub(super) fn bot_computer_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_ref() else { return };
+        if !sheet.ring().contains(&Stop::Computer) { return }
+        let editor = sheet.name.entity_id();
+        let hosts: Vec<_> = std::iter::once(String::new()).chain(self.config.machines.iter().map(|m| m.name.clone())).collect();
+        let theme = self.theme;
+        let owner = cx.weak_entity();
+        self.assistant_sheet_go(Stop::Computer, window, cx);
+        let popup = controls::build_menu(window, cx, None, move |menu, _, _| {
+            let mut menu = menu.min_w(px(192.0));
+            for (index, host) in hosts.into_iter().enumerate() {
+                let owner = owner.clone();
+                let label = if host.is_empty() { tr!("On this computer").to_owned() } else { crate::report::redact(&host) };
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label.clone(), Default::default(), true, theme), || format!("bot-computer-{index}"))
+                }).on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        this.close_tab_menu(window, cx);
+                        let Some(sheet) = this.assistants.sheet.as_mut().filter(|s| s.name.entity_id() == editor) else { return };
+                        if sheet.host == host { return }
+                        let saved = match &sheet.form {
+                            Which::Edit { id, .. } => sheet.base.get(id),
+                            Which::New => None,
+                        };
+                        sheet.folder_request.invalidate();
+                        sheet.selection = Default::default();
+                        sheet.fields.folders = draft::folders_for(&host, saved);
+                        sheet.host = host.clone();
+                        sheet.fault = None;
+                        sheet.refused = None;
+                        sheet.pending = None;
+                        if host.is_empty() {
+                            this.commit_bot_edit(window, cx);
+                        } else {
+                            let path = sheet.fields.folders.first().and_then(|path| path.to_str()).unwrap_or_default();
+                            sheet.remote_folder.update(cx, |field, cx| field.preset(path, window, cx));
+                            this.assistant_sheet_go(Stop::RemoteFolder, window, cx);
+                        }
+                        cx.notify();
+                    });
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu("bot-computers", None, window.mouse_position(), popup, window, cx);
     }
 
     pub(super) fn access_rules(&self, owner: &AssistantId, project: &ProjectId) -> Option<Vec<StandingRuleSummary>> {
@@ -134,5 +178,316 @@ impl Workspace {
             if let Some(sheet) = self.assistants.sheet.as_mut() { sheet.connecting = Some(pending); }
         }
         cx.notify();
+    }
+}
+
+use crate::assistants::channels::{self, ChannelConfig, ChannelKind, ReplyPolicy, WhoCanAsk};
+use crate::workspace::assistant_share::{can_poll, channel_name, poll_channels};
+
+#[derive(Default)]
+pub(super) struct ChannelPanel {
+    editor: Option<ChannelEditor>,
+    checking: bool,
+    notice: Option<Result<String, String>>,
+}
+
+impl ChannelPanel {
+    pub(super) fn has_form(&self) -> bool { self.editor.is_some() }
+
+    pub(super) fn finish_first(&mut self) {
+        self.notice = Some(Err(tr!("Save or cancel the channel changes first.").into()));
+    }
+}
+
+struct ChannelEditor {
+    original: ChannelConfig,
+    kind: ChannelKind,
+    label: Entity<Field>,
+    variable: Entity<Field>,
+    endpoint: Entity<Field>,
+    senders: Entity<TextareaState>,
+    chats: Entity<TextareaState>,
+    policy: ReplyPolicy,
+    enabled: bool,
+}
+
+fn identifiers(text: &str) -> Vec<String> {
+    text.split([',', '\r', '\n']).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
+}
+
+pub(super) fn channel_fields(mut row: ChannelConfig, label: &str, variable: &str, endpoint: &str,
+    senders: &str, chats: &str, policy: ReplyPolicy) -> Result<ChannelConfig, crate::assistants::Fault> {
+    let optional = |text: &str| (!text.trim().is_empty()).then(|| text.trim().to_owned());
+    row.label = label.trim().to_owned();
+    row.token_env_var = optional(variable);
+    row.endpoint_url = optional(endpoint);
+    row.who_can_ask = WhoCanAsk { default_deny: true, allow_senders: identifiers(senders),
+        allow_chats: identifiers(chats), reply_policy: policy };
+    row.validate()?;
+    Ok(row)
+}
+
+impl ChannelEditor {
+    fn new(row: ChannelConfig, theme: Theme, window: &mut Window, cx: &mut Context<Workspace>) -> Self {
+        let mut field = |hint: &'static str, text: &str| {
+            let field = cx.new(|cx| Field::new(hint, theme, 13.0, window, cx));
+            field.update(cx, |f, cx| f.preset(text, window, cx));
+            field
+        };
+        let label = field(tr!("Label"), &row.label);
+        let variable = field(tr!("Variable name only"), row.token_env_var.as_deref().unwrap_or_default());
+        let endpoint = field(tr!("Optional"), row.endpoint_url.as_deref().unwrap_or_default());
+        let mut ids = |values: &[String]| {
+            let area = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, 3)
+                .submit_on_enter(false).placeholder(tr!("IDs separated by commas or new lines")));
+            area.update(cx, |input, cx| input.set_value(values.join(", "), window, cx));
+            area
+        };
+        Self { label, variable, endpoint, kind: row.kind, enabled: row.enabled, policy: row.who_can_ask.reply_policy,
+            senders: ids(&row.who_can_ask.allow_senders), chats: ids(&row.who_can_ask.allow_chats), original: row }
+    }
+
+    fn config(&self, cx: &gpui_kit::App) -> Result<ChannelConfig, crate::assistants::Fault> {
+        let mut row = self.original.clone();
+        row.kind = self.kind;
+        row.enabled = self.enabled;
+        channel_fields(row, self.label.read(cx).text(), self.variable.read(cx).text(), self.endpoint.read(cx).text(),
+            &self.senders.read(cx).value(), &self.chats.read(cx).value(), self.policy)
+    }
+}
+
+impl Sheet {
+    fn channel_owner(&self) -> Option<&crate::assistants::record::Assistant> {
+        let Which::Edit { id, seen } = &self.form else { return None };
+        self.base.get(id).filter(|one| self.tab == Tab::Access && one.is_active() && one.host.is_empty() && *seen == one.revision)
+    }
+
+    pub(super) fn close_channel_form(&mut self, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
+        if self.channels.editor.take().is_none() { return false }
+        self.channels.notice = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+        true
+    }
+
+    pub(super) fn channel_tab(&self, backwards: bool, window: &mut Window, cx: &mut Context<Workspace>) {
+        let Some(form) = &self.channels.editor else { return };
+        let fields = [form.label.read(cx).focus.clone(), form.variable.read(cx).focus.clone(), form.endpoint.read(cx).focus.clone(),
+            form.senders.focus_handle(cx), form.chats.focus_handle(cx)];
+        let next = fields.iter().position(|f| f.is_focused(window)).map_or(0, |i|
+            (i + if backwards { fields.len() - 1 } else { 1 }) % fields.len());
+        window.focus(&fields[next], cx);
+    }
+
+    pub(super) fn channel_type(&self, text: &str, window: &mut Window, cx: &mut Context<Workspace>) -> bool {
+        let Some(form) = &self.channels.editor else { return false };
+        for field in [&form.label, &form.variable, &form.endpoint] {
+            if field.read(cx).focus.is_focused(window) {
+                field.update(cx, |f, cx| f.type_text(text, window, cx));
+                return true;
+            }
+        }
+        for area in [&form.senders, &form.chats] {
+            if area.focus_handle(cx).is_focused(window) {
+                area.update(cx, |f, cx| f.replace(text.to_owned(), window, cx));
+                return true;
+            }
+        }
+        false
+    }
+}
+
+pub(super) enum ChannelAction { Save, Enable(String, bool), Remove(String) }
+
+impl Workspace {
+    pub(super) fn edit_channel(&mut self, row: Option<ChannelConfig>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_mut().filter(|s| s.channel_owner().is_some()) else { return };
+        let row = if let Some(row) = row { row } else {
+            // Never reuse a removed channel's inbox identities or polling cursor.
+            let mut nonce = [0; 16];
+            if crate::os_fs::random_bytes(&mut nonce).is_none() {
+                sheet.channels.notice = Some(Err(tr!("Unavailable").into()));
+                cx.notify();
+                return;
+            }
+            ChannelConfig { id: crate::sha256::hex(&nonce), kind: ChannelKind::Telegram, label: String::new(), enabled: false,
+                token_env_var: None, endpoint_url: None, who_can_ask: WhoCanAsk::default() }
+        };
+        let form = ChannelEditor::new(row, self.theme, window, cx);
+        window.focus(&form.label.read(cx).focus.clone(), cx);
+        sheet.channels.editor = Some(form);
+        sheet.channels.notice = None;
+        cx.notify();
+    }
+
+    pub(super) fn change_channel(&mut self, action: ChannelAction, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_mut() else { return };
+        let Some(opened) = sheet.channel_owner().cloned() else { return };
+        let result = (|| {
+            let mut rows = channels::read(&opened)?;
+            match action {
+                ChannelAction::Save => {
+                    let Some(editor) = &sheet.channels.editor else { return Ok(()) };
+                    let row = editor.config(cx)?;
+                    if let Some(old) = rows.iter_mut().find(|old| old.id == row.id) { *old = row; }
+                    else { rows.push(row); }
+                }
+                ChannelAction::Enable(id, on) => {
+                    let Some(row) = rows.iter_mut().find(|row| row.id == id) else { return Ok(()) };
+                    row.enabled = on;
+                }
+                ChannelAction::Remove(id) => rows.retain(|row| row.id != id),
+            }
+            channels::save(&self.assistants.store, &opened, &rows)
+        })();
+        match result {
+            Ok(()) => {
+                sheet.close_channel_form(window, cx);
+                sheet.channels.notice = None;
+                sheet.after_connector_change(&opened, self.assistants.store.inspect());
+                if sheet.base.get(&opened.id) == Some(&opened) {
+                    sheet.channels.notice = Some(Err(tr!("It was changed somewhere else meanwhile: close this and open it again").into()));
+                }
+                self.assistants.forget();
+                cx.refresh_windows();
+            }
+            Err(why) => sheet.channels.notice = Some(Err(fault_words(&why))),
+        }
+        cx.notify();
+    }
+
+    fn check_bot_channels(&mut self, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_mut().filter(|s| !s.channels.checking) else { return };
+        let Some(one) = sheet.channel_owner() else { return };
+        let Ok(rows) = channels::read(one) else { return };
+        let (id, editor) = (one.id.clone(), sheet.name.entity_id());
+        sheet.channels.checking = true;
+        sheet.channels.notice = None;
+        let store = self.assistants.store.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { poll_channels(&store, &id, &rows) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(sheet) = this.assistants.sheet.as_mut().filter(|s| s.name.entity_id() == editor && s.channels.checking) {
+                    sheet.channels.checking = false;
+                    sheet.channels.notice = Some(result);
+                    cx.notify();
+                }
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    pub(super) fn bot_channel_section(&self, sheet: &Sheet, id: &AssistantId, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::Div> {
+        let theme = self.theme;
+        let one = sheet.channel_owner().filter(|one| &one.id == id)?;
+        let panel = &sheet.channels;
+        let mut heading = div().flex().items_center().gap(px(design::XS));
+        let mut content = div().flex().flex_col().gap(px(design::SM));
+        if let Some(form) = &panel.editor {
+            content = content.child(self.channel_form(form, window, cx));
+        } else if let Ok(rows) = channels::read(one) {
+            if panel.checking {
+                heading = heading.child(anatomy::sub(theme.text_dim).child(tr!("Checking…")));
+            } else if rows.iter().any(can_poll) {
+                heading = heading.child(self.notes_chip("bot-channel-check".into(), tr!("Check now"), cx,
+                    |this, _, cx| this.check_bot_channels(cx)));
+            }
+            heading = heading.child(self.notes_chip("bot-channel-add".into(), tr!("Add…"), cx,
+                |this, window, cx| this.edit_channel(None, window, cx)));
+            let mut items = Vec::new();
+            for (i, row) in rows.into_iter().enumerate() {
+                let key = format!("bot-channel-enable-{i}");
+                let id = row.id.clone();
+                let toggle = Switch::new(SharedString::from(key.clone())).small().checked(row.enabled)
+                    .accessibility_label(SharedString::from(row.label.clone()))
+                    .on_click(cx.listener(move |this, on: &bool, window, cx| {
+                        cx.stop_propagation();
+                        this.change_channel(ChannelAction::Enable(id.clone(), *on), window, cx);
+                    }));
+                let remove = row.id.clone();
+                let title = row.label.clone();
+                let policy = if row.who_can_ask.reply_policy == ReplyPolicy::Ask { tr!("Ask") } else { tr!("Auto") };
+                let detail = format!("{} · {policy}", channel_name(row.kind));
+                let actions = div().flex().items_center().gap(px(design::SM))
+                    .child(probe::named(div().child(toggle), move || key))
+                    .child(self.notes_chip(format!("bot-channel-edit-{i}"), tr!("Edit"), cx,
+                        move |this, window, cx| this.edit_channel(Some(row.clone()), window, cx)))
+                    .child(self.notes_chip(format!("bot-channel-remove-{i}"), tr!("Remove"), cx,
+                        move |this, window, cx| this.change_channel(ChannelAction::Remove(remove.clone()), window, cx)));
+                items.push(anatomy::row(&theme, title, Some(detail), actions).into_any_element());
+            }
+            if items.is_empty() {
+                content = content.child(anatomy::footnote(&theme, tr!("Both the sender and the group or DM must be listed.")));
+            } else { content = content.child(anatomy::rows(&theme, items)); }
+        } else {
+            content = content.child(anatomy::sub(theme.warn).child(tr!("Check the server name, command or URL. Use variable names only.")));
+        }
+        if let Some(result) = &panel.notice {
+            let (words, ink) = match result { Ok(words) => (words, theme.text_dim), Err(why) => (why, theme.warn) };
+            content = content.child(anatomy::sub(ink).child(words.clone()));
+        }
+        Some(anatomy::section(anatomy::caption_with(&theme, tr!("Channels"), heading), content))
+    }
+
+    fn channel_form(&self, form: &ChannelEditor, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let mut kinds = div().flex().flex_wrap().gap(px(design::XS)).p(px(design::SM));
+        for (i, kind) in [ChannelKind::Telegram, ChannelKind::Slack, ChannelKind::Discord,
+            ChannelKind::GitHub, ChannelKind::Linear, ChannelKind::Webhook].into_iter().enumerate() {
+            let key = format!("bot-channel-kind-{i}");
+            let chip = controls::chip(SharedString::from(key.clone()), channel_name(kind), theme).on(Tone::Floating)
+                .selected(form.kind == kind).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(form) = this.assistants.sheet.as_mut().and_then(|s| s.channels.editor.as_mut()) {
+                        form.kind = kind;
+                        cx.notify();
+                    }
+                }));
+            kinds = kinds.child(probe::named(chip, move || key));
+        }
+        let toggle = Switch::new("bot-channel-enabled").small().checked(form.enabled).accessibility_label(tr!("Enabled"))
+            .on_click(cx.listener(|this, on: &bool, _, cx| {
+                cx.stop_propagation();
+                if let Some(form) = this.assistants.sheet.as_mut().and_then(|s| s.channels.editor.as_mut()) {
+                    form.enabled = *on;
+                    cx.notify();
+                }
+            }));
+        let mut rows = vec![kinds.into_any_element(),
+            anatomy::row(&theme, tr!("Enabled"), None, probe::named(div().child(toggle), || "bot-channel-enabled".into())).into_any_element()];
+        for (label, field, key) in [(tr!("Label"), &form.label, "bot-channel-label"),
+            (tr!("Token variable"), &form.variable, "bot-channel-variable"), (tr!("Endpoint URL"), &form.endpoint, "bot-channel-endpoint")] {
+            rows.push(anatomy::field_row(&theme, label, div().flex_1().min_w_0().child(self.notes_well(field, key, window, cx))).into_any_element());
+        }
+        rows.push(div().px(px(design::MD)).py(px(design::SM)).child(anatomy::row_title(&theme, tr!("Who can ask")))
+            .child(anatomy::sub(theme.text_dim).child(tr!("Both the sender and the group or DM must be listed."))).into_any_element());
+        for (label, area, key) in [(tr!("Sender IDs"), &form.senders, "bot-channel-senders"), (tr!("Group or DM IDs"), &form.chats, "bot-channel-chats")] {
+            let state = if area.focus_handle(cx).is_focused(window) { FieldState::Focused } else { FieldState::Rest };
+            let well = controls::field_well(&theme, state).id(key).flex_1().min_w_0().h_auto().py(px(design::XS))
+                .child(div().min_w_0().flex_1().whole_letters_of(area)
+                    .child(Textarea::new(area).xsmall().appearance(false).bordered(false).text_size(px(13.0)).line_height(px(18.0))));
+            rows.push(anatomy::field_row(&theme, label, probe::named(well, move || key.into())).into_any_element());
+        }
+        let mut policies = controls::segmented(theme);
+        for (policy, label, key) in [(ReplyPolicy::Ask, tr!("Ask"), "bot-channel-ask"), (ReplyPolicy::Auto, tr!("Auto"), "bot-channel-auto")] {
+            let button = controls::segment(key, label, form.policy == policy, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    if let Some(form) = this.assistants.sheet.as_mut().and_then(|s| s.channels.editor.as_mut()) {
+                        form.policy = policy;
+                        cx.notify();
+                    }
+                }));
+            policies = policies.child(probe::named(button, move || key.into()));
+        }
+        rows.push(anatomy::row(&theme, tr!("Reply policy"), None, policies).into_any_element());
+        let actions = div().flex().justify_end().items_center().gap(px(design::SM)).p(px(design::SM))
+            .child(self.notes_chip("bot-channel-cancel".into(), tr!("Cancel"), cx, |this, window, cx| {
+                if let Some(sheet) = this.assistants.sheet.as_mut() { sheet.close_channel_form(window, cx); }
+            }))
+            .child(self.notes_button("bot-channel-save".into(), tr!("Save"), widgets::Kind::Primary, cx,
+                |this, window, cx| this.change_channel(ChannelAction::Save, window, cx)));
+        rows.push(actions.into_any_element());
+        anatomy::rows(&theme, rows)
     }
 }

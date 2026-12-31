@@ -18,6 +18,8 @@
 //! Opening the form reads the saved assistant. Only a new picker answer needs a directory check before Save.
 
 mod capabilities;
+#[cfg(test)]
+mod w23_ui_tests;
 mod draft;
 mod tabs;
 pub(super) use tabs::{Tab, bot_colour};
@@ -87,6 +89,7 @@ pub(super) enum Typed {
     /// The words that narrow the list of models that is open.
     Search,
     Rules,
+    RemoteFolder,
 }
 
 /// Where the keys are in the sheet: the name and the role have a field, which has the keyboard, and so has the head of a list of models while one is open; at the others the arrows choose.
@@ -106,6 +109,8 @@ pub(super) enum Stop {
     Rules,
     Example(usize),
     Templates,
+    Computer,
+    RemoteFolder,
 }
 
 /// An agent that the sheet offers: the key of its card, its name and, where it is not simply ready, the one word that says how it stands.
@@ -175,6 +180,9 @@ fn instruction_text(value: &str) -> String {
 pub(super) struct Sheet {
     notifications: Option<notices::Draft>,
     tab: Tab,
+    host: String,
+    remote_folder: Entity<Field>,
+    channels: capabilities::ChannelPanel,
     project: Option<crate::assistants::id::ProjectId>,
     access: Option<tabs::AccessView>,
     connecting: Option<gpui_kit::Task<()>>,
@@ -263,7 +271,8 @@ impl Sheet {
         }
         stops.extend([Stop::Agent, Stop::Model]);
         if new || self.fields.reach == Reach::Personal {
-            stops.push(Stop::Projects);
+            stops.push(Stop::Computer);
+            stops.push(if self.host.is_empty() { Stop::Projects } else { Stop::RemoteFolder });
         }
         if new {
             stops.push(Stop::More);
@@ -292,7 +301,7 @@ impl Sheet {
             Stop::Name | Stop::Role => 1,
             Stop::Rules if !new => 1,
             Stop::Agent | Stop::Model => 2,
-            Stop::Projects => 3,
+            Stop::Projects | Stop::RemoteFolder | Stop::Computer => 3,
             Stop::More => 4,
             _ if new => 5,
             _ => 3,
@@ -311,6 +320,7 @@ impl Sheet {
         match stop {
             Stop::Name => Some(&self.name),
             Stop::Role => Some(&self.role),
+            Stop::RemoteFolder => Some(&self.remote_folder),
             // The keyboard is in the head of the list while it is open, and on the line when it is not.
             Stop::Model | Stop::WorksModel if self.open == Some(stop) => Some(&self.search),
             _ => None,
@@ -319,7 +329,7 @@ impl Sheet {
 
     fn in_a_field(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         self.rules.focus_handle(cx).is_focused(window)
-            || [&self.name, &self.role, &self.search].iter().any(|field| field.read(cx).focus.is_focused(window))
+            || [&self.name, &self.role, &self.search, &self.remote_folder].iter().any(|field| field.read(cx).focus.is_focused(window))
     }
 
     /// The agent whose models the line `stop` lists, and the model that is set there: the one it talks with for the first line, and for the second the one that does its work, or the one it talks with
@@ -674,6 +684,8 @@ impl Workspace {
             self.assistant_sheet_go(Stop::Agent, window, cx);
         } else if sheet.ring().contains(&Stop::Projects) {
             self.assistant_sheet_open_list(Stop::Projects, window, cx);
+        } else if sheet.ring().contains(&Stop::RemoteFolder) {
+            self.assistant_sheet_go(Stop::RemoteFolder, window, cx);
         }
     }
 
@@ -770,6 +782,12 @@ impl Workspace {
             }
             field
         };
+        let host = match &form {
+            Which::Edit { id, .. } => base.get(id).map(|one| one.host.clone()).unwrap_or_default(),
+            Which::New => String::new(),
+        };
+        let remote_path = (!host.is_empty()).then(|| fields.folders.first()?.to_str()).flatten().unwrap_or_default();
+        let remote_folder = make(tr!("Type a folder on that computer"), remote_path, window, cx);
         let name = make(tr!("Name"), &fields.name, window, cx);
         let role = make(tr!("What should it do?"), &fields.role, window, cx);
         let rules = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(3, 6)
@@ -789,7 +807,7 @@ impl Workspace {
                 _ => {}
             }
         })];
-        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Search, &search)] {
+        for (which, field) in [(Typed::Name, &name), (Typed::Role, &role), (Typed::Search, &search), (Typed::RemoteFolder, &remote_folder)] {
             typing.push(cx.subscribe_in(field, window, move |this, field, _: &FieldEvent, window, cx| {
                 if this.assistants.sheet.as_ref().is_none_or(|sheet| sheet.name.entity_id() != editor) { return; }
                 let text = field.read(cx).text().to_string();
@@ -797,8 +815,7 @@ impl Workspace {
             }));
         }
         let agents = self.assistant_agents_offered(&[fields.agent.as_str(), fields.works_agent.as_str()]);
-        let allowed_now = fields.folders.clone();
-        let folders = self.assistant_folders_offered(&allowed_now);
+        let folders = self.assistant_folders_offered(if host.is_empty() { &fields.folders } else { &[] });
         let mut fields = fields;
         // A recent or current directory is a suggestion, never a personal grant.
         if matches!(form, Which::New) && fields.agent.is_empty() && !matches!(&start, Start::SharedRole { .. }) {
@@ -841,6 +858,7 @@ impl Workspace {
             .filter(|tie| matches!(&form, Which::Edit { id, .. } if *id == tie.assistant)).map(|tie| tie.project);
         self.assistants.sheet = Some(Sheet {
             tab: Tab::General,
+            host, remote_folder, channels: Default::default(),
             project,
             access: None,
             connecting: None,
@@ -894,6 +912,16 @@ impl Workspace {
     fn assistant_sheet_typed(&mut self, which: Typed, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         match which {
+            Typed::RemoteFolder => {
+                if sheet.host.is_empty() { return }
+                sheet.fields.folders = (!text.is_empty()).then(|| PathBuf::from(text)).into_iter().collect();
+                sheet.fault = None;
+                sheet.refused = None;
+                // Never grant an intermediate path while the user is still typing.
+                sheet.pending = None;
+                cx.notify();
+                return;
+            }
             Typed::Name => sheet.fields.name = text,
             Typed::Role => {
                 sheet.example.edit_role(&sheet.fields.role, &text);
@@ -949,7 +977,7 @@ impl Workspace {
         let multiple = sheet.open == Some(Stop::Projects) && !sheet.one_project();
         if sheet.open.is_some() && !multiple { return }
         sheet.pending = None;
-        if sheet.base.get(id).is_some_and(|one| Fields::of(one) != sheet.fields) {
+        if sheet.base.get(id).is_some_and(|one| one.host != sheet.host || Fields::of(one) != sheet.fields) {
             self.save_assistant_sheet(window, cx);
             if multiple && let Some(sheet) = self.assistants.sheet.as_mut().filter(|sheet| sheet.fault.is_none()) {
                 sheet.open = Some(Stop::Projects);
@@ -959,7 +987,8 @@ impl Workspace {
 
     /// The sheet goes and the keyboard goes back to where it was: the Thread that had it keeps its draft, its selection and its files.
     pub(super) fn leave_assistant_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.assistants.sheet.as_ref().is_some_and(|sheet| sheet.pending.is_some()) {
+        if self.assistants.sheet.as_ref().is_some_and(|sheet| sheet.pending.is_some()
+            || sheet.tab == Tab::General && sheet.fault.is_none() && sheet.destination_changed()) {
             self.commit_bot_edit(window, cx);
             if self.assistants.sheet.as_ref().is_some_and(|s| s.fault.is_some()) { return }
         }
@@ -992,7 +1021,7 @@ impl Workspace {
     /// Tab and Shift-Tab: the next part or the one before.
     fn assistant_sheet_tab(&mut self, backwards: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_ref() else { return };
-        if sheet.tab != Tab::General { return }
+        if sheet.tab == Tab::Access { return sheet.channel_tab(backwards, window, cx) }
         let ring = sheet.ring();
         let at = ring.iter().position(|stop| *stop == sheet.stop).unwrap_or(0);
         let to = if backwards { (at + ring.len() - 1) % ring.len() } else { (at + 1) % ring.len() };
@@ -1008,6 +1037,12 @@ impl Workspace {
         if sheet.cancel_list() {
             let focus = sheet.focus_for(sheet.stop, cx);
             window.focus(&focus, cx);
+        }
+        if let Some(why) = draft::destination_error(&sheet.host, &sheet.fields.folders, &self.config.machines) {
+            sheet.fault = Some(why);
+            sheet.refused = Some(Stop::RemoteFolder);
+            self.assistant_sheet_go(Stop::RemoteFolder, window, cx);
+            return;
         }
         if let Some(missing) = sheet.fields.missing() {
             let (stop, words) = match missing {
@@ -1049,10 +1084,10 @@ impl Workspace {
         }
         let (asked, mut fields) = (sheet.form.clone(), sheet.fields.clone());
         sheet.skills.append_to(&mut fields.conversation_rules);
-        let host = self.machine.clone().unwrap_or_default();
+        let host = sheet.host.clone();
         let skills = sheet.skills.clone();
         let store = &self.assistants.store;
-        match logic::save_with_skills(store, &asked, &fields, &host, |id, name| {
+        match logic::save_on_computer(store, &asked, &fields, &host, |id, name| {
             skills.seed(&crate::assistant_skills::home::Home::new(store, id, name))
         }) {
             Ok(id) => {
@@ -1084,11 +1119,12 @@ impl Workspace {
                                 cx.notify();
                                 return;
                             };
-                            if !fields.matches_saved(one) {
+                            if one.host != host || !fields.matches_saved(one) {
                                 sheet.fault = Some(fault_words(&crate::assistants::Fault::Stale { revision: one.revision }));
                                 cx.notify();
                                 return;
                             }
+                            if sheet.base.get(&id).is_some_and(|old| old.host != host) { sheet.project = None; }
                             sheet.fields = Fields::of(one);
                             sheet.form = Which::Edit { id: id.clone(), seen: one.revision };
                             sheet.base = base;
@@ -1216,7 +1252,10 @@ impl Workspace {
         }
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         let key = event.keystroke.key.as_str();
-        if sheet.tab == Tab::Access && key != "escape" { return }
+        if sheet.tab == Tab::Access {
+            if key != "escape" { return }
+            if sheet.close_channel_form(window, cx) { cx.stop_propagation(); return }
+        }
         if sheet.open == Some(Stop::Projects) && matches!(sheet.form, Which::Edit { .. })
             && sheet.fields.reach == Reach::Project && key != "escape" {
             cx.stop_propagation();
@@ -1248,6 +1287,8 @@ impl Workspace {
                     self.commit_bot_edit(window, cx);
                 } else if !typing && matches!(stop, Stop::Model | Stop::WorksModel | Stop::Agent | Stop::Projects) {
                     self.assistant_sheet_open_list(stop, window, cx);
+                } else if stop == Stop::Computer {
+                    self.bot_computer_menu(window, cx);
                 } else if stop == Stop::Templates {
                     self.assistant_template_menu(window, cx);
                 } else if let Stop::Example(index) = stop {
@@ -1372,6 +1413,7 @@ impl Workspace {
     /// Whether one of the text fields on the sheet took the words of this input event.
     pub(super) fn assistant_sheet_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(sheet) = self.assistants.sheet.as_ref() else { return false };
+        if sheet.tab == Tab::Access { return sheet.channel_type(text, window, cx) }
         if sheet.rules.focus_handle(cx).is_focused(window) {
             sheet.rules.update(cx, |area, cx| area.replace(text.to_owned(), window, cx));
             let text = instruction_text(&sheet.rules.read(cx).value());
@@ -1895,8 +1937,22 @@ impl Workspace {
         let full = (!paths.is_empty()).then(|| paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"));
         let project_pick = self.assistant_pick(Stop::Projects, "assistant-sheet-project-pick", None, project_title.into(),
             full.map(SharedString::from), theme.text, project_list, cx);
-        let project_line = anatomy::row(&theme, tr!("Folder"), project_hint,
-            div().w(px(200.0_f32.min(line_width * 0.55))).flex().child(picker(Stop::Projects, project_pick))).into_any_element();
+        let project_line = if sheet.host.is_empty() {
+            anatomy::row(&theme, tr!("Folder"), project_hint,
+                div().w(px(200.0_f32.min(line_width * 0.55))).flex().child(picker(Stop::Projects, project_pick))).into_any_element()
+        } else if fixed {
+            anatomy::row(&theme, tr!("Folder"), None, anatomy::sub(theme.text_dim).max_w(px(260.0)).truncate()
+                .child(sheet.remote_folder.read(cx).text().to_owned())).into_any_element()
+        } else {
+            let field = self.assistant_well(Stop::RemoteFolder, &sheet.remote_folder, "bot-remote-folder", window, cx);
+            let mut row = div().flex_1().min_w_0().flex().gap(px(design::SM)).items_center().child(field);
+            if editing && sheet.destination_changed() {
+                row = row.child(self.notes_chip("bot-computer-save".into(), tr!("Save"), cx,
+                    |this, window, cx| this.save_assistant_sheet(window, cx)));
+            }
+            line(tr!("Folder"), row.into_any_element())
+        };
+        let computer = self.bot_computer(sheet, fixed, ring(Stop::Computer), cx);
 
         let reach_section = (!editing && sheet.more).then(|| {
             let pick = |reach: Reach, id: &'static str, words: &'static str, cx: &mut Context<Self>| {
@@ -1995,7 +2051,7 @@ impl Workspace {
         };
 
         // What saving would do to what it already has.
-        let consequences = logic::consequences(&sheet.base, &sheet.form, &sheet.fields);
+        let consequences = logic::consequences_on_computer(&sheet.base, &sheet.form, &sheet.fields, &sheet.host);
         let removes_access = consequences.iter().any(|change| matches!(change, Consequence::TakenBack { .. }));
         let changes: Vec<gpui_kit::AnyElement> = consequences.iter()
             .map(|change| note(consequence_words(change), if matches!(change, Consequence::TakenBack { .. }) { theme.warn } else { theme.text_dim }))
@@ -2025,6 +2081,7 @@ impl Workspace {
                 let lines = sheet.began.as_ref().map(|began| anatomy::sub(theme.text_dim).child(began_words(began)));
                 div().flex().items_center().gap(px(design::SM))
                     .child(div().flex_1().min_w_0().child(anatomy::head(&theme, tr!("New bot"), lines)))
+                    .child(self.bot_package_buttons(false, cx))
                     .child(cancel)
             }
         };
@@ -2076,13 +2133,13 @@ impl Workspace {
         if let Which::Edit { id, seen } = &sheet.form {
             body = body.flex_1().gap(px(design::LG));
             if sheet.tab == Tab::Access {
-                body = body.child(self.bot_access(sheet, id, cx));
+                body = body.child(self.bot_access(sheet, id, window, cx));
             } else {
                 let purpose = anatomy::rows(&theme, [line(tr!("What it's for"), role)].into_iter().chain(rules));
                 let agent = anatomy::rows(&theme, [select(Stop::Agent, tr!("Runs on"), agent_line), select(Stop::Model, tr!("Model"), model)]);
                 let warning = sheet.base.get(id).filter(|one| one.bindings.iter().any(|b| b.is_active()))
                     .map(|_| anatomy::footnote(&theme, tr!("Changing agents starts a new Thread. Earlier Threads stay with the previous agent.")));
-                let workspace = anatomy::rows(&theme, [project_line].into_iter().chain(advanced).chain(self.bot_workspace_rows(sheet, id, cx)));
+                let workspace = anatomy::rows(&theme, [computer, project_line].into_iter().chain(advanced).chain([self.bot_pause_row(sheet, id, cx)]));
                 body = body.child(self.bot_identity(sheet, id, *seen, name, cx))
                     .child(anatomy::section(anatomy::caption(&theme, tr!("Purpose")), purpose))
                     .child(anatomy::section(anatomy::caption(&theme, tr!("Agent")), div().flex().flex_col().child(agent).children(warning).children(standing)))
@@ -2117,14 +2174,11 @@ impl Workspace {
                 line(tr!("Skills"), row.flex_1().min_w_0().into_any_element())
             }));
             options.extend(advanced);
-            if sheet.more {
-                options.push(self.bot_computer(sheet, None, cx).min_h(px(36.0)).px(px(design::MD)).into_any_element());
-            }
             body = body.gap(px(design::LG)).children(examples)
                 .child(anatomy::section(anatomy::caption(&theme, tr!("Purpose")),
                     anatomy::rows(&theme, [line(tr!("Name"), name), line(tr!("What it's for"), role)])))
                 .child(anatomy::section(anatomy::caption(&theme, tr!("Agent")), pair))
-                .child(anatomy::section(workspace_caption, anatomy::group(&theme).child(project_line)))
+                .child(anatomy::section(workspace_caption, anatomy::rows(&theme, [computer, project_line])))
                 .child(more).children(sheet.more.then(|| anatomy::rows(&theme, options))).children(changes);
             footer = Some(anatomy::foot([
                     div().flex_1().min_w_0().children(fault).when(removes_access, |foot| {
@@ -2388,7 +2442,7 @@ impl Workspace {
     fn assistant_sheet_take_folders(&mut self, owner: gpui_kit::EntityId, folders: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
         // The native picker can return after another assistant has opened its own form.
-        if sheet.name.entity_id() != owner {
+        if sheet.name.entity_id() != owner || !sheet.host.is_empty() {
             return;
         }
         // Validate the complete selection before mutating the draft, even if a folder vanished.

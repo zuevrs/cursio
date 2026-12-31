@@ -121,7 +121,7 @@ impl Fields {
             works_agent: works.map(|seat| seat.agent.clone()).unwrap_or_default(),
             works_model: works.and_then(|seat| seat.model.clone()).unwrap_or_default(),
             // The folder of its own that a personal assistant works in where it has no Project (`settle_home`) is no Project that a person named: the sheet does not show it.
-            folders: one.allowed.iter().filter(|allowed| !is_home(&allowed.root)).map(|allowed| PathBuf::from(&allowed.root)).collect(),
+            folders: one.allowed.iter().filter(|allowed| !one.host.is_empty() || !is_home(&allowed.root)).map(|allowed| PathBuf::from(&allowed.root)).collect(),
         }
     }
 
@@ -169,6 +169,12 @@ impl Fields {
 
     /// The Projects of the folders, each made from the folder as it is NOW (`boundary::grant`): the same Project named twice is one.
     fn grants(&self, host: &str, now: u64) -> Result<Vec<Allowed>, Fault> {
+        if !host.is_empty() {
+            let bad = || Fault::Text(super::remote::RemoteFault::NoRemoteFolder.to_string());
+            let [folder] = self.folders.as_slice() else { return Err(bad()) };
+            let root = folder.to_str().filter(|path| valid_remote_folder(path)).ok_or_else(bad)?;
+            return Ok(vec![Allowed { project: super::id::ProjectId::of(host, folder), root: root.into(), folder: None, since: now }]);
+        }
         let mut made: Vec<Allowed> = Vec::new();
         for folder in &self.folders {
             let one = boundary::grant(host, folder, now).map_err(Fault::Place)?;
@@ -199,6 +205,12 @@ impl Fields {
     }
 }
 
+/// Match remote::plan_remote without interpreting a Unix path on the local filesystem.
+pub fn valid_remote_folder(path: &str) -> bool {
+    path.starts_with('/') && path.len() <= 4096 && !path.contains('\\') && !path.chars().any(char::is_control)
+        && !path[1..].split('/').any(|part| matches!(part, "" | "." | ".."))
+}
+
 /// Saves what the sheet holds: a new assistant (`Form::New`), or the changes to the one that the sheet was opened for, from the revision it was opened at. All of it is written at once or none
 /// of it is. Says the assistant.
 pub fn save(store: &Store, form: &Form, fields: &Fields, host: &str) -> Result<AssistantId, Fault> {
@@ -213,8 +225,34 @@ pub fn save_for_open(store: &Store, form: &Form, fields: &Fields, host: &str) ->
 
 pub fn save_with_skills(store: &Store, form: &Form, fields: &Fields, host: &str,
     seed: impl FnOnce(&AssistantId, &str) -> std::io::Result<()>) -> Result<AssistantId, Fault> {
+    save_on_computer(store, form, fields, host, seed)
+}
+
+/// Change the destination and grants in the same transaction. Revoke even the
+/// private home before changing host so bindings and pending work lose access.
+pub fn save_on_computer(store: &Store, form: &Form, fields: &Fields, host: &str,
+    seed: impl FnOnce(&AssistantId, &str) -> std::io::Result<()>) -> Result<AssistantId, Fault> {
+    if names::line(host, "Computer's name", true)? != host {
+        return Err(Fault::Text(super::remote::RemoteFault::UnconfiguredMachine.to_string()));
+    }
     store.change(|snapshot, now| {
-        let (id, revision) = apply_form(snapshot, form, fields, host, now)?;
+        let mut form = form.clone();
+        if let Form::Edit { id, seen } = &mut form {
+            let before = snapshot.open_for_change(id, *seen)?;
+            if before.host != host {
+                if before.scope != Scope::Personal { return Err(Fault::Scope("a Project's assistant keeps its Project")) }
+                for place in before.allowed.clone() {
+                    snapshot.revoke(id, *seen, &place.project, now)?;
+                    *seen = revision_of(snapshot, id, *seen);
+                }
+                let one = snapshot.open_for_change(id, *seen)?;
+                one.host = host.to_owned();
+                one.revision += 1;
+                one.changed = now;
+                *seen = one.revision;
+            }
+        }
+        let (id, revision) = apply_form(snapshot, &form, fields, host, now)?;
         let one = snapshot.get(&id).ok_or_else(|| Fault::Unknown(id.clone()))?;
         if matches!(form, Form::New) {
             seed(&id, &one.name).map_err(|error| Fault::Home(crate::io_words::why(&error)))?;
@@ -330,10 +368,13 @@ fn change(snapshot: &mut Snapshot, id: &AssistantId, seen: u64, fields: &Fields,
     }
     snapshot.edit(id, Edit { role: Some(fields.role.clone()), talks: Some(talks), works: Some(works) }, at, now)?;
     at = revision_of(snapshot, id, at);
+    if !before.host.is_empty() && before.scope.project().is_some_and(|id| &wanted[0].project != id) {
+        return Err(Fault::Scope("a Project's assistant keeps its Project"));
+    }
     if before.scope == Scope::Personal {
         for have in &before.allowed {
             // Its folder of its own is no Project that the sheet shows or the person named: a change of the Projects leaves it, and with it what is tied to it.
-            if is_home(&have.root) {
+            if before.host.is_empty() && is_home(&have.root) {
                 continue;
             }
             if !wanted.iter().any(|want| want.project == have.project) {
@@ -377,6 +418,12 @@ fn conversations(one: &Assistant, part: Option<Part>, project: Option<&super::id
 pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Consequence> {
     let Form::Edit { id, .. } = form else { return Vec::new() };
     let Some(one) = snapshot.get(id) else { return Vec::new() };
+    consequences_on_computer(snapshot, form, fields, &one.host)
+}
+
+pub fn consequences_on_computer(snapshot: &Snapshot, form: &Form, fields: &Fields, host: &str) -> Vec<Consequence> {
+    let Form::Edit { id, .. } = form else { return Vec::new() };
+    let Some(one) = snapshot.get(id) else { return Vec::new() };
     let mut said = Vec::new();
     if names::clean(&fields.name).is_ok_and(|name| name != one.name) {
         said.push(Consequence::Renamed { was: one.name.clone() });
@@ -396,7 +443,9 @@ pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Co
         }
     }
     if one.scope == Scope::Personal {
-        let wanted: Vec<_> = fields.folders.iter().filter_map(|folder| boundary::grant(&one.host, folder, 0).ok()).collect();
+        let wanted = if host.is_empty() {
+            fields.folders.iter().filter_map(|folder| boundary::grant("", folder, 0).ok()).collect()
+        } else { fields.grants(host, 0).unwrap_or_default() };
         for have in one.allowed.iter().filter(|have| !is_home(&have.root)) {
             if !wanted.iter().any(|want| want.project == have.project) {
                 said.push(Consequence::TakenBack { root: have.root.clone(), conversations: conversations(one, None, Some(&have.project)) });
@@ -414,6 +463,58 @@ pub fn consequences(snapshot: &Snapshot, form: &Form, fields: &Fields) -> Vec<Co
 #[cfg(test)]
 mod draft_tests {
     use super::*;
+
+    #[test]
+    fn switch_computer_replaces_grants_atomically_and_preserves_revision_checks() {
+        use super::super::fixtures::{place, store_at};
+        let store = store_at(&place("sheet-switch"));
+        let mut fields = Fields::empty(Reach::Personal, None);
+        fields.name = "Cedar".into();
+        fields.agent = "claude".into();
+        let id = save_for_open(&store, &Form::New, &fields, "").unwrap();
+        let current = || store.read().get(&id).unwrap().clone();
+        let edit = || Form::Edit { id: id.clone(), seen: current().revision };
+        let local = current();
+        assert!(is_home(&local.allowed[0].root));
+        let original = edit();
+        for path in ["/", "/srv//a", "relative", "/tmp/..", "/a/.", "/srv/a/", "/a\nb", "/a\\b"] {
+            fields.folders = vec![path.into()];
+            assert!(save_on_computer(&store, &original, &fields, "Lab", |_, _| Ok(())).is_err());
+            assert_eq!(current(), local);
+        }
+        fields.folders = vec!["/srv/remote only".into()];
+        save_on_computer(&store, &original, &fields, "Lab", |_, _| Ok(())).unwrap();
+        let remote = current();
+        assert_eq!(remote.host, "Lab");
+        assert_eq!(remote.allowed.len(), 1);
+        assert!(remote.allowed[0].folder.is_none());
+        assert_eq!(remote.allowed[0].project, super::super::id::ProjectId::of("Lab", &fields.folders[0]));
+        assert!(remote.last_withdrawal().is_some());
+        fields.folders.clear();
+        assert!(matches!(save_on_computer(&store, &original, &fields, "", |_, _| Ok(())), Err(Fault::Stale { .. })));
+        save_on_computer(&store, &edit(), &fields, "", |_, _| Ok(())).unwrap();
+        assert_eq!(current().host, "");
+        assert_eq!(current().allowed.len(), 1);
+        assert!(is_home(&current().allowed[0].root));
+    }
+
+    #[test]
+    fn a_remote_project_cannot_move_or_gain_another_grant() {
+        use super::super::fixtures::{place, store_at};
+        let store = store_at(&place("sheet-fixed"));
+        let mut fields = Fields::empty(Reach::Project, Some("/srv/work".into()));
+        fields.name = "Cedar".into();
+        fields.agent = "claude".into();
+        let id = save_on_computer(&store, &Form::New, &fields, "Lab", |_, _| Ok(())).unwrap();
+        let before = store.read().get(&id).unwrap().clone();
+        let edit = Form::Edit { id: id.clone(), seen: before.revision };
+        assert!(save_on_computer(&store, &edit, &fields, "West", |_, _| Ok(())).is_err());
+        fields.folders.push("/srv/other".into());
+        assert!(save_on_computer(&store, &edit, &fields, "Lab", |_, _| Ok(())).is_err());
+        fields.folders.remove(0);
+        assert!(save_on_computer(&store, &edit, &fields, "Lab", |_, _| Ok(())).is_err());
+        assert_eq!(store.read().get(&id), Some(&before));
+    }
 
     #[test]
     fn edit_both_seats_and_reject_a_concurrent_draft() {

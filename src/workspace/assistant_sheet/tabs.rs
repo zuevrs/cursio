@@ -153,6 +153,13 @@ impl Workspace {
         }
         let Some(sheet) = self.assistants.sheet.as_ref() else { return };
         if !matches!(&sheet.form, Which::Edit { id: owner, .. } if owner == id) { return }
+        if sheet.channels.has_form() {
+            if let Some(sheet) = self.assistants.sheet.as_mut() {
+                sheet.channels.finish_first();
+                cx.notify();
+            }
+            return;
+        }
         self.assistant_sheet_put_list_away(window, cx);
         self.commit_bot_edit(window, cx);
         let Some(sheet) = self.assistants.sheet.as_mut() else { return };
@@ -164,6 +171,7 @@ impl Workspace {
             if self.assistants.notes.card.is_some() { self.assistants.sheet = None; }
             return;
         }
+        sheet.channels = Default::default();
         sheet.tab = page;
         sheet.access = None;
         sheet.connecting = None;
@@ -223,16 +231,29 @@ impl Workspace {
         div().flex_none().flex().items_center().gap(px(design::MD))
             .child(probe::named(avatar, || "assistant-sheet-avatar".into()))
             .child(name)
+            .when(sheet.host.is_empty() && sheet.fields.reach == Reach::Personal, |row| row.child(self.bot_package_buttons(true, cx)))
     }
 
-    pub(super) fn bot_workspace_rows(&self, sheet: &Sheet, id: &AssistantId, cx: &mut Context<Self>) -> [gpui_kit::AnyElement; 2] {
-        let host = sheet.base.get(id).map(|one| one.host.as_str()).unwrap_or_default();
-        let name = if host.is_empty() { crate::sidebar::this_mac().to_owned() }
-            else { crate::report::redact(host).replace(char::is_control, " ") };
+    pub(super) fn bot_package_buttons(&self, export: bool, cx: &mut Context<Self>) -> gpui_kit::Div {
+        div().flex().flex_none().items_center().gap(px(design::XS))
+            .when(export, |row| row.child(self.notes_chip("bot-export-package".into(), tr!("Export…"), cx,
+                |this, window, cx| {
+                    this.commit_bot_edit(window, cx);
+                    this.bot_package(true, window, cx);
+                })))
+            .child(self.notes_chip("bot-import-package".into(), tr!("Import…"), cx,
+                |this, window, cx| {
+                    this.commit_bot_edit(window, cx);
+                    this.bot_package(false, window, cx);
+                }))
+    }
+
+    pub(super) fn bot_pause_row(&self, sheet: &Sheet, id: &AssistantId, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let owner = id.clone();
         let key = "assistant-sheet-pause";
         let label = tr!("Pause bot");
-        let toggle = Switch::new(key).small().checked(sheet.paused).accessibility_label(label)
+        let toggle = Switch::new(key).small().checked(sheet.paused)
+            .accessibility_label(if sheet.paused { tr!("Resume bot") } else { label })
             .on_click(cx.listener(move |this, next: &bool, window, cx| {
                 cx.stop_propagation();
                 this.commit_bot_edit(window, cx);
@@ -252,10 +273,7 @@ impl Workspace {
                 }
                 cx.notify();
             }));
-        [
-            anatomy::row(&self.theme, tr!("Computer"), None, anatomy::sub(self.theme.text_dim).max_w(px(200.0)).truncate().child(name)).into_any_element(),
-            anatomy::row(&self.theme, label, None, probe::named(div().child(toggle), move || key.into())).into_any_element(),
-        ]
+        anatomy::row(&self.theme, label, None, probe::named(div().child(toggle), move || key.into())).into_any_element()
     }
 
     pub(in crate::workspace) fn bot_navigation(&self, row: Stateful<gpui_kit::Div>, key: &'static str, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -263,7 +281,7 @@ impl Workspace {
         probe::named(controls::key_stop(row, &handle, key, &self.theme), move || key.into()).into_any_element()
     }
 
-    pub(super) fn bot_access(&self, sheet: &Sheet, id: &AssistantId, cx: &mut Context<Self>) -> gpui_kit::Div {
+    pub(super) fn bot_access(&self, sheet: &Sheet, id: &AssistantId, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         let source = self.current_access(id, cx);
         let labels = [tr!("Ask"), tr!("Auto"), tr!("Full")];
@@ -419,6 +437,7 @@ impl Workspace {
         }, cx));
         div().flex().flex_col().w_full().flex_none().gap(px(design::LG)).text_size(px(13.0)).text_color(theme.text)
             .child(anatomy::rows(&theme, permission))
+            .children(self.bot_channel_section(sheet, id, window, cx))
             .child(anatomy::section(heading, anatomy::rows(&theme, skills)))
             .child(anatomy::section(anatomy::caption(&theme, tr!("Tools & context")), tools))
             .children(notifications.map(|rows| anatomy::section(anatomy::caption(&theme, tr!("Notifications")), rows)))

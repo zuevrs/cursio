@@ -76,6 +76,12 @@ fn field_action(index: usize, included: bool) -> (&'static str, &'static str) {
 #[derive(Clone, Copy)]
 enum Direction { Export, Import }
 
+#[derive(Clone)]
+enum Source {
+    Thread(PaneId, AssistantId),
+    General(gpui_kit::EntityId, Option<(AssistantId, u64)>),
+}
+
 enum Step {
     Choose,
     ExportPackage,
@@ -103,24 +109,48 @@ fn name_taken(snapshot: &crate::assistants::snapshot::Snapshot, candidate: &str)
 impl Workspace {
     pub(super) fn assistant_share(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(tie) = self.space_tie(pane, cx) {
-            self.share_step(pane, &tie.assistant, Step::Choose, window, cx);
+            self.share_step(Source::Thread(pane, tie.assistant.clone()), Step::Choose, window, cx);
         }
     }
 
-    fn share_step(&mut self, pane: PaneId, owner: &AssistantId, step: Step, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn bot_package(&mut self, export: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(sheet) = self.assistants.sheet.as_ref() else { return };
+        let Some(owner) = sheet.package_owner() else { return };
+        if export && owner.is_none() { return }
+        let source = Source::General(sheet.name.entity_id(), owner);
+        self.share_step(source, if export { Step::ExportPackage } else { Step::ImportPackage }, window, cx);
+    }
+
+    fn share_step(&mut self, source: Source, step: Step, window: &mut Window, cx: &mut Context<Self>) {
         let snapshot = self.assistants.store.read();
-        let Some(one) = snapshot.get(owner).filter(|one| one.is_active() && matches!(one.scope, Scope::Personal)
-            && snapshot.unread().is_empty() && one.host.is_empty()
-            && self.tabs.get(self.active).is_some_and(|tab| tab.focused == pane)
-            && self.tie_of_pane(pane, &snapshot, cx).is_some_and(|tie| &tie.assistant == owner && tie.host.is_empty()
-                && tie.agent == one.talks.agent)) else {
-            self.say_here(tr!("Open a personal assistant to share a template").to_string(), true, cx);
-            return;
+        let personal = |id: &AssistantId| snapshot.get(id).filter(|one| one.is_active() && matches!(one.scope, Scope::Personal)
+            && snapshot.unread().is_empty() && one.host.is_empty());
+        let one = match &source {
+            Source::Thread(pane, owner) => {
+                let Some(one) = personal(owner).filter(|one| self.tabs.get(self.active).is_some_and(|tab| tab.focused == *pane)
+                    && self.tie_of_pane(*pane, &snapshot, cx).is_some_and(|tie| &tie.assistant == owner && tie.host.is_empty()
+                        && tie.agent == one.talks.agent)) else {
+                    self.say_here(tr!("Open a personal assistant to share a template").to_string(), true, cx);
+                    return;
+                };
+                Some(one)
+            }
+            Source::General(editor, owner) => {
+                if self.machine.is_some() || !self.assistants.sheet.as_ref().is_some_and(|sheet|
+                    sheet.name.entity_id() == *editor && sheet.package_owner().as_ref() == Some(owner)) { return }
+                if let Some((id, revision)) = owner {
+                    let Some(one) = personal(id).filter(|one| one.revision == *revision) else {
+                        self.say_here(tr!("Assistant changed. Preview the template again.").into(), true, cx);
+                        return;
+                    };
+                    Some(one)
+                } else { None }
+            }
         };
-        let current = || Words {
+        let current = || one.map_or_else(Words::default, |one| Words {
             agent: if codec::portable(&one.talks.agent) { one.talks.agent.clone() } else { String::new() },
             name: one.name.clone(), role: one.role.clone(), instructions: one.conversation_rules.clone(),
-        };
+        });
         let mut rows = Vec::new();
         let mut preview = Vec::new();
         let labels = [tr!("Name"), tr!("Role"), tr!("Instructions")];
@@ -149,7 +179,7 @@ impl Workspace {
                 rows.push(("assistant-export-package", tr!("Export…"), Step::ExportPackage));
                 rows.push(("assistant-import-package", tr!("Import…"), Step::ImportPackage));
                 #[cfg(not(test))]
-                if self.bot_channels(owner).is_ok_and(|rows| rows.iter().any(|c| c.enabled
+                if let Some(one) = one && self.bot_channels(&one.id).is_ok_and(|rows| rows.iter().any(|c| c.enabled
                     && c.kind == crate::assistants::channels::ChannelKind::Telegram)) {
                     rows.push(("assistant-check-telegram", tr!("Check"), Step::Telegram));
                 }
@@ -159,16 +189,15 @@ impl Workspace {
                 tr!("Local assistant template")
             }
             #[cfg(not(test))]
-            Step::Telegram => return self.check_telegram(owner.clone(), cx),
+            Step::Telegram => { if let Some(one) = one { self.check_telegram(one.id.clone(), cx); } return }
             Step::ImportPackage | Step::ExportPackage => {
                 let importing = matches!(step, Step::ImportPackage);
                 let picker = importing.then(|| cx.prompt_for_paths(gpui_kit::PathPromptOptions {
                     files: true, directories: false, multiple: false, prompt: Some(tr!("Import").into()),
                 }));
-                let owner = owner.clone();
-                let avatar = super::assistant_identity::avatar(owner.as_str());
+                let avatar = one.and_then(|one| super::assistant_identity::avatar(one.id.as_str()));
                 let store = self.assistants.store.clone();
-                let one = one.clone();
+                let one = one.cloned();
                 cx.spawn_in(window, async move |this, cx| {
                     let path = if let Some(picker) = picker {
                         let Ok(Ok(Some(paths))) = picker.await else { return };
@@ -179,11 +208,11 @@ impl Workspace {
                         if let Some(path) = path {
                             read_package(&path).map(|p| (p, Direction::Import))
                         } else {
-                            prepare_package(&store, &one, avatar).map(|p| (p, Direction::Export))
+                            prepare_package(&store, &one.ok_or(Fault::NoId)?, avatar).map(|p| (p, Direction::Export))
                         }
                     }).await;
                     let _ = this.update_in(cx, |this, window, cx| match result {
-                        Ok((pkg, direction)) => this.share_step(pane, &owner, Step::ReviewPackage(Box::new(pkg), direction), window, cx),
+                        Ok((pkg, direction)) => this.share_step(source, Step::ReviewPackage(Box::new(pkg), direction), window, cx),
                         Err(why) => this.say_here(why.to_string(), true, cx),
                     });
                 }).detach();
@@ -255,7 +284,7 @@ impl Workspace {
                 let clipboard = cx.read_from_clipboard().and_then(|clip| clip.text()).unwrap_or_default();
                 let item = Item::parse(&clipboard).filter(Item::ready);
                 let Some(item) = item else {
-                    self.share_step(pane, owner, Step::Choose, window, cx);
+                    self.share_step(source, Step::Choose, window, cx);
                     let reason = if codec::unsupported(&clipboard) {
                         tr!("Unsupported template version. Ask for a compatible copy.")
                     } else {
@@ -264,11 +293,11 @@ impl Workspace {
                     self.say_here(reason.to_string(), true, cx);
                     return;
                 };
-                return self.share_step(pane, owner, Step::Import(Review::new(clipboard, item.words())), window, cx);
+                return self.share_step(source, Step::Import(Review::new(clipboard, item.words())), window, cx);
             }
             Step::Import(ref review) => {
                 if !codec::still_current(Some(&review.original), cx.read_from_clipboard().and_then(|clip| clip.text()).as_deref()) {
-                    self.share_step(pane, owner, Step::Choose, window, cx);
+                    self.share_step(source, Step::Choose, window, cx);
                     self.say_here(tr!("Clipboard changed. Review the template again.").to_string(), true, cx);
                     return;
                 }
@@ -372,7 +401,7 @@ impl Workspace {
             Step::Draft(ref item) | Step::Clear(ref item) => {
                 let clipboard = cx.read_from_clipboard().and_then(|clip| clip.text());
                 if !codec::still_current(Some(&item.original), clipboard.as_deref()) {
-                    self.share_step(pane, owner, Step::Choose, window, cx);
+                    self.share_step(source, Step::Choose, window, cx);
                     self.say_here(tr!("Clipboard changed. Review the template again.").to_string(), true, cx);
                     return;
                 }
@@ -390,21 +419,20 @@ impl Workspace {
                 if !item.selected.agent.is_empty() && !offered {
                     let mut updated = item.clone();
                     updated.selected.agent.clear();
-                    return self.share_step(pane, owner, Step::Import(updated), window, cx);
+                    return self.share_step(source, Step::Import(updated), window, cx);
                 }
                 let Some(Words { agent, name, role, instructions }) = item.draft(clipboard.as_deref(), taken, offered) else {
-                    return self.share_step(pane, owner, Step::Import(item.clone()), window, cx);
+                    return self.share_step(source, Step::Import(item.clone()), window, cx);
                 };
                 return self.open_shared_role(agent, name, role, instructions, window, cx);
             }
         };
-        if !matches!(step, Step::Choose) {
+        if matches!(source, Source::Thread(..)) && !matches!(step, Step::Choose) {
             rows.push(("assistant-share-back", tr!("Back"), Step::Choose));
         }
         let theme = self.theme;
         let here = cx.entity().downgrade();
-        let revision = one.revision;
-        let id = owner.clone();
+        let revision = one.map(|one| (one.id.clone(), one.revision));
         let at = window.mouse_position();
         let (actions, steps): (Vec<_>, Vec<_>) = rows.into_iter().map(|(name, label, step)| {
             let text = match &step {
@@ -429,7 +457,8 @@ impl Workspace {
             menu = menu.separator();
             for (index, (name, label)) in actions.into_iter().enumerate() {
                 let here = here.clone();
-                let id = id.clone();
+                let source = source.clone();
+                let revision = revision.clone();
                 let pending = pending.clone();
                 let focus = menu.focus_handle(menu_cx);
                 menu = menu.item(controls::menu_item(move |_, _| {
@@ -442,13 +471,13 @@ impl Workspace {
                         let Some(next) = pending.take().and_then(|steps| steps.into_iter().nth(index)) else { return };
                         this.close_tab_menu(window, cx);
                         if matches!(&next, Step::Export(Item::Custom(_)) | Step::Copy(Item::Custom(_)) | Step::Draft(_) | Step::ExportPackage | Step::SavePackage(_))
-                            && !this.assistants.store.read().get(&id).is_some_and(|one| one.revision == revision)
+                            && !revision.as_ref().is_some_and(|(id, rev)| this.assistants.store.read().get(id).is_some_and(|one| one.revision == *rev))
                         {
-                            this.share_step(pane, &id, Step::Choose, window, cx);
+                            if matches!(source, Source::Thread(..)) { this.share_step(source.clone(), Step::Choose, window, cx); }
                             this.say_here(tr!("Assistant changed. Preview the template again.").to_string(), true, cx);
                             return;
                         }
-                        this.share_step(pane, &id, next, window, cx);
+                        this.share_step(source.clone(), next, window, cx);
                     }).ok();
                 }));
             }
@@ -590,4 +619,53 @@ mod tests {
             assert_eq!(Item::parse(&item.line()).unwrap().words().role, item.role());
         }
     }
+}
+
+use crate::assistants::{channels::{ChannelConfig, ChannelKind}, store::Store};
+
+pub(super) fn channel_name(kind: ChannelKind) -> &'static str {
+    match kind {
+        ChannelKind::Telegram => tr!("Telegram"),
+        ChannelKind::Slack => tr!("Slack"),
+        ChannelKind::Discord => tr!("Discord"),
+        ChannelKind::GitHub => tr!("GitHub"),
+        ChannelKind::Linear => tr!("Linear"),
+        ChannelKind::Webhook => tr!("Webhook"),
+    }
+}
+
+pub(super) fn can_poll(channel: &ChannelConfig) -> bool {
+    channel.enabled && channel.kind == ChannelKind::Telegram
+}
+
+/// A failed account must not prevent another account's messages from arriving.
+#[cfg(not(test))]
+pub(super) fn poll_channels(store: &Store, id: &AssistantId, rows: &[ChannelConfig]) -> Result<String, String> {
+    let mut total = 0;
+    let mut error = None;
+    for channel in rows.iter().filter(|row| can_poll(row)) {
+        match channels::poll(store, id, channel) {
+            Ok(count) => total += count,
+            Err(why) => error = Some(format!("{} · {why}", channel.label)),
+        }
+    }
+    error.map_or_else(|| Ok(format!("{} · {total}", tr!("Messages"))), Err)
+}
+
+#[cfg(not(test))]
+pub(super) fn reply_to_channel(store: &Store, id: &AssistantId, channel: &ChannelConfig,
+    message: &str, body: &str, approved: bool) -> Result<(), Fault> {
+    channels::send_reply(store, id, channel, message, body, approved)
+}
+
+// Production transports are absent from desktop tests.
+#[cfg(test)]
+pub(super) fn poll_channels(_: &Store, _: &AssistantId, _: &[ChannelConfig]) -> Result<String, String> {
+    Err(tr!("Unavailable").into())
+}
+
+#[cfg(test)]
+pub(super) fn reply_to_channel(_: &Store, _: &AssistantId, _: &ChannelConfig,
+    _: &str, _: &str, _: bool) -> Result<(), Fault> {
+    Err(Fault::Text(tr!("Unavailable").into()))
 }

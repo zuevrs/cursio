@@ -13839,3 +13839,28 @@ Add…	Добавить…
 SOUL.md	SOUL.md
 Personality and standing rules	Характер и постоянные правила
 Notify me	Уведомлять меня
+Channels	Каналы
+Who can ask	Кто может обращаться
+Both the sender and the group or DM must be listed.	Укажите и отправителя, и группу или личную беседу.
+Telegram	Telegram
+Slack	Slack
+Discord	Discord
+GitHub	GitHub
+Linear	Linear
+Webhook	Вебхук
+Label	Название
+Variable name only	Только имя переменной
+Token variable	Переменная токена
+Endpoint URL	URL сервиса
+IDs separated by commas or new lines	Идентификаторы через запятую или с новой строки
+Sender IDs	ID отправителей
+Group or DM IDs	ID групп или личных бесед
+Reply policy	Режим ответа
+Bot Inbox	Входящие бота
+Routed	В Треде
+Replied	Отправлен ответ
+No messages yet	Сообщений пока нет
+From {sender} · Group or DM {chat}	Отправитель {sender} · Беседа {chat}
+Route to Thread	Передать в Тред
+Send reply	Отправить ответ
+Save or cancel the channel changes first.	Сначала сохраните или отмените изменения канала.

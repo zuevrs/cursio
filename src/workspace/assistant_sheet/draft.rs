@@ -254,3 +254,22 @@ mod tests {
         assert_eq!(initial_pick(ids.into_iter(), " "), 0);
     }
 }
+
+/// Only restore the saved grants when returning to their own Computer.
+/// A different host always starts with an empty folder choice.
+pub(super) fn folders_for(host: &str, saved: Option<&crate::assistants::record::Assistant>) -> Vec<PathBuf> {
+    saved.filter(|one| one.host == host).map(|one| super::Fields::of(one).folders).unwrap_or_default()
+}
+
+pub(super) fn destination_error(host: &str, folders: &[PathBuf], machines: &[crate::config::MachineConfig]) -> Option<String> {
+    use crate::assistants::remote::RemoteFault;
+    if host.is_empty() { return None }
+    let mut matching = machines.iter().filter(|machine| machine.name == host);
+    if !matching.next().is_some_and(|machine| crate::remote::is_place(&machine.host)) || matching.next().is_some() {
+        return Some(RemoteFault::UnconfiguredMachine.to_string());
+    }
+    if !matches!(folders, [path] if path.to_str().is_some_and(super::logic::valid_remote_folder)) {
+        return Some(RemoteFault::NoRemoteFolder.to_string());
+    }
+    None
+}
