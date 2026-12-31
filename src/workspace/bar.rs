@@ -122,11 +122,9 @@ impl Workspace {
         let owner = cx.weak_entity();
         let at = point(left, self.bar_menu_y(window));
         let bots = self.assistant_lines(cx);
-        let rooms = self.room_summaries(cx);
-        let rooms: Vec<_> = rooms.into_iter().zip(self.room_unread(cx)).map(|((id, title, ..), count)| {
-            let faces = self.room_faces(&id, cx);
-            (id, title, count, faces)
-        }).collect();
+        let rooms: Vec<_> = self.room_summaries(cx).into_iter()
+            .map(|row| (row.id, row.title, row.unread, row.faces))
+            .collect();
         let menu = controls::build_menu(window, cx, None, |menu, _, _| {
             let mut menu = menu.min_w(px(260.0)).max_w(px(260.0));
             let have_bots = !bots.is_empty();
