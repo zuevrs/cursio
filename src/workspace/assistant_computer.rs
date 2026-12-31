@@ -21,11 +21,100 @@ impl Workspace {
     pub(super) fn remote_summary<'a>(&self, one: &'a Assistant, cx: &gpui_kit::App) -> Option<RemoteSummary<'a>> {
         if one.host.is_empty() { return None }
         let machine = remote::configured_machine(&one.host, &self.config.machines);
+        let status = machine.and_then(|m| self.remote_status(m, cx));
+        Some(RemoteSummary { name: &one.host, status: status.ok(), folder: machine.and_then(|_| {
+            if status == Err(RemoteFault::DuplicateMachine) { return Err(RemoteFault::DuplicateMachine) }
+            remote::remote_folder(one)
+        }) })
+    }
+
+    pub(super) fn remote_status(&self, machine: &crate::config::MachineConfig, cx: &gpui_kit::App) -> Result<Status, RemoteFault> {
         let machines = self.machines.read(cx);
-        let mut named = machines.chips.iter().filter(|chip| chip.name.as_ref() == one.host.as_str());
-        let status = named.next().filter(|chip| named.next().is_none() && !machines.is_quiet(&one.host)
-            && machine.is_ok_and(|m| chip.host.as_deref() == Some(m.host.as_str()))).map(|chip| chip.status);
-        Some(RemoteSummary { name: &one.host, status, folder: machine.and_then(|_| remote::remote_folder(one)) })
+        let mut named = machines.chips.iter().filter(|chip| chip.name.as_ref() == machine.name.as_str());
+        let chip = named.next().ok_or(RemoteFault::Offline)?;
+        if named.next().is_some() { return Err(RemoteFault::DuplicateMachine) }
+        if machines.is_quiet(&machine.name) || chip.host.as_deref() != Some(machine.host.as_str()) {
+            return Err(RemoteFault::Offline);
+        }
+        Ok(chip.status)
+    }
+
+    /// Reconnecting never carries a launch request. The next press must resolve a fresh plan.
+    pub(super) fn reconnect_bot_computer(&mut self, id: &crate::assistants::id::AssistantId, cx: &mut Context<Self>) {
+        let people = self.assistants.store.read();
+        let Some(one) = people.get(id).filter(|one| one.is_active() && crate::assistants::opening::readable(&people)) else {
+            return self.notice_error(RemoteFault::ChangedGrant.to_string(), cx);
+        };
+        let Ok(machine) = remote::configured_machine(&one.host, &self.config.machines) else {
+            return cx.emit(WorkspaceEvent::AddComputer);
+        };
+        let machines = self.machines.read(cx);
+        if let Some(ix) = machines.position(&one.host) {
+            if machines.chips[ix].host.as_deref() != Some(machine.host.as_str())
+                || machines.chips.iter().filter(|chip| chip.name.as_ref() == one.host.as_str()).count() != 1
+            {
+                return cx.emit(WorkspaceEvent::AddComputer);
+            }
+            self.machines.update(cx, |machines, cx| machines.reconnect(ix, cx));
+        } else {
+            cx.emit(WorkspaceEvent::OpenMachine(one.host.clone()));
+        }
+    }
+
+    pub(super) fn remote_recovery(&mut self, id: crate::assistants::id::AssistantId, fault: RemoteFault,
+        window: &mut Window, cx: &mut Context<Self>)
+    {
+        let people = self.assistants.store.read();
+        let Some(one) = people.get(&id).filter(|one| !one.host.is_empty()) else {
+            return self.notice_error(fault.to_string(), cx);
+        };
+        let name = crate::report::redact(&one.host).replace(char::is_control, " ");
+        let mut detail = format!("{name} · {fault}");
+        if fault == RemoteFault::MissingProgram {
+            detail = format!("{name} · {} · {fault}", crate::assistants::lines::agent_name(&one.talks.agent));
+        } else if fault == RemoteFault::MissingFolder && let Ok(root) = remote::remote_folder(one) {
+            detail = format!("{name} · {} · {fault}", crate::report::redact(root));
+        }
+        #[derive(Clone, Copy)]
+        enum Recovery { Reconnect, Computers, Projects, Retry }
+        let mut choices = Vec::new();
+        match fault {
+            RemoteFault::Offline => choices.push((Recovery::Reconnect, "reconnect", tr!("Reconnect now"))),
+            RemoteFault::DuplicateMachine | RemoteFault::UnconfiguredMachine => choices.push((Recovery::Computers, "computers", tr!("Open Computers"))),
+            RemoteFault::ChangedGrant | RemoteFault::MissingFolder | RemoteFault::NoRemoteFolder if self.machine.is_none() =>
+                choices.push((Recovery::Projects, "projects", tr!("Manage projects…"))),
+            _ => {}
+        }
+        choices.push((Recovery::Retry, "retry", tr!("Retry")));
+        let owner = cx.weak_entity();
+        let theme = self.theme;
+        let menu = controls::build_menu(window, cx, None, move |mut menu, _, menu_cx| {
+            menu = menu.item(controls::menu_item(move |_, _| {
+                probe::named(controls::menu_line(detail.clone(), Default::default(), false, theme),
+                    || "assistant-remote-fault".into())
+            }).disabled(true));
+            for (action, key, label) in choices {
+                let owner = owner.clone();
+                let id = id.clone();
+                let focus = menu.focus_handle(menu_cx);
+                menu = menu.item(controls::menu_item(move |_, _| {
+                    probe::named(controls::menu_line(label, Default::default(), true, theme), || format!("assistant-remote-{key}"))
+                }).on_click(move |_, window, cx| {
+                    owner.update(cx, |this, cx| {
+                        if this.sidebar.menu_focus.as_ref() != Some(&focus) { return }
+                        this.close_tab_menu(window, cx);
+                        match action {
+                            Recovery::Reconnect => this.reconnect_bot_computer(&id, cx),
+                            Recovery::Computers => cx.emit(WorkspaceEvent::AddComputer),
+                            Recovery::Projects => this.open_assistant_preferences(id.clone(), false, window, cx),
+                            Recovery::Retry => this.retry_remote_bot(&id, window, cx),
+                        }
+                    }).ok();
+                }));
+            }
+            menu
+        });
+        self.show_tab_menu("assistant-remote-recovery", None, window.mouse_position(), menu, window, cx);
     }
 }
 

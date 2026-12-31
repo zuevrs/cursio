@@ -7,6 +7,7 @@ use crate::assistant_tasks::id::OperationId;
 use crate::assistant_tasks::record::Operation;
 use std::path::{Path, PathBuf};
 use crate::assistants::project_files as path;
+use crate::assistants::remote::{CAPABILITIES, RemoteFault, RemotePlan};
 mod panel;
 pub(super) use panel::Panel;
 mod rows;
@@ -55,6 +56,8 @@ enum Page {
     Project,
     Retry,
     Restore(Box<Page>),
+    Remote(String, usize),
+    Reconnect,
 }
 
 impl Page {
@@ -87,6 +90,82 @@ impl Page {
 
 #[derive(Clone)]
 struct Row(String, String, Option<Page>);
+
+fn remote_rows(plan: &RemotePlan, fault: Option<RemoteFault>) -> Vec<Row> {
+    let mut rows = vec![
+        Row(crate::report::redact(&plan.machine_name), "remote-computer".into(), None),
+        Row(crate::report::redact(&plan.remote_cwd), "remote-root".into(), None),
+    ];
+    if let Some(fault) = fault {
+        rows.push(Row(fault.to_string(), "remote-fault".into(), None));
+        if fault == RemoteFault::Offline {
+            rows.push(Row(tr!("Reconnect now").into(), "remote-reconnect".into(), Some(Page::Reconnect)));
+        } else {
+            rows.push(Row(tr!("Reopen this Thread from its assistant and check Project access.").into(), "remote-access".into(), None));
+        }
+        rows.push(Row(tr!("Reopen").into(), "remote-reopen".into(), Some(Page::Retry)));
+    }
+    let caps = CAPABILITIES;
+    let labels = [
+        (caps.cold_acp_thread, tr!("New Thread")), (caps.portable_identity_and_rules, tr!("Role")),
+        (caps.portable_identity_and_rules, tr!("Rules")), (caps.ssh_folder_browsing, tr!("Files")),
+        (caps.local_private_memory, tr!("Memory")), (caps.local_credentials, tr!("Agent account")),
+        (caps.local_skills, tr!("Skills")), (caps.host_mcp_allowlist, tr!("MCP")),
+    ];
+    for (remote, label, key) in [(true, tr!("Remote"), "remote-works"), (false, tr!("Local"), "remote-private")] {
+        let words = labels.iter().filter_map(|(works, word)| (*works == remote).then_some(*word)).collect::<Vec<_>>();
+        rows.push(Row(format!("{label} · {}", words.join(" · ")), key.into(), None));
+    }
+    rows
+}
+
+// Build the folder choices from paths indexed under the one grant. Never send a joined child path
+// back to SSH: the ordinary workspace's List and Glance can follow links outside that grant.
+fn remote_listing(files: &[String], prefix: &str, offset: usize) -> Vec<Row> {
+    let mut entries = std::collections::BTreeSet::new();
+    for file in files {
+        if file.contains('\\') || file.chars().any(|c| c.is_control() || crate::wire::is_turning(c))
+            || file.split('/').any(|part| matches!(part, "" | "." | "..")) { continue }
+        let Some(rest) = file.strip_prefix(prefix) else { continue };
+        entries.insert(match rest.split_once('/') {
+            Some((dir, _)) => (false, dir),
+            None => (true, rest),
+        });
+    }
+    let mut rows = vec![Row(tr!("Read only").into(), "remote-read".into(), None)];
+    if !prefix.is_empty() {
+        let parent = prefix.trim_end_matches('/').rsplit_once('/').map_or(String::new(), |(p, _)| format!("{p}/"));
+        rows.push(Row(format!("{} · {}", tr!("Back"), crate::report::redact(prefix)), "remote-back".into(),
+            Some(Page::Remote(parent, 0))));
+    }
+    if entries.is_empty() { rows.push(Row(tr!("No files here").into(), "remote-empty".into(), None)) }
+    let offset = offset.min(entries.len().saturating_sub(1) / rows::PAGE * rows::PAGE);
+    for (i, (file, name)) in entries.iter().skip(offset).take(rows::PAGE).enumerate() {
+        let action = (!*file).then(|| Page::Remote(format!("{prefix}{name}/"), 0));
+        let label = crate::report::redact(name);
+        rows.push(Row(if *file { label } else { format!("{label}/") }, format!("remote-item-{i}"), action));
+    }
+    if offset > 0 {
+        rows.push(Row(tr!("Previous").into(), "previous".into(), Some(Page::Remote(prefix.into(), offset - rows::PAGE))));
+    }
+    if offset + rows::PAGE < entries.len() {
+        rows.push(Row(tr!("Next").into(), "next".into(), Some(Page::Remote(prefix.into(), offset + rows::PAGE))));
+    }
+    rows
+}
+
+#[cfg(test)]
+#[test]
+fn remote_folder_choices_only_descend_through_safe_index_names() {
+    let files = ["src/lib.rs", "src/main.rs", "src/../other", "/absolute", "a//b", "../private", "other\\file"]
+        .map(str::to_string);
+    let dirs = remote_listing(&files, "", 0).into_iter().filter_map(|row| match row.2 {
+        Some(Page::Remote(dir, _)) => Some(dir),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(dirs, vec!["src/"]);
+    assert!(!remote_listing(&files, "src/", 0).iter().any(|row| matches!(&row.2, Some(Page::Remote(dir, _)) if !dir.is_empty())));
+}
 
 fn recovery_rows() -> Vec<Row> {
     vec![
@@ -177,6 +256,93 @@ impl Scope {
 }
 
 impl Workspace {
+    // Remote Threads deliberately have no local space_tie. Follow the ordinary Files command
+    // only for the exact terminal created by the remote start, never a reused pane number.
+    pub(super) fn track_remote_files(&mut self, pane: PaneId, plan: RemotePlan, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.panes.get(&pane) else { return };
+        self.assistants.remote_panes.insert(pane, (held.terminal.entity_id(), plan));
+        if self.assistants.remote_files_watch.is_some() { return }
+        self.assistants.remote_files_watch = Some(cx.observe_in(&cx.entity(), window, |this, _, window, cx| {
+            this.assistants.remote_panes.retain(|pane, (terminal, _)| {
+                this.panes.get(pane).is_some_and(|p| p.terminal.entity_id() == *terminal)
+            });
+            if this.assistants.remote_panes.is_empty() {
+                this.assistants.remote_files_watch = None;
+                return;
+            }
+            if !this.files.open || this.files.card.view != card::View::Files { return }
+            let Some(pane) = this.tabs.get(this.active).map(|tab| tab.focused) else { return };
+            let Some((_, plan)) = this.assistants.remote_panes.get(&pane) else { return };
+            if let Some(panel) = this.files.card.assistant.as_ref().filter(|panel| panel.pane == pane) {
+                // Invalidate a listing or pending read on disconnect or revocation; never retry automatically.
+                if !matches!(panel.page, Some(Page::Remote(..))) { return }
+                let people = this.assistants_seen().snapshot;
+                let status = if plan.holds_grant(&people) { this.remote_connection(plan, cx) } else { Err(RemoteFault::ChangedGrant) };
+                if let Err(fault) = status {
+                    let rows = remote_rows(plan, Some(fault));
+                    this.files_panel_rows(pane, None, rows, None, window, cx);
+                }
+                return;
+            }
+            this.assistant_files(pane, window, cx);
+        }));
+    }
+
+    fn remote_connection(&self, plan: &RemotePlan, cx: &gpui_kit::App) -> Result<(), RemoteFault> {
+        let machine = crate::assistants::remote::configured_machine(&plan.machine_name, &self.config.machines)?;
+        if self.machine.as_deref() != Some(plan.machine_name.as_str()) || !plan.matches_machine(machine) {
+            return Err(RemoteFault::ChangedGrant);
+        }
+        if self.remote_status(machine, cx)? != crate::machines::Status::Ready
+            || !self.far.as_ref().is_some_and(|far| far.host() == plan.host)
+            || !matches!(self.session.condition(), crate::session::Condition::Up) || self.session.is_quiet()
+        { return Err(RemoteFault::Offline) }
+        Ok(())
+    }
+
+    pub(super) fn remote_files_ready(&self, pane: PaneId, plan: &RemotePlan, cx: &gpui_kit::App) -> Result<(), RemoteFault> {
+        if self.tabs.get(self.active).is_none_or(|tab| tab.focused != pane)
+            || !self.assistants.remote_panes.get(&pane).is_some_and(|(terminal, held)| {
+                held == plan && self.panes.get(&pane).is_some_and(|p| p.terminal.entity_id() == *terminal)
+            })
+        { return Err(RemoteFault::ChangedGrant) }
+        self.check_remote_plan(plan, cx)?;
+        self.remote_connection(plan, cx)
+    }
+
+    fn remote_files(&mut self, pane: PaneId, prefix: String, offset: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((_, plan)) = self.assistants.remote_panes.get(&pane).cloned() else { return };
+        if let Err(fault) = self.remote_files_ready(pane, &plan, cx) {
+            self.files_panel_rows(pane, None, remote_rows(&plan, Some(fault)), None, window, cx);
+            return;
+        }
+        let Some(far) = self.far.clone() else { return };
+        let mut rows = remote_rows(&plan, None);
+        rows.push(Row(tr!("Reading files…").into(), "loading".into(), None));
+        let page = Page::Remote(prefix.clone(), offset);
+        let live = self.files_panel_rows(pane, None, rows, Some(page.clone()), window, cx);
+        let folder = plan.folder_question();
+        let index = Question::Index { root: plan.remote_cwd.clone() };
+        let asking = far.clone();
+        let connected = crate::returns::back_for(&plan.machine_name);
+        cx.spawn_in(window, async move |this, cx| {
+            let answers = cx.background_executor().spawn(async move { asking.ask_all(vec![folder, index]) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if live.upgrade().is_none() || !this.files.open || this.tabs.get(this.active).is_none_or(|tab| tab.focused != pane) { return }
+                let result = this.remote_files_ready(pane, &plan, cx).and_then(|_| {
+                    if !this.far.as_ref().is_some_and(|now| Arc::ptr_eq(now, &far))
+                        || crate::returns::back_for(&plan.machine_name) != connected { return Err(RemoteFault::Offline) }
+                    let [Ok(folder), Ok(index)] = answers.as_slice() else { return Err(RemoteFault::Offline) };
+                    plan.check_folder(folder)?;
+                    Ok(remote_listing(&index.files, &prefix, offset))
+                });
+                let mut rows = remote_rows(&plan, result.as_ref().err().copied());
+                let page = result.ok().map(|listing| { rows.extend(listing); page });
+                this.files_panel_rows(pane, None, rows, page, window, cx);
+            });
+        }).detach();
+    }
+
     fn files_for_assistant(&self, pane: PaneId, selected: Option<usize>, cx: &gpui_kit::App) -> Option<Scope> {
         if self.tabs.get(self.active)?.focused != pane { return None }
         let tie = self.space_tie(pane, cx)?;
@@ -188,6 +354,10 @@ impl Workspace {
     }
 
     pub(super) fn assistant_reference(&mut self, pane: PaneId, target: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.assistants.remote_panes.contains_key(&pane) {
+            self.assistant_files(pane, window, cx);
+            return true;
+        }
         let Some(scope) = self.files_for_assistant(pane, None, cx) else {
             // A revoked binding must not fall through to the general editor.
             let claimed = self.panes.get(&pane).is_some_and(|held| {
@@ -224,6 +394,9 @@ impl Workspace {
     }
 
     pub(super) fn assistant_files(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistants.remote_panes.contains_key(&pane) {
+            return self.remote_files(pane, String::new(), 0, window, cx);
+        }
         let Some(scope) = self.files_for_assistant(pane, None, cx) else {
             return self.files_recover(pane, window, cx);
         };
@@ -385,7 +558,7 @@ impl Workspace {
                         let root = &people.get(&held.tie.assistant)?.allowed.get(index)?.root;
                         Some(rows::confirm_switch(index, *file, root))
                     }
-                    Page::Edit(_) | Page::New(_) | Page::Save | Page::Cancel
+                    Page::Remote(..) | Page::Reconnect | Page::Edit(_) | Page::New(_) | Page::Save | Page::Cancel
                     | Page::Draft(..) | Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Choose | Page::Select(_) => None,
                 }
             }).await;
@@ -447,6 +620,16 @@ impl Workspace {
         let picking = panel.locations.take().is_some();
         if picking { window.focus(&self.card_stop_handle("assistant-files-locations", cx), cx); }
         cx.notify();
+        if let Some((_, plan)) = self.assistants.remote_panes.get(&pane) {
+            let id = plan.assistant_id.clone();
+            return match action {
+                Page::Reconnect => self.reconnect_bot_computer(&id, cx),
+                Page::Remote(prefix, offset) => self.remote_files(pane, prefix, offset, window, cx),
+                Page::Browse(_) | Page::Retry => self.assistant_files(pane, window, cx),
+                Page::Changes(_) => self.notice_error(tr!("Read only"), cx),
+                _ => {}
+            };
+        }
         match &action {
             Page::Locations => {
                 if picking { return }

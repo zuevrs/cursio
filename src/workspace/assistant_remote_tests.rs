@@ -3,6 +3,8 @@
 use super::*;
 use crate::assistants::record::Allowed;
 use crate::config::MachineConfig;
+use crate::dispatch::facts::{Facts as RemoteFacts, Folder as RemoteFolder, Seen as RemoteSeen};
+use crate::far::Told;
 use crate::machines::{Chip, Status};
 use crate::testkit::assistants::personal;
 use crate::workspace::assistants_tests::{changed, scene, with};
@@ -134,7 +136,6 @@ fn bad_grants_pause_and_local_owners_never_dispatch(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_concurrent_disconnect_or_a_missing_remote_agent_cancels_the_start(cx: &mut TestAppContext) {
-    use crate::far::Told;
     let (opened, store) = scene(cx, "remote-recheck", &[(71844, "local")]);
     let (_guard, handle, ws, _clock) = opened;
     let id = bot(&store, "Otter", &[ROOT]);
@@ -144,10 +145,107 @@ fn a_concurrent_disconnect_or_a_missing_remote_agent_cancels_the_start(cx: &mut 
         let plan = ws.remote_plan(&id, cx).unwrap();
         ws.machine = Some("Lab".into());
         let programs = Told { found: Some(vec![]), ..Default::default() };
-        assert_eq!(ws.finish_remote_bot(plan.clone(), &[Ok(programs), Ok(Told::default())], window, cx),
-            Err(RemoteFault::UnavailableAgent));
+        // The Computer now confirms the root separately and a missing executable has its own recovery.
+        assert_eq!(ws.finish_remote_bot(plan.clone(), &[Ok(programs), Ok(Told::default()), Ok(folder(ROOT, RemoteSeen::NotRepo))], window, cx),
+            Err(RemoteFault::MissingProgram));
+        for (root, seen, fault) in [(ROOT, RemoteSeen::Missing, RemoteFault::MissingFolder),
+            ("/other", RemoteSeen::NotRepo, RemoteFault::ChangedGrant)]
+        {
+            assert_eq!(ws.finish_remote_bot(plan.clone(), &[Ok(Told::default()), Ok(Told::default()), Ok(folder(root, seen))],
+                window, cx), Err(fault));
+        }
         chip(ws, Status::Reconnecting(1), Some("dev@lab"), cx);
         assert_eq!(ws.finish_remote_bot(plan, &[], window, cx), Err(RemoteFault::Offline));
+        assert_eq!(ws.tabs.len(), 1);
+    });
+}
+
+fn folder(path: &str, seen: RemoteSeen) -> Told {
+    let folders = vec![RemoteFolder { path: path.into(), seen }];
+    Told { fit: Some(RemoteFacts { folders, ..Default::default() }), ..Default::default() }
+}
+
+#[gpui_kit::test]
+fn retry_resolves_the_current_bot_after_reconnect_and_refuses_duplicate_computers(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "remote-retry", &[(71845, "local")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let id = bot(&store, "Otter", &[ROOT]);
+    let events = watch(cx, &ws);
+    with(cx, handle, &ws, |ws, _, cx| {
+        configure(ws);
+        chip(ws, Status::Failed, Some("dev@lab"), cx);
+        assert_eq!(ws.remote_plan(&id, cx), Err(RemoteFault::Offline));
+        assert!(ws.assistants.remote_starts.is_empty());
+    });
+    store.rename(&id, "Wren", 1).unwrap();
+    with(cx, handle, &ws, |ws, window, cx| {
+        chip(ws, Status::Ready, Some("dev@lab"), cx);
+        let machine = ws.config.machines[0].clone();
+        ws.config.machines.push(machine);
+        assert_eq!(ws.remote_plan(&id, cx), Err(RemoteFault::DuplicateMachine));
+        ws.config.machines.pop();
+        assert!(events.borrow().is_empty());
+        ws.retry_remote_bot(&id, window, cx);
+    });
+    let requests = events.borrow();
+    assert_eq!(requests.len(), 1);
+    let plan = requests[0].4.as_ref().unwrap();
+    assert_eq!(plan.revision, store.read().get(&id).unwrap().revision);
+    assert_eq!(plan.assistant_id, id);
+}
+
+#[gpui_kit::test]
+fn a_recovered_chip_does_not_revive_a_request_or_accept_an_old_revision(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "remote-cancel", &[(71846, "local")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let id = bot(&store, "Otter", &[ROOT]);
+    let (plan, (cancelled, _watch)) = with(cx, handle, &ws, |ws, _, cx| {
+        configure(ws);
+        chip(ws, Status::Ready, Some("dev@lab"), cx);
+        ws.machine = Some("Lab".into());
+        let plan = ws.remote_plan(&id, cx).unwrap();
+        (plan.clone(), ws.watch_remote_start(plan, cx))
+    });
+    with(cx, handle, &ws, |ws, _, cx| chip(ws, Status::Reconnecting(1), Some("dev@lab"), cx));
+    with(cx, handle, &ws, |ws, _, cx| chip(ws, Status::Ready, Some("dev@lab"), cx));
+    assert_eq!(cancelled.get(), Some(RemoteFault::Offline));
+    with(cx, handle, &ws, |ws, window, cx| {
+        ws.config.machines[0].ssh_args = vec!["-p".into(), "2222".into()];
+        assert_eq!(ws.finish_remote_bot(plan.clone(), &[], window, cx), Err(RemoteFault::ChangedGrant));
+        configure(ws);
+        store.rename(&id, "Wren", plan.revision).unwrap();
+        assert_eq!(ws.finish_remote_bot(plan, &[], window, cx), Err(RemoteFault::ChangedGrant));
+        assert!(ws.assistants.remote_starts.is_empty());
+        assert_eq!(ws.tabs.len(), 1);
+    });
+}
+
+#[gpui_kit::test]
+fn remote_files_require_the_launched_pane_live_grant_and_matching_file_connection(cx: &mut TestAppContext) {
+    let (opened, store) = scene(cx, "remote-files", &[(71847, "remote")]);
+    let (_guard, handle, ws, _clock) = opened;
+    let id = bot(&store, "Otter", &[ROOT]);
+    with(cx, handle, &ws, |ws, window, cx| {
+        configure(ws);
+        chip(ws, Status::Ready, Some("dev@lab"), cx);
+        ws.machine = Some("Lab".into());
+        let plan = ws.remote_plan(&id, cx).unwrap();
+        assert_eq!(ws.remote_files_ready(71847, &plan, cx), Err(RemoteFault::ChangedGrant));
+        ws.track_remote_files(71847, plan.clone(), window, cx);
+        ws.far = None;
+        assert_eq!(ws.remote_files_ready(71847, &plan, cx), Err(RemoteFault::Offline));
+        ws.assistant_files(71847, window, cx);
+        assert!(ws.files.card.assistant.is_some());
+        ws.far = Some(crate::far::Far::over("dev@lab".into(), Duration::ZERO,
+            Arc::new(|| Err(std::io::Error::other("stand-in")))));
+        assert_eq!(ws.remote_files_ready(71847, &plan, cx), Ok(()));
+        chip(ws, Status::Failed, Some("dev@lab"), cx);
+        assert_eq!(ws.remote_files_ready(71847, &plan, cx), Err(RemoteFault::Offline));
+        chip(ws, Status::Ready, Some("dev@lab"), cx);
+        store.rename(&id, "Wren", plan.revision).unwrap();
+        assert_eq!(ws.remote_files_ready(71847, &plan, cx), Err(RemoteFault::ChangedGrant));
+        ws.assistant_files(71847, window, cx);
+        assert!(ws.files.card.assistant.is_some());
         assert_eq!(ws.tabs.len(), 1);
     });
 }

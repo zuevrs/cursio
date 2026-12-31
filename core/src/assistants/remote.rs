@@ -1,8 +1,25 @@
 //! Resolve an SSH destination from the named Computer. Only the remote side
 //! can check the actual directory and grant access at launch.
-use super::{boundary, channels, id::AssistantId, names, opening, persona_save, record::Assistant, snapshot::Snapshot, soul, store::Store};
+use super::{boundary, channels, id::AssistantId, names, opening, persona_save, record::Assistant, snapshot::Snapshot, store::Store};
 use crate::catalogue::{self, Entry, Kind};
 use crate::config::MachineConfig;
+
+/// Cold Threads use the remote installation. Nothing in the local profile is mounted there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteCapabilities {
+    pub cold_acp_thread: bool,
+    pub portable_identity_and_rules: bool,
+    pub ssh_folder_browsing: bool,
+    pub local_private_memory: bool,
+    pub local_credentials: bool,
+    pub local_skills: bool,
+    pub host_mcp_allowlist: bool,
+}
+
+pub const CAPABILITIES: RemoteCapabilities = RemoteCapabilities {
+    cold_acp_thread: true, portable_identity_and_rules: true, ssh_folder_browsing: true,
+    local_private_memory: false, local_credentials: false, local_skills: false, host_mcp_allowlist: false,
+};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemotePlan {
@@ -12,10 +29,17 @@ pub struct RemotePlan {
     pub agent: String,
     pub model: Option<String>,
     pub assistant_id: AssistantId,
+    pub revision: u64,
+    grant_since: u64,
+    // Pin the SSH route without putting the arguments in a prompt, event or debug log.
+    route: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RemoteFault { UnconfiguredMachine, Offline, Paused, NoRemoteFolder, LocalOnlyBot, UnavailableAgent, InvalidModel, Changed }
+pub enum RemoteFault {
+    UnconfiguredMachine, Offline, Paused, NoRemoteFolder, LocalOnlyBot, UnavailableAgent, InvalidModel,
+    MissingProgram, ChangedGrant, MissingFolder, DuplicateMachine,
+}
 
 impl std::fmt::Display for RemoteFault {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -27,7 +51,10 @@ impl std::fmt::Display for RemoteFault {
             Self::LocalOnlyBot => tr!("On this computer"),
             Self::UnavailableAgent => tr!("That agent cannot be started now"),
             Self::InvalidModel => tr!("Choose a model"),
-            Self::Changed => tr!("Project access changed"),
+            Self::ChangedGrant => tr!("Project access changed"),
+            Self::MissingProgram => tr!("Install the selected agent on this Computer before restarting."),
+            Self::MissingFolder => tr!("Folder unavailable"),
+            Self::DuplicateMachine => tr!("There is one with that name already"),
         })
     }
 }
@@ -41,23 +68,30 @@ pub fn plan_remote(snapshot: &Snapshot, id: &AssistantId, machines: &[MachineCon
 fn resolve(snapshot: &Snapshot, id: &AssistantId, machines: &[MachineConfig], reachable: bool, paused: bool)
     -> Result<RemotePlan, RemoteFault>
 {
-    if !opening::readable(snapshot) { return Err(RemoteFault::Changed) }
-    let one = snapshot.get(id).ok_or(RemoteFault::Changed)?;
+    if !opening::readable(snapshot) { return Err(RemoteFault::ChangedGrant) }
+    let one = snapshot.get(id).ok_or(RemoteFault::ChangedGrant)?;
     if one.host.is_empty() { return Err(RemoteFault::LocalOnlyBot) }
     if !one.is_active() || paused { return Err(RemoteFault::Paused) }
     let machine = configured_machine(&one.host, machines)?;
-    if !reachable { return Err(RemoteFault::Offline) }
     let path = remote_folder(one)?;
+    if !reachable { return Err(RemoteFault::Offline) }
     let plan = RemotePlan { host: machine.host.clone(), machine_name: machine.name.clone(), remote_cwd: path.into(),
-        agent: one.talks.agent.clone(), model: one.talks.model.clone(), assistant_id: id.clone() };
+        agent: one.talks.agent.clone(), model: one.talks.model.clone(), assistant_id: id.clone(),
+        revision: one.revision, grant_since: one.allowed[0].since, route: route(machine) };
     plan.entry()?;
     Ok(plan)
 }
 
+fn route(machine: &MachineConfig) -> String {
+    crate::sha256::hex(format!("{:?}", (&machine.command, &machine.ssh_args)).as_bytes())
+}
+
 pub fn configured_machine<'a>(name: &str, machines: &'a [MachineConfig]) -> Result<&'a MachineConfig, RemoteFault> {
     let mut matching = machines.iter().filter(|m| m.name == name);
-    matching.next().filter(|m| !name.trim().is_empty() && name.trim() == name && !name.chars().any(char::is_control)
-        && crate::remote::is_place(&m.host) && matching.next().is_none()).ok_or(RemoteFault::UnconfiguredMachine)
+    let first = matching.next();
+    if matching.next().is_some() { return Err(RemoteFault::DuplicateMachine) }
+    first.filter(|m| !name.trim().is_empty() && name.trim() == name && !name.chars().any(char::is_control)
+        && crate::remote::is_place(&m.host)).ok_or(RemoteFault::UnconfiguredMachine)
 }
 
 /// Validate the remote spelling and grant without ever looking it up on this computer.
@@ -66,8 +100,10 @@ pub fn remote_folder(one: &Assistant) -> Result<&str, RemoteFault> {
     // Multiple grants have no implicit priority. Never pick an arbitrary Project.
     let [place] = one.allowed.as_slice() else { return Err(RemoteFault::NoRemoteFolder) };
     let path = &place.root;
-    if place.folder.is_some() || !boundary::names_its_folder(&one.host, place) || one.scope.project().is_some_and(|p| p != &place.project)
-        || !path.starts_with('/') || path.len() > 4096 || path.contains('\\') || path.trim_end() != path
+    if place.folder.is_some() || !boundary::names_its_folder(&one.host, place)
+        || one.scope.project().is_some_and(|p| p != &place.project)
+    { return Err(RemoteFault::ChangedGrant) }
+    if !path.starts_with('/') || path.len() > 4096 || path.contains('\\') || path.trim_end() != path
         || path.contains(" -- ")
         || path.chars().any(|c| c.is_control() || crate::wire::is_turning(c) || matches!(c, '\u{2028}' | '\u{2029}'))
         || path[1..].split('/').any(|part| matches!(part, "" | "." | ".."))
@@ -76,6 +112,10 @@ pub fn remote_folder(one: &Assistant) -> Result<&str, RemoteFault> {
 }
 
 impl RemotePlan {
+    pub fn matches_machine(&self, machine: &MachineConfig) -> bool {
+        self.machine_name == machine.name && self.host == machine.host && self.route == route(machine)
+    }
+
     /// Only a built-in ACP command is portable. A local override can carry an absolute
     /// program path, account, environment or default folder for a different computer.
     fn entry(&self) -> Result<Entry, RemoteFault> {
@@ -109,21 +149,41 @@ impl RemotePlan {
         Ok((entry, line))
     }
 
-    /// Only reviewed identity fields travel. No local memory, decisions, accounts or
-    /// grants. The persona reader refuses a remote owner before accessing the disk.
-    pub fn standing_prompt(&self, store: &Store, snapshot: &Snapshot) -> String {
+    /// The server checks only the requested POSIX root. An empty agent omits account and model discovery.
+    pub fn folder_question(&self) -> crate::far::Question {
+        crate::far::Question::Fit { dirs: vec![self.remote_cwd.clone()], agent: String::new() }
+    }
+
+    pub fn check_folder(&self, reply: &crate::far::Told) -> Result<(), RemoteFault> {
+        use crate::dispatch::facts::Seen;
+        let facts = reply.fit.as_ref().filter(|facts| facts.down.is_none()).ok_or(RemoteFault::Offline)?;
+        let [folder] = facts.folders.as_slice() else { return Err(RemoteFault::ChangedGrant) };
+        if folder.path != self.remote_cwd { return Err(RemoteFault::ChangedGrant) }
+        match &folder.seen {
+            Seen::Repo { .. } | Seen::NotRepo => Ok(()),
+            Seen::Missing | Seen::Unreadable { .. } => Err(RemoteFault::MissingFolder),
+        }
+    }
+
+    pub fn holds_grant(&self, snapshot: &Snapshot) -> bool {
+        opening::readable(snapshot) && snapshot.get(&self.assistant_id).is_some_and(|one| {
+            one.is_active() && one.host == self.machine_name && one.revision == self.revision
+                && one.talks.agent == self.agent && one.talks.model == self.model
+                && remote_folder(one) == Ok(self.remote_cwd.as_str()) && one.allowed[0].since == self.grant_since
+        })
+    }
+
+    /// Only reviewed identity fields travel. Never consult a local persona or private memory for a remote Thread.
+    pub fn standing_prompt(&self, _store: &Store, snapshot: &Snapshot) -> String {
         let Some(one) = snapshot.get(&self.assistant_id) else { return String::new() };
-        if !opening::readable(snapshot) || !one.is_active() || one.host != self.machine_name
-            || one.talks.agent != self.agent || one.talks.model != self.model
-            || remote_folder(one) != Ok(self.remote_cwd.as_str())
-            || crate::assistant_availability::paused(self.assistant_id.as_str())
-        { return String::new() }
+        if !self.holds_grant(snapshot) || crate::assistant_availability::paused(self.assistant_id.as_str()) {
+            return String::new();
+        }
         let portable = |value: &str| !value.contains(['/', '\\']) && channels::scrub(value) == value;
         if !portable(&one.name) { return String::new() }
         let (role, rules) = persona_save::reviewed_fields(one).unwrap_or_default();
-        let soul = soul::read_for(store, one).unwrap_or_default();
         crate::acp::standing_note_with_soul(&one.name, if portable(role) { role } else { "" },
-            if portable(rules) { rules } else { "" }, if portable(&soul) { &soul } else { "" }, "")
+            if portable(rules) { rules } else { "" }, "", "")
     }
 }
 
@@ -156,7 +216,7 @@ mod tests {
         assert_eq!(resolve(&snapshot, &id, &machines(), true, true), Err(RemoteFault::Paused));
         let plan = plan_remote(&snapshot, &id, &machines(), true).unwrap();
         assert_eq!(plan, RemotePlan { host: "dev@lab".into(), machine_name: "Lab".into(), remote_cwd: "/srv/remote only".into(),
-            agent: "claude".into(), model: Some("large".into()), assistant_id: id });
+            agent: "claude".into(), model: Some("large".into()), assistant_id: id, revision: 1, grant_since: 0, route: route(&machines()[0]) });
     }
 
     #[test]
@@ -186,14 +246,16 @@ mod tests {
         }
         let (mut snapshot, id) = remote("/srv/build");
         snapshot.open_for_change(&id, 1).unwrap().allowed[0].project = ProjectId::of("", "/srv/build".as_ref());
-        assert_eq!(plan_remote(&snapshot, &id, &machines(), true), Err(RemoteFault::NoRemoteFolder));
+        // A mismatched Project invalidates the grant even when its POSIX spelling is valid.
+        assert_eq!(plan_remote(&snapshot, &id, &machines(), true), Err(RemoteFault::ChangedGrant));
     }
 
     #[test]
     fn duplicate_computers_and_archived_bots_never_launch() {
         let (mut snapshot, id) = remote("/srv/build");
         let [machine] = machines();
-        assert_eq!(plan_remote(&snapshot, &id, &[machine.clone(), machine], true), Err(RemoteFault::UnconfiguredMachine));
+        // Two configured routes need disambiguation, not another Computer.
+        assert_eq!(plan_remote(&snapshot, &id, &[machine.clone(), machine], true), Err(RemoteFault::DuplicateMachine));
         snapshot.open_for_change(&id, 1).unwrap().archived = Some(2);
         assert_eq!(plan_remote(&snapshot, &id, &machines(), true), Err(RemoteFault::Paused));
     }
@@ -225,6 +287,28 @@ mod tests {
         seat.agent = "unknown-card".into();
         seat.model = None;
         assert_eq!(plan_remote(&snapshot, &id, &machines(), true), Err(RemoteFault::UnavailableAgent));
+    }
+
+    #[test]
+    fn only_a_cold_thread_reviewed_identity_and_ssh_browsing_are_portable() {
+        let caps = CAPABILITIES;
+        assert!(caps.cold_acp_thread && caps.portable_identity_and_rules && caps.ssh_folder_browsing);
+        assert!(!caps.local_private_memory && !caps.local_credentials && !caps.local_skills && !caps.host_mcp_allowlist);
+        let (mut snapshot, id) = remote("/srv/build");
+        let one = snapshot.open_for_change(&id, 1).unwrap();
+        one.other.insert("memory".into(), "private".into());
+        one.other.insert("skills".into(), "local-skill".into());
+        one.other.insert("mcp".into(), "local-server".into());
+        let plan = plan_remote(&snapshot, &id, &machines(), true).unwrap();
+        let store = store_at(&place("remote-isolated"));
+        assert_eq!(plan.standing_prompt(&store, &snapshot),
+            crate::acp::standing_note_with_soul("Otter", "reviews diffs", "", "", ""));
+        let mut changed = machines();
+        changed[0].ssh_args = vec!["-p".into(), "2222".into()];
+        assert_ne!(plan_remote(&snapshot, &id, &changed, true).unwrap(), plan);
+        snapshot.open_for_change(&id, 1).unwrap().revision += 1;
+        assert_ne!(plan_remote(&snapshot, &id, &machines(), true).unwrap(), plan);
+        assert!(plan.standing_prompt(&store, &snapshot).is_empty());
     }
 
     #[test]

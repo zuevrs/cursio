@@ -8,6 +8,7 @@
 //! the file's metadata with `stamp_for`.
 
 use crate::assistants::record::Assistant;
+use crate::assistants::remote::RemotePlan;
 use crate::assistants::store::{Store, owner_of_home};
 use std::{fs, io, path::{Path, PathBuf}, time::SystemTime};
 
@@ -19,6 +20,88 @@ pub const HISTORY: &str = ".cursio-soul-history.json";
 pub const FILE: &str = "SOUL.md";
 /// The most earlier revisions kept in the history.
 pub const KEEP: usize = 20;
+
+/// A preview supplied explicitly by the owner of the remote persona. Never infer it from a Project file.
+/// Keep the plan private so a preview cannot be redirected by editing the destination after inspection.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RemoteSoulSnapshot {
+    binding: RemotePlan,
+    revision: u64,
+    digest: String,
+    content: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SyncFault { TooLarge, Disconnected, ChangedBinding, Conflict }
+
+impl RemoteSoulSnapshot {
+    pub fn new(binding: &RemotePlan, revision: u64, content: String) -> Result<Self, SyncFault> {
+        if content.len() > LIMIT { return Err(SyncFault::TooLarge) }
+        Ok(Self { binding: binding.clone(), revision, digest: crate::sha256::hex(content.as_bytes()), content })
+    }
+
+    pub fn host(&self) -> &str { &self.binding.host }
+    pub fn bot_id(&self) -> &super::id::AssistantId { &self.binding.assistant_id }
+    pub fn revision(&self) -> u64 { self.revision }
+    pub fn digest(&self) -> &str { &self.digest }
+    pub fn content(&self) -> &str { &self.content }
+}
+
+/// One explicit comparison. The draft stays in this editor across a disconnect. Neither a reconnect
+/// nor a fresh preview publishes it. A transport must run the final comparison under the owner's lock.
+pub struct RemoteSoulSync {
+    base: RemoteSoulSnapshot,
+    draft: Option<String>,
+    connected: bool,
+}
+
+impl RemoteSoulSync {
+    pub fn inspect(base: RemoteSoulSnapshot) -> Self {
+        Self { base, draft: None, connected: true }
+    }
+
+    pub fn preview(&self) -> (&RemoteSoulSnapshot, Option<&str>) {
+        (&self.base, self.draft.as_deref())
+    }
+
+    pub fn edit(&mut self, text: String) -> Result<(), SyncFault> {
+        if text.len() > LIMIT { return Err(SyncFault::TooLarge) }
+        self.draft = (text != self.base.content).then_some(text);
+        Ok(())
+    }
+
+    pub fn disconnect(&mut self) { self.connected = false; }
+
+    /// A clean editor can follow a newer version. A dirty editor needs its exact base or an
+    /// acknowledgement of the same text (a successful write whose reply was lost).
+    pub fn compare(&mut self, live: &RemoteSoulSnapshot) -> Result<(), SyncFault> {
+        self.connected = false;
+        if live.binding != self.base.binding { return Err(SyncFault::ChangedBinding) }
+        if live.revision < self.base.revision || (live.revision == self.base.revision && live.digest != self.base.digest) {
+            return Err(SyncFault::Conflict);
+        }
+        if live.revision > self.base.revision {
+            if self.draft.as_ref().is_some_and(|text| text != &live.content) { return Err(SyncFault::Conflict) }
+            self.base = live.clone();
+            self.draft = None;
+        }
+        self.connected = true;
+        Ok(())
+    }
+
+    /// Compare and replace the held version together. No filesystem access or automatic transfer.
+    pub fn merge(&mut self, live: &mut RemoteSoulSnapshot) -> Result<(), SyncFault> {
+        if !self.connected { return Err(SyncFault::Disconnected) }
+        self.compare(live)?;
+        if let Some(text) = &self.draft {
+            let next = live.revision.checked_add(1).ok_or(SyncFault::Conflict)?;
+            *live = RemoteSoulSnapshot::new(&live.binding, next, text.clone())?;
+            self.base = live.clone();
+            self.draft = None;
+        }
+        Ok(())
+    }
+}
 
 /// What a read of `SOUL.md` saw: when it was modified and the digest of its bytes, enough to tell one saved text from another.
 #[derive(Clone, PartialEq, Eq)]
@@ -132,6 +215,68 @@ pub fn stamp_for(store: &Store, one: &Assistant) -> Option<Stamp> {
 mod tests {
     use super::*;
     use crate::assistants::fixtures::{personal, place, store_at};
+
+    fn remote_plan() -> RemotePlan {
+        use crate::assistants::{fixtures::empty, id::ProjectId, record::Allowed, remote::plan_remote};
+        let mut people = empty();
+        let mut draft = personal("Swift");
+        draft.host = "Lab".into();
+        draft.allowed.push(Allowed { project: ProjectId::of("Lab", Path::new("/work")),
+            root: "/work".into(), folder: None, since: 1 });
+        let id = people.create(draft, 1).unwrap();
+        let machine = crate::config::MachineConfig {
+            name: "Lab".into(), host: "dev@lab".into(), command: None, ssh_args: vec![], watch: false,
+        };
+        plan_remote(&people, &id, &[machine], true).unwrap()
+    }
+
+    #[test]
+    fn remote_edits_survive_disconnect_and_require_a_fresh_matching_preview() {
+        let plan = remote_plan();
+        let mut live = RemoteSoulSnapshot::new(&plan, 7, "before".into()).unwrap();
+        assert_eq!(live.host(), plan.host);
+        assert_eq!(live.bot_id(), &plan.assistant_id);
+        let mut editing = RemoteSoulSync::inspect(live.clone());
+        editing.edit("draft".into()).unwrap();
+        editing.disconnect();
+        assert_eq!(editing.merge(&mut live), Err(SyncFault::Disconnected));
+        assert_eq!(live.content(), "before");
+        assert_eq!(editing.preview().1, Some("draft"));
+        editing.compare(&live).unwrap();
+        assert_eq!(live.content(), "before");
+        editing.merge(&mut live).unwrap();
+        assert_eq!((live.revision(), live.content()), (8, "draft"));
+        assert_eq!(live.digest(), crate::sha256::hex(b"draft"));
+        assert_eq!(editing.preview().1, None);
+    }
+
+    #[test]
+    fn remote_compare_rejects_replaced_content_stale_versions_and_different_owners() {
+        let plan = remote_plan();
+        let base = RemoteSoulSnapshot::new(&plan, 4, "before".into()).unwrap();
+        let mut editing = RemoteSoulSync::inspect(base.clone());
+        editing.edit("draft".into()).unwrap();
+        for (version, text) in [(4, "replaced"), (5, "before"), (3, "old")] {
+            let mut live = RemoteSoulSnapshot::new(&plan, version, text.into()).unwrap();
+            editing.compare(&base).unwrap();
+            assert_eq!(editing.merge(&mut live), Err(SyncFault::Conflict));
+            assert_eq!(live.content(), text);
+            assert_eq!(editing.preview().1, Some("draft"));
+        }
+        let mut moved = plan.clone();
+        moved.host = "other".into();
+        for other in [moved, remote_plan()] {
+            let live = RemoteSoulSnapshot::new(&other, 4, "before".into()).unwrap();
+            assert_eq!(editing.compare(&live), Err(SyncFault::ChangedBinding));
+        }
+        assert!(RemoteSoulSnapshot::new(&plan, 5, "x".repeat(LIMIT + 1)).is_err());
+        assert_eq!(editing.edit("я".repeat(LIMIT)), Err(SyncFault::TooLarge));
+        assert_eq!(editing.preview().1, Some("draft"));
+        let saved = RemoteSoulSnapshot::new(&plan, 5, "draft".into()).unwrap();
+        editing.compare(&saved).unwrap();
+        assert_eq!(editing.preview().1, None);
+        assert_eq!(editing.preview().0.revision(), 5);
+    }
 
     fn setup(tag: &str) -> (Store, Assistant, PathBuf) {
         let store = store_at(&place(tag));

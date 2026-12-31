@@ -287,6 +287,8 @@ pub(super) struct Here {
     pending: Vec<Pending>,
     // Paired only with this workspace's StartOnComputer events during GPUI dispatch.
     remote_starts: std::collections::VecDeque<(String, Rc<RemotePlan>)>,
+    pub(super) remote_panes: HashMap<PaneId, (gpui_kit::EntityId, RemotePlan)>,
+    pub(super) remote_files_watch: Option<Subscription>,
     preparing: HashMap<PaneId, Rc<SkillLaunch>>,
     /// Whose work the Thread is that is being started for an assistant, for as long as it is being started: the Thread reads its saved words as it is made, which is before the tie that says whose it
     /// is, so the pane is told as it is made (`Terminal::draft_scope`).
@@ -323,6 +325,8 @@ impl Here {
             notes: super::assistant_notes::Notes::new(),
             pending: Vec::new(),
             remote_starts: Default::default(),
+            remote_panes: HashMap::new(),
+            remote_files_watch: None,
             preparing: HashMap::new(),
             scope_next: None,
             branches: Default::default(),
@@ -1328,10 +1332,13 @@ impl Workspace {
         }
     }
 
-    fn remote_plan(&self, id: &AssistantId, cx: &gpui_kit::App) -> Result<RemotePlan, RemoteFault> {
+    pub(super) fn remote_plan(&self, id: &AssistantId, cx: &gpui_kit::App) -> Result<RemotePlan, RemoteFault> {
         let people = self.assistants.store.read();
-        let reachable = people.get(id).and_then(|one| self.remote_summary(one, cx))
-            .is_some_and(|summary| summary.status == Some(crate::machines::Status::Ready));
+        let status = people.get(id).filter(|one| !one.host.is_empty()).map(|one| {
+            remote::configured_machine(&one.host, &self.config.machines).and_then(|machine| self.remote_status(machine, cx))
+        });
+        if status == Some(Err(RemoteFault::DuplicateMachine)) { return Err(RemoteFault::DuplicateMachine) }
+        let reachable = status == Some(Ok(crate::machines::Status::Ready));
         let plan = remote::plan_remote(&people, id, &self.config.machines, reachable)?;
         if self.config.agent_menu.is_hidden(&plan.start_id()?) { return Err(RemoteFault::UnavailableAgent) }
         Ok(plan)
@@ -1339,7 +1346,21 @@ impl Workspace {
 
     pub(in crate::workspace) fn open_remote_bot(&mut self, id: &AssistantId, cx: &mut Context<Self>) -> Result<RemotePlan, RemoteFault> {
         let result = if self.machine.is_some() { Err(RemoteFault::Offline) } else { self.remote_plan(id, cx) };
-        let plan = result.inspect_err(|fault| self.notice_error(fault.to_string(), cx))?;
+        let plan = result.inspect_err(|&fault| {
+            if matches!(fault, RemoteFault::LocalOnlyBot | RemoteFault::Paused | RemoteFault::InvalidModel | RemoteFault::UnavailableAgent) {
+                return self.notice_error(fault.to_string(), cx);
+            }
+            // Sidebar events have no Window parameter. Open the recovery menu after the click has closed its menu.
+            let Some(handle) = cx.active_window() else { return self.notice_error(fault.to_string(), cx) };
+            let owner = cx.weak_entity();
+            let id = id.clone();
+            cx.defer(move |cx| {
+                if cx.active_window() != Some(handle) { return }
+                let _ = handle.update(cx, |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| this.remote_recovery(id, fault, window, cx));
+                });
+            });
+        })?;
         let tile = plan.start_id()?;
         let request = Rc::new(plan.clone());
         self.assistants.remote_starts.push_back((tile.clone(), request.clone()));
@@ -1365,20 +1386,72 @@ impl Workspace {
         starts.pop_front().map(|(_, plan)| Rc::unwrap_or_clone(plan))
     }
 
-    /// Only the destination window may ask its own server about the grant and
-    /// installed programs. Never queue a bot for a later reconnect.
+    pub(super) fn retry_remote_bot(&mut self, id: &AssistantId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.machine.is_none() {
+            let _ = self.open_remote_bot(id, cx);
+            return;
+        }
+        match self.remote_plan(id, cx) {
+            Ok(plan) if self.machine.as_deref() == Some(plan.machine_name.as_str()) => self.start_remote_bot(plan, window, cx),
+            Ok(_) => self.notice_error(tr!("Reopen this Thread from its assistant and check Project access."), cx),
+            Err(fault) => self.remote_recovery(id.clone(), fault, window, cx),
+        }
+    }
+
+    pub(super) fn check_remote_plan(&self, plan: &RemotePlan, cx: &gpui_kit::App) -> Result<(), RemoteFault> {
+        if self.machine.as_deref() != Some(plan.machine_name.as_str()) { return Err(RemoteFault::ChangedGrant) }
+        match self.remote_plan(&plan.assistant_id, cx) {
+            Ok(now) if &now == plan => Ok(()),
+            Err(fault @ (RemoteFault::Offline | RemoteFault::DuplicateMachine | RemoteFault::Paused)) => Err(fault),
+            _ => Err(RemoteFault::ChangedGrant),
+        }
+    }
+
+    /// The chip can go down and back up while the server is answering. Once invalidated, a
+    /// request cannot become live again, even if the same host and server answer after reconnect.
+    fn watch_remote_start(&self, plan: RemotePlan, cx: &mut Context<Self>) -> (Rc<Cell<Option<RemoteFault>>>, Subscription) {
+        let cancelled = Rc::new(Cell::new(None));
+        let flag = cancelled.clone();
+        let watch = cx.observe(&self.machines, move |this, _, cx| {
+            if flag.get().is_none() {
+                flag.set(this.check_remote_plan(&plan, cx).err());
+            }
+        });
+        (cancelled, watch)
+    }
+
+    /// Consume every paired event, including an expired one: returning it to the ordinary
+    /// StartOnComputer path would queue a generic Thread when the Computer comes back.
     pub(crate) fn start_remote_bot(&mut self, plan: RemotePlan, window: &mut Window, cx: &mut Context<Self>) {
+        if let Err(fault) = self.check_remote_plan(&plan, cx) {
+            return self.remote_recovery(plan.assistant_id, fault, window, cx);
+        }
         let Some(far) = self.far.clone().filter(|far| far.host() == plan.host
-            && self.machine.as_deref() == Some(plan.machine_name.as_str())) else {
-            return self.notice_error(RemoteFault::Offline.to_string(), cx);
+            && matches!(self.session.condition(), crate::session::Condition::Up) && !self.session.is_quiet()) else {
+            return self.remote_recovery(plan.assistant_id, RemoteFault::Offline, window, cx);
         };
+        let server = self.session.server_id();
+        // The session records a return before the UI hears the corresponding chip updates.
+        let connected = crate::returns::back_for(&plan.machine_name);
+        let asking = far.clone();
+        let folder = plan.folder_question();
+        let (cancelled, watch) = self.watch_remote_start(plan.clone(), cx);
         cx.spawn_in(window, async move |this, cx| {
             let replies = cx.background_executor().spawn(async move {
-                far.ask_all(vec![Question::Askers, Question::Home])
+                asking.ask_all(vec![Question::Askers, Question::Home, folder])
             }).await;
+            drop(watch);
             let _ = this.update_in(cx, |this, window, cx| {
+                if cancelled.get().is_some() || this.session.server_id() != server
+                    || crate::returns::back_for(&plan.machine_name) != connected
+                    || !matches!(this.session.condition(), crate::session::Condition::Up) || this.session.is_quiet()
+                    || !this.far.as_ref().is_some_and(|now| Arc::ptr_eq(now, &far))
+                {
+                    return this.remote_recovery(plan.assistant_id, cancelled.get().unwrap_or(RemoteFault::Offline), window, cx);
+                }
+                let id = plan.assistant_id.clone();
                 if let Err(fault) = this.finish_remote_bot(plan, &replies, window, cx) {
-                    this.notice_error(fault.to_string(), cx);
+                    this.remote_recovery(id, fault, window, cx);
                 }
             });
         }).detach();
@@ -1387,25 +1460,26 @@ impl Workspace {
     fn finish_remote_bot(&mut self, plan: RemotePlan, replies: &[Result<crate::far::Told, String>],
         window: &mut Window, cx: &mut Context<Self>) -> Result<(), RemoteFault>
     {
-        if self.machine.as_deref() != Some(plan.machine_name.as_str()) || self.remote_plan(&plan.assistant_id, cx)? != plan {
-            return Err(RemoteFault::Changed);
-        }
-        let [Ok(programs), Ok(home)] = replies else { return Err(RemoteFault::Offline) };
+        self.check_remote_plan(&plan, cx)?;
+        let [Ok(programs), Ok(home), Ok(folder)] = replies else { return Err(RemoteFault::Offline) };
+        plan.check_folder(folder)?;
         let (entry, line) = plan.launch_args()?;
         let found = programs.found.as_ref().ok_or(RemoteFault::UnavailableAgent)?;
         if !found.contains(&entry.needs) || entry.command.first().is_none_or(|cmd| !found.contains(cmd)) {
-            return Err(RemoteFault::UnavailableAgent);
+            return Err(RemoteFault::MissingProgram);
         }
         // No local assistant id, tools, pending extra folders or warm adapter crosses the connection.
         let line = super::assistant_toolbox::access::without_tools(line).ok_or(RemoteFault::UnavailableAgent)?;
         let extra = std::mem::take(&mut self.added_folders);
         let pane = self.cold_bot_pane(|this| this.start_thread_tab(Some(PathBuf::from(&plan.remote_cwd)), &entry, line, window, cx));
         self.added_folders = extra;
-        let held = pane.and_then(|id| self.panes.get(&id)).ok_or(RemoteFault::UnavailableAgent)?;
+        let pane = pane.ok_or(RemoteFault::UnavailableAgent)?;
+        let held = self.panes.get(&pane).ok_or(RemoteFault::UnavailableAgent)?;
         let chat = held.chat.clone().ok_or(RemoteFault::UnavailableAgent)?;
         let terminal = held.terminal.downgrade();
         let home = home.home.as_deref().map(PathBuf::from);
         let store = self.assistants.store.clone();
+        self.track_remote_files(pane, plan.clone(), window, cx);
         let preview = plan.standing_prompt(&store, &store.read());
         chat.update(cx, |chat, _| {
             chat.set_standing_source(Rc::new(move |cx, dispatch| {
