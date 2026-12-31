@@ -189,6 +189,17 @@ fn drawn_place(frame: &Frame, set: Place, glide: Option<Glide>, now: Instant) ->
     Place { zoom: Some(scale), shift }
 }
 
+/// Where the picture is drawn at `place`: the rectangle of the window that it fills, with its corner on a pixel of the screen so that a picture at 100% is not drawn between two. `origin` is
+/// the point of the window that the area starts at. It is in REAL points, the window's own, as the area, the pointer and the part are (`Frame`, `at_picture`): not in the points of the
+/// interface (`scale::px` is for the chrome, and it follows the size that the person chose for the interface). A picture that went through it was drawn larger than every hit on it is laid out
+/// for, and a part that was chosen on it was not the part that was seen.
+pub(crate) fn picture_bounds(frame: &Frame, place: Place, origin: (f32, f32)) -> Bounds<gpui_kit::Pixels> {
+    let (width, height) = frame.size_in_points(place);
+    let (x, y) = (origin.0 + frame.area.0 / 2.0 + place.shift.0 - width / 2.0, origin.1 + frame.area.1 / 2.0 + place.shift.1 - height / 2.0);
+    let snap = |value: f32| (value * frame.ratio).round() / frame.ratio;
+    Bounds::new(gpui_kit::point(gpui_kit::px(snap(x)), gpui_kit::px(snap(y))), gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)))
+}
+
 /// The pointer's place and the picture's when a drag began.
 #[derive(Clone, Copy)]
 struct Drag {
@@ -733,22 +744,16 @@ impl Render for PictureViewer {
                         let ratio = window.scale_factor();
                         let frame = Frame { area: (f32::from(bounds.size.width), f32::from(bounds.size.height)), ratio, pixels };
                         let place = drawn_place(&frame, place, glide, widgets::now());
-                        let (width, height) = frame.size_in_points(place);
-                        let (x, y) = (
-                            f32::from(bounds.origin.x) + frame.area.0 / 2.0 + place.shift.0 - width / 2.0,
-                            f32::from(bounds.origin.y) + frame.area.1 / 2.0 + place.shift.1 - height / 2.0,
-                        );
-                        // On a pixel of the screen, so that a picture at 100% is not drawn between two.
-                        let snap = |value: f32| (value * ratio).round() / ratio;
-                        let image_bounds = Bounds::new(gpui_kit::point(px(snap(x)), px(snap(y))), gpui_kit::size(px(width), px(height)));
+                        let image_bounds = picture_bounds(&frame, place, (f32::from(bounds.origin.x), f32::from(bounds.origin.y)));
+                        let corner = (f32::from(image_bounds.origin.x), f32::from(image_bounds.origin.y));
                         window.paint_image(bounds, image_bounds, Corners::default(), image.clone(), 0, false).ok();
                         // The pen marks, over the picture and not past its edge.
                         if let Some(marks) = &marks {
-                            markup::paint(marks, pixels, (snap(x), snap(y)), frame.scale(place), image_bounds, window);
+                            markup::paint(marks, pixels, corner, frame.scale(place), image_bounds, window);
                         }
                         // The part that is being chosen: what is outside it dimmed, its edge drawn.
                         if let Some(corners) = part {
-                            region::paint(corners, pixels, (snap(x), snap(y)), frame.scale(place), image_bounds, theme, window);
+                            region::paint(corners, pixels, corner, frame.scale(place), image_bounds, theme, window);
                         }
                     },
                 )
@@ -991,5 +996,128 @@ mod tests {
         assert_eq!(f.percent(Place::FIT), "100%");
         assert_eq!(f.percent(Place { zoom: Some(1.0), shift: (0.0, 0.0) }), "200%");
         assert_eq!(f.percent(Place { zoom: Some(0.25), shift: (0.0, 0.0) }), "50%");
+    }
+
+    /// The places that the picture is drawn at in the checks below: the fit, zoomed in past the edges of the area (twice and eight times), and zoomed out.
+    fn places_of(f: &Frame) -> [Place; 4] {
+        [
+            Place::FIT,
+            Place { zoom: Some(f.fit() * 2.0), shift: (37.0, -21.0) },
+            Place { zoom: Some(f.fit() * 8.0), shift: (-300.0, 120.0) },
+            Place { zoom: Some(f.fit() * 0.5), shift: (50.0, 50.0) },
+        ]
+    }
+
+    #[test]
+    fn the_picture_is_drawn_where_the_pointer_finds_it_at_every_scale_of_the_screen_and_of_the_interface() {
+        use crate::config::{Density, UiScale};
+        // The area does not begin at the corner of the window: a bar comes before it.
+        let origin = (13.0, 44.4);
+        for percent in [85, 100, 125, 140] {
+            crate::scale::set(UiScale(percent), Density::Comfortable);
+            for ratio in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+                for (pixels, area) in [((1600, 1000), (800.0, 456.0)), ((3840, 2160), (1280.0, 700.0)), ((640, 480), (1900.0, 1000.0)), ((97, 61), (400.0, 300.0))] {
+                    let f = frame(pixels, area, ratio);
+                    for place in places_of(&f) {
+                        let place = f.reached(place);
+                        let scale = f.scale(place);
+                        let drawn = picture_bounds(&f, place, origin);
+                        let (left, top) = (f32::from(drawn.origin.x), f32::from(drawn.origin.y));
+                        let (wide, high) = (f32::from(drawn.size.width), f32::from(drawn.size.height));
+                        let said = format!("{percent}% interface, {ratio} to the point, {pixels:?} pixels in {area:?} at {place:?}");
+                        // As large as the zoom says, in the points of the window: the size that the person chose for the interface does not make a picture larger.
+                        let (want_wide, want_high) = (pixels.0 as f32 * scale, pixels.1 as f32 * scale);
+                        assert!((wide - want_wide).abs() <= 1e-3 + 1e-6 * want_wide && (high - want_high).abs() <= 1e-3 + 1e-6 * want_high, "{said}: drawn {wide} by {high} for {scale} to the pixel");
+                        // What is hit at the corners of the drawing is the corners of the picture, to the half pixel of the screen that the corner was put on.
+                        let middle = (origin.0 + area.0 / 2.0, origin.1 + area.1 / 2.0);
+                        let hit = |x: f32, y: f32| markup::at_picture(f, place, (x - middle.0, y - middle.1));
+                        let slack = 0.5 / (ratio * scale) + 2e-3;
+                        let (first, last) = (hit(left, top), hit(left + wide, top + high));
+                        assert!(first.0.abs() <= slack && first.1.abs() <= slack, "{said}: the top left of the drawing is hit at {first:?}");
+                        assert!((last.0 - pixels.0 as f32).abs() <= slack && (last.1 - pixels.1 as f32).abs() <= slack, "{said}: the bottom right of the drawing is hit at {last:?}");
+                    }
+                }
+            }
+        }
+        crate::scale::set(UiScale::default(), Density::Comfortable);
+    }
+
+    /// A picture of this size as the graphics card holds it (blue, green, red, alpha) in which every pixel tells where it is: the column is its red and the high half of its green, the row is its
+    /// blue and the low half of its green. What is cut out of it says where it was cut from.
+    fn placed(size: (u32, u32)) -> Vec<u8> {
+        let mut bgra = Vec::with_capacity(size.0 as usize * size.1 as usize * 4);
+        for row in 0..size.1 {
+            for column in 0..size.0 {
+                bgra.extend([(row & 0xFF) as u8, (((column >> 8) << 4) | (row >> 8)) as u8, (column & 0xFF) as u8, 255]);
+            }
+        }
+        bgra
+    }
+
+    /// The column and the row that a pixel of a PNG (red, green, blue, alpha) of `placed` says it was at.
+    fn was_at(rgba: [u8; 4]) -> (u32, u32) {
+        (u32::from(rgba[0]) | (u32::from(rgba[1] >> 4) << 8), u32::from(rgba[2]) | (u32::from(rgba[1] & 0xF) << 8))
+    }
+
+    /// The part of `placed(size)` that `cropped_png` makes is as large as the part, and the pixels of it (the first and the last row and column, and the rest at a stride) are the pixels of the picture
+    /// that are at their places in the part and in no place outside it.
+    fn assert_cut(bgra: &[u8], size: (u32, u32), part: region::Part, said: &str) {
+        let png = region::cropped_png(bgra, size, part).unwrap_or_else(|error| panic!("{said}: {part:?} is cut: {error}"));
+        let read = image::load_from_memory_with_format(&png, image::ImageFormat::Png).expect("it reads back").into_rgba8();
+        assert_eq!((read.width(), read.height()), (part.width, part.height), "{said}: the size of the part");
+        for row in (0..part.height).filter(|row| row % 7 == 0 || row + 1 == part.height) {
+            for column in (0..part.width).filter(|column| column % 11 == 0 || column + 1 == part.width) {
+                assert_eq!(was_at(read.get_pixel(column, row).0), (part.x + column, part.y + row), "{said}: ({column}, {row}) of {part:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_cut_is_what_was_dragged_over_at_every_scale_of_the_screen_at_every_zoom_and_up_to_the_edge_of_the_picture() {
+        let origin = (13.0, 44.4);
+        // The pictures: the last is only laid out, for a cut of it would be 33 million pixels for each of the places.
+        for (pixels, area, cut) in [((1600, 1000), (800.0, 456.0), true), ((640, 480), (1900.0, 1000.0), true), ((3840, 2160), (1280.0, 700.0), false)] {
+            let bgra = if cut { placed(pixels) } else { Vec::new() };
+            for ratio in [1.0, 1.25, 1.5, 1.75, 2.0, 3.0] {
+                let f = frame(pixels, area, ratio);
+                for place in places_of(&f) {
+                    let place = f.reached(place);
+                    let scale = f.scale(place);
+                    let drawn = picture_bounds(&f, place, origin);
+                    let (left, top) = (f32::from(drawn.origin.x), f32::from(drawn.origin.y));
+                    let middle = (origin.0 + area.0 / 2.0, origin.1 + area.1 / 2.0);
+                    // What the person sees at a point of the window is the pixel of the picture that is drawn there, held to the picture; what the sheet hits is `at_picture`.
+                    let held = |at: (f32, f32)| (((at.0 - left) / scale).clamp(0.0, pixels.0 as f32), ((at.1 - top) / scale).clamp(0.0, pixels.1 as f32));
+                    let hit = |at: (f32, f32)| markup::at_picture(f, place, (at.0 - middle.0, at.1 - middle.1));
+                    let slack = 0.5 / (ratio * scale) + 2e-3;
+                    // Three drags that stay in the area: inside it, from its middle to its far corner (past the edge of a picture that is smaller than the area), and from its near corner to its middle.
+                    let (near, far) = ((origin.0 + 1.0, origin.1 + 1.0), (origin.0 + area.0 - 1.0, origin.1 + area.1 - 1.0));
+                    let inside = ((middle.0 - area.0 * 0.2, middle.1 - area.1 * 0.2), (middle.0 + area.0 * 0.15, middle.1 + area.1 * 0.15));
+                    for (from, to) in [inside, (middle, far), (near, middle)] {
+                        let said = format!("{pixels:?} pixels in {area:?}, {ratio} to the point, {place:?}, dragged from {from:?} to {to:?}");
+                        let (a, b) = (hit(from), hit(to));
+                        // A press beside the picture sets nothing.
+                        if !markup::on_picture(pixels, a) {
+                            continue;
+                        }
+                        let (sa, sb) = (held(from), held(to));
+                        let (x0, x1, y0, y1) = (sa.0.min(sb.0), sa.0.max(sb.0), sa.1.min(sb.1), sa.1.max(sb.1));
+                        match region::part_between(pixels, a, markup::kept_on(pixels, b)) {
+                            None => assert!(x1 - x0 < region::LEAST_SIDE as f32 + 2.0 * slack || y1 - y0 < region::LEAST_SIDE as f32 + 2.0 * slack, "{said}: no part of {x0}..{x1} by {y0}..{y1}"),
+                            Some(part) => {
+                                let (px0, px1, py0, py1) = (part.x as f32, (part.x + part.width) as f32, part.y as f32, (part.y + part.height) as f32);
+                                // It holds all that was dragged over, and is no more than a pixel past it (the half of a pixel of the screen that the picture was put on, too).
+                                assert!(px0 <= x0 + slack && px1 >= x1 - slack && py0 <= y0 + slack && py1 >= y1 - slack, "{said}: {part:?} does not hold {x0}..{x1} by {y0}..{y1}");
+                                assert!(px0 >= x0 - slack - 1.0 && px1 <= x1 + slack + 1.0 && py0 >= y0 - slack - 1.0 && py1 <= y1 + slack + 1.0, "{said}: {part:?} is past {x0}..{x1} by {y0}..{y1}");
+                                assert!(part.x + part.width <= pixels.0 && part.y + part.height <= pixels.1, "{said}: {part:?} is in the picture");
+                                if cut {
+                                    assert_cut(&bgra, pixels, part, &said);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
