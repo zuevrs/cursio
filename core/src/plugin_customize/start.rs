@@ -1,13 +1,19 @@
 //! The first step of changing a plugin with an agent, and of making a new look from the template: all that is done on disk before the person is handed a draft that waits, unsent, in a composer.
 //! A change makes the copy (`copy`), keeps its note (`record`) and writes the draft for it (`prompt`); a new look is the template of `cursio plugin new ID --luau` under the first id that is free.
-//! A call that cannot finish leaves nothing of its own behind: a copy whose note could not be kept is taken away again, and the person is told why.
+//! If the note cannot be saved, remove the new copy and tell the person if anything remains.
 
 use super::Places;
 use super::copy::{self, Left};
 use super::prompt::{self, Source};
 use super::record::{self, Session};
 use crate::plugin_host;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+#[cfg(all(test, windows))]
+#[path = "copy_locks_tests.rs"]
+mod copy_locks_tests;
 
 /// The most looks that one folder of plugins may hold under the first free name.
 const MOST_LOOKS: usize = 99;
@@ -31,15 +37,31 @@ fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
+/// A scanner can briefly deny deletion on Windows. Only retry during this call, since the person may edit the copy afterwards.
+fn undo_copy(copied: &copy::Copied, why: String) -> String {
+    let began = Instant::now();
+    loop {
+        let error = match std::fs::remove_dir_all(&copied.dir) {
+            Ok(()) => return why,
+            Err(error) if error.kind() == ErrorKind::NotFound => return why,
+            Err(error) => error,
+        };
+        let held = error.kind() == ErrorKind::PermissionDenied || matches!(error.raw_os_error(), Some(32 | 33));
+        if cfg!(windows) && held && !crate::os_fs::is_far(&copied.dir) && began.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(10));
+            continue;
+        }
+        return format!("{why}. Could not remove the copy {} from your plugins: {}", copied.id, crate::io_words::why(&error));
+    }
+}
+
 /// A copy of the plugin `from`, whose folder is `original` and whose name is `original_name`, is made for an agent to change. Its note keeps `background`, the person's choice of the Thread's
 /// background as the file spells it, for Return to original. The original is not touched, whatever happens.
 pub fn change(places: &Places, original: &Path, from: &str, original_name: &str, background: &str) -> Result<Started, String> {
     let copied = copy::make(original, from, places)?;
     let session = Session { copy: copied.id.clone(), from: from.to_string(), background: background.to_string(), made: now() };
     if let Err(why) = record::save(&places.data_dir, &session) {
-        // A copy that nothing remembers could not be told from the person's own plugin, and this call alone made it a moment ago: it goes, and the person is told why.
-        let _ = std::fs::remove_dir_all(&copied.dir);
-        return Err(why);
+        return Err(undo_copy(&copied, why));
     }
     let source = plugin_host::discover_one(&copied.id, &copied.dir).manifest.ok().map_or(Source::Scenes, |manifest| prompt::source_of(&manifest, &copied.dir));
     let draft = prompt::prompt(&copied.name, &copied.dir, original_name, &source, &copied.left_out);
