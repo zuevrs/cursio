@@ -1,6 +1,10 @@
 //! Local snapshots. Only reviewed text and a public agent key can reach the clipboard or sheet.
 use super::*;
 use crate::assistants::{id::AssistantId, names, record::Scope};
+use crate::assistants::{Fault, package::{self, BotPackage}, soul};
+use crate::assistant_space::{activity::{Activity, Cadence}, look_around};
+#[path = "assistant_channels.rs"]
+pub(super) mod channels;
 mod codec;
 mod review;
 use review::Review;
@@ -69,8 +73,18 @@ fn field_action(index: usize, included: bool) -> (&'static str, &'static str) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Direction { Export, Import }
+
 enum Step {
     Choose,
+    ExportPackage,
+    ImportPackage,
+    ReviewPackage(Box<BotPackage>, Direction),
+    SavePackage(Box<BotPackage>),
+    CreatePackage(Box<BotPackage>, String),
+    #[cfg(not(test))]
+    Telegram,
     Paste,
     Export(Item),
     Import(Review),
@@ -132,10 +146,110 @@ impl Workspace {
                     rows.push((id, label, Step::Export(Item::Role(role))));
                 }
                 rows.push(("assistant-share-paste", tr!("Review template from clipboard"), Step::Paste));
+                rows.push(("assistant-export-package", tr!("Export…"), Step::ExportPackage));
+                rows.push(("assistant-import-package", tr!("Import…"), Step::ImportPackage));
+                #[cfg(not(test))]
+                if self.bot_channels(owner).is_ok_and(|rows| rows.iter().any(|c| c.enabled
+                    && c.kind == crate::assistants::channels::ChannelKind::Telegram)) {
+                    rows.push(("assistant-check-telegram", tr!("Check"), Step::Telegram));
+                }
                 preview.push(tr!("Name, role, instructions and public agent").to_string());
                 preview.push(tr!("No Project, history, memory or access").to_string());
                 preview.push(tr!("Open draft checks the clipboard again").to_string());
                 tr!("Local assistant template")
+            }
+            #[cfg(not(test))]
+            Step::Telegram => return self.check_telegram(owner.clone(), cx),
+            Step::ImportPackage | Step::ExportPackage => {
+                let importing = matches!(step, Step::ImportPackage);
+                let picker = importing.then(|| cx.prompt_for_paths(gpui_kit::PathPromptOptions {
+                    files: true, directories: false, multiple: false, prompt: Some(tr!("Import").into()),
+                }));
+                let owner = owner.clone();
+                let avatar = super::assistant_identity::avatar(owner.as_str());
+                let store = self.assistants.store.clone();
+                let one = one.clone();
+                cx.spawn_in(window, async move |this, cx| {
+                    let path = if let Some(picker) = picker {
+                        let Ok(Ok(Some(paths))) = picker.await else { return };
+                        let Some(path) = paths.into_iter().next() else { return };
+                        Some(path)
+                    } else { None };
+                    let result = cx.background_executor().spawn(async move {
+                        if let Some(path) = path {
+                            read_package(&path).map(|p| (p, Direction::Import))
+                        } else {
+                            prepare_package(&store, &one, avatar).map(|p| (p, Direction::Export))
+                        }
+                    }).await;
+                    let _ = this.update_in(cx, |this, window, cx| match result {
+                        Ok((pkg, direction)) => this.share_step(pane, &owner, Step::ReviewPackage(Box::new(pkg), direction), window, cx),
+                        Err(why) => this.say_here(why.to_string(), true, cx),
+                    });
+                }).detach();
+                return;
+            }
+            Step::ReviewPackage(ref pkg, direction) => {
+                let target = match direction {
+                    Direction::Import => available_name(&snapshot, &pkg.name),
+                    Direction::Export => pkg.name.clone(),
+                };
+                preview.extend(lines(&target, window, cx));
+                if !pkg.role.is_empty() { preview.extend(lines(&pkg.role, window, cx)); }
+                for hint in std::iter::once(&pkg.talks).chain(&pkg.works) {
+                    let agent = crate::assistants::lines::agent_name(&hint.agent);
+                    preview.extend(lines(&format!("{} · {agent}", tr!("Agent")), window, cx));
+                }
+                if !pkg.conversation_rules.is_empty() {
+                    preview.push(tr!("Instructions").into());
+                    preview.extend(lines(&pkg.conversation_rules, window, cx));
+                }
+                if pkg.soul_md.is_some() { preview.push(tr!("SOUL.md").into()); }
+                preview.push(format!("{} · {}", tr!("Skills"), pkg.skills.len()));
+                preview.push(format!("{} · {} · {}", tr!("MCP servers"), pkg.connectors.servers.len(), tr!("Off")));
+                preview.push(tr!("No Project, history, memory or access").into());
+                match direction {
+                    Direction::Export => {
+                        rows.push(("assistant-save-package", tr!("Save to file…"), Step::SavePackage(pkg.clone())));
+                        tr!("Export…")
+                    }
+                    Direction::Import => {
+                        preview.push(tr!("Review changes before confirming.").into());
+                        rows.push(("assistant-create-package", tr!("Create bot"), Step::CreatePackage(pkg.clone(), target)));
+                        tr!("Import…")
+                    }
+                }
+            }
+            Step::SavePackage(ref pkg) => {
+                let asked = cx.prompt_for_new_path(&crate::os_paths::home_dir(), Some("bot.cursio-bot.json"));
+                let pkg = pkg.clone();
+                cx.spawn_in(window, async move |this, cx| {
+                    let Ok(Ok(Some(path))) = asked.await else { return };
+                    let result = cx.background_executor().spawn(async move { save_package(path, &pkg) }).await;
+                    let _ = this.update(cx, |this, cx| match result {
+                        Ok(()) => this.say_here(tr!("Saved").into(), false, cx),
+                        Err(why) => this.say_here(why.to_string(), true, cx),
+                    });
+                }).detach();
+                return;
+            }
+            Step::CreatePackage(ref pkg, ref name) => {
+                let store = self.assistants.store.clone();
+                let (pkg, name) = (pkg.clone(), name.clone());
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_executor().spawn(async move {
+                        package::import_with(&store, &pkg, &name, |id| install_preferences(id, &pkg))
+                    }).await;
+                    let _ = this.update(cx, |this, cx| match result {
+                        Ok(_) => {
+                            this.assistants.forget();
+                            cx.refresh_windows();
+                            this.say_here(tr!("Saved").into(), false, cx);
+                        }
+                        Err(why) => this.say_here(why.to_string(), true, cx),
+                    });
+                }).detach();
+                return;
             }
             Step::Paste => {
                 let clipboard = cx.read_from_clipboard().and_then(|clip| clip.text()).unwrap_or_default();
@@ -292,7 +406,15 @@ impl Workspace {
         let revision = one.revision;
         let id = owner.clone();
         let at = window.mouse_position();
-        let (actions, steps): (Vec<_>, Vec<_>) = rows.into_iter().map(|(name, label, step)| ((name, label), step)).unzip();
+        let (actions, steps): (Vec<_>, Vec<_>) = rows.into_iter().map(|(name, label, step)| {
+            let text = match &step {
+                Step::ExportPackage | Step::ImportPackage => format!("{label} · {}", package::SUFFIX),
+                #[cfg(not(test))]
+                Step::Telegram => format!("{label} · {:?}", crate::assistants::channels::ChannelKind::Telegram),
+                _ => label.to_owned(),
+            };
+            ((name, text), step)
+        }).unzip();
         let pending = Once::new(steps);
         let popup = controls::build_menu(window, cx, Some(420.0), move |menu, window, menu_cx| {
             let width = (f32::from(crate::scale::viewport(window).width) - 32.0).clamp(180.0, 360.0);
@@ -311,7 +433,7 @@ impl Workspace {
                 let pending = pending.clone();
                 let focus = menu.focus_handle(menu_cx);
                 menu = menu.item(controls::menu_item(move |_, _| {
-                    probe::named(controls::menu_line(label, Default::default(), true, theme), || name.to_string())
+                    probe::named(controls::menu_line(label.clone(), Default::default(), true, theme), || name.to_string())
                 }).on_click(move |_, window, cx| {
                     here.update(cx, |this, cx| {
                         if this.sidebar.menu_focus.as_ref() != Some(&focus) {
@@ -319,7 +441,7 @@ impl Workspace {
                         }
                         let Some(next) = pending.take().and_then(|steps| steps.into_iter().nth(index)) else { return };
                         this.close_tab_menu(window, cx);
-                        if matches!(&next, Step::Export(Item::Custom(_)) | Step::Copy(Item::Custom(_)) | Step::Draft(_))
+                        if matches!(&next, Step::Export(Item::Custom(_)) | Step::Copy(Item::Custom(_)) | Step::Draft(_) | Step::ExportPackage | Step::SavePackage(_))
                             && !this.assistants.store.read().get(&id).is_some_and(|one| one.revision == revision)
                         {
                             this.share_step(pane, &id, Step::Choose, window, cx);
@@ -334,6 +456,63 @@ impl Workspace {
         });
         self.show_tab_menu("assistant-share", None, at, popup, window, cx);
     }
+}
+
+fn available_name(snapshot: &crate::assistants::snapshot::Snapshot, name: &str) -> String {
+    if !name_taken(snapshot, name) { return name.to_owned() }
+    let base = crate::graphemes::head(name, names::MOST_NAME - 5).trim_end();
+    (2..=9999).map(|n| format!("{base} {n}")).find(|s| !name_taken(snapshot, s)).unwrap_or_else(|| name.into())
+}
+
+fn file_error(error: std::io::Error) -> Fault { Fault::Disk(crate::io_words::why(&error)) }
+
+fn read_package(path: &std::path::Path) -> Result<BotPackage, Fault> {
+    let (bytes, _) = soul::read(path, package::LIMIT).map_err(file_error)?;
+    let raw = std::str::from_utf8(&bytes).map_err(|_| Fault::Text(tr!("Check the template for missing text, paths or secrets.").into()))?;
+    Ok(package::preview_import(raw)?.package)
+}
+
+fn prepare_package(store: &crate::assistants::store::Store, one: &crate::assistants::record::Assistant,
+    avatar: Option<&str>) -> Result<BotPackage, Fault>
+{
+    let activity = Activity::read(&look_around::path(&one.id)).map_err(Fault::Text)?;
+    let cadence = serde_json::json!(activity.cadence);
+    let text = if one.allowed.iter().any(|a| crate::assistants::store::is_home(&a.root)) {
+        let home = soul::home(store, one).map_err(file_error)?;
+        let (bytes, version) = soul::read(&home.join(soul::FILE), soul::LIMIT).map_err(file_error)?;
+        version.map(|_| String::from_utf8(bytes)).transpose()
+            .map_err(|_| Fault::Text(tr!("SOUL.md is unavailable in this assistant’s home.").into()))?
+    } else { None };
+    let cadence = cadence.as_str().ok_or_else(|| Fault::Text(tr!("Bot activity did not load.").into()))?;
+    package::export_package(store, one, text.as_deref(), avatar, cadence, &activity.focus)
+}
+
+fn save_package(mut path: std::path::PathBuf, pkg: &BotPackage) -> Result<(), Fault> {
+    if !path.as_os_str().to_string_lossy().ends_with(package::SUFFIX) {
+        path.as_mut_os_string().push(package::SUFFIX);
+    }
+    if !crate::atomic_file::write_new(&path, &pkg.encode()?, crate::atomic_file::PRIVATE).map_err(file_error)? {
+        return Err(Fault::Text(tr_f!("{path} is there already. Write another name", path = path.display())));
+    }
+    Ok(())
+}
+
+fn install_preferences(id: &AssistantId, pkg: &BotPackage) -> Result<(), Fault> {
+    let cadence: Cadence = serde_json::from_value(serde_json::json!(pkg.look_around.cadence))
+        .map_err(|_| Fault::Text(tr!("Check the template for missing text, paths or secrets.").into()))?;
+    Activity::change(&look_around::path(id), |s| {
+        s.cadence = cadence;
+        s.focus.clone_from(&pkg.look_around.focus);
+        Ok(())
+    }).map_err(Fault::Text)?;
+    if let Some(key) = &pkg.avatar_key {
+        let dir = crate::config::data_dir().join("assistant-avatars");
+        crate::atomic_file::make_private_folders(&dir).map_err(file_error)?;
+        if !crate::atomic_file::write_new(&dir.join(id.as_str()), key.as_bytes(), crate::atomic_file::PRIVATE).map_err(file_error)? {
+            return Err(Fault::NoId);
+        }
+    }
+    Ok(())
 }
 
 // Shape whole clusters so even an unbroken instruction fits a narrow popup.
@@ -355,6 +534,31 @@ fn lines(value: &str, window: &Window, cx: &gpui_kit::App) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_review_keeps_the_selected_contents_and_avoids_existing_names() {
+        use crate::assistants::{record::{Draft, Seat}, store::Store};
+        let base = crate::testkit::scratch::fresh("package-file");
+        let store = Store::at(base.join("assistants.json"));
+        let id = store.change(|snapshot, now| snapshot.create(Draft {
+            name: "Blue".into(), role: String::new(), scope: Scope::Personal, host: String::new(),
+            talks: Seat { agent: "claude".into(), model: None }, works: None, allowed: Vec::new(),
+        }, now)).unwrap();
+        let snapshot = store.inspect();
+        let pkg = package::export_package(&store, snapshot.get(&id).unwrap(), None, None, "Off", "").unwrap();
+        save_package(base.join("bot"), &pkg).unwrap();
+        let file = base.join("bot.cursio-bot.json");
+        let preview = read_package(&file).unwrap();
+        assert_eq!(preview, pkg);
+        assert!(save_package(file.clone(), &pkg).is_err());
+        let target = available_name(&snapshot, &preview.name);
+        assert!(!name_taken(&snapshot, &target));
+        crate::atomic_file::write(&file, b"{}", crate::atomic_file::PRIVATE).unwrap();
+        assert!(read_package(&file).is_err());
+        let new_id = package::import_package(&store, &preview, &target).unwrap();
+        assert_ne!(id, new_id);
+        assert_eq!(store.inspect().get(&id), snapshot.get(&id));
+    }
 
     #[test]
     fn import_and_export_have_the_same_sheet_limits() {
