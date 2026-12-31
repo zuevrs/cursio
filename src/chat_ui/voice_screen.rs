@@ -219,15 +219,39 @@ impl ChatView {
             .is_some_and(|root| root.read(cx).view().entity_id() == cx.entity_id());
         let head = if standalone {
             let width = (self.foot_width() - 2.0 * S2).max(0.0);
+            let combined = voice.is_some() && recovery::combined(self.screen_call(), share::with(|ui| ui.call_of(&owner)));
+            let quick = combined && width >= 328.0;
+            let reserved = if quick { 136.0 } else { CHIP + S1 };
+            let target_width = (width - reserved - 92.0).clamp(CHIP, if combined { 220.0 } else { 160.0 });
             let share = if let Some(voice) = &voice {
                 forget_named("voice-");
-                Some(self.share_pill(voice, (width - 84.0).clamp(28.0, 160.0), CHIP, true, cx))
+                Some(self.share_pill(voice, target_width, CHIP, true, cx))
             } else if self.header_media(cx).1.is_some() {
                 Some(self.media_button(false, 28.0, 28.0, window, cx))
             } else { None };
-            let room = width - if voice.is_some() { 160.0 } else if share.is_some() { 28.0 } else { 0.0 };
+            let room = width - if voice.is_some() { target_width + reserved } else if share.is_some() { 28.0 } else { 0.0 };
             let call = self.in_conversation().then(|| self.media_button(true, room.clamp(84.0, 224.0), 28.0, window, cx));
-            Some(div().flex_none().flex().justify_end().items_center().gap(px(S1)).px(px(margin)).children(call).children(share).into_any_element())
+            let row = div().flex().items_center().gap(px(S1)).children(call).children(share)
+                .when(combined, |row| row.shaped(Form::Round).bg(self.theme.chip).pr(px(S1)))
+                .when(quick, |row| {
+                    let stamp = share::with(|ui| ui.control_stamp());
+                    let paused = voice.as_ref().is_some_and(|voice| voice.paused.is_some());
+                    let pause = widgets::button("voice-share-pause", if paused { tr!("Resume") } else { tr!("Pause") },
+                        widgets::Kind::Quiet, self.theme).px(px(S1)).on_click(cx.listener(move |this, _, window, cx| {
+                            if share::with(|ui| ui.is_of(&this.share_owner(cx)) && ui.control_stamp() == stamp) {
+                                this.voice_command(if paused { share::Command::Resume } else { share::Command::Pause }, window, cx);
+                            }
+                        }));
+                    let stop = round_button("voice-share-stop", assets::STOP, Theme { text_dim: self.theme.danger, ..self.theme }, CHIP)
+                        .tooltip(widgets::tip(tr!("Stop showing"), None, None, self.theme))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if share::with(|ui| ui.is_of(&this.share_owner(cx)) && ui.control_stamp().0 == stamp.0) {
+                                this.voice_command(share::Command::Stop, window, cx);
+                            }
+                        }));
+                    row.child(named(pause, || "voice-share-pause".into())).child(named(stop, || "voice-share-stop".into()))
+                });
+            Some(div().flex_none().flex().justify_end().px(px(margin)).child(row).into_any_element())
         } else { None };
         let Some(voice) = voice else { return head.map(|head| (head, None)) };
         if self.call_transcript_open() || !self.show_call_picture(&voice, cx) {
@@ -286,10 +310,19 @@ impl ChatView {
             Dot::Allowed => theme.ok,
             Dot::Quiet => theme.text_dim,
         };
-        let name = voice.scope.as_ref().map(super::screen_card::app_name).unwrap_or_default();
+        let combined = recovery::combined(self.screen_call(), call);
+        let signal = self.call.as_ref().filter(|_| combined).map(super::voice_orb::Signal::of);
+        let name = voice.scope.as_ref().map(|scope| if combined { scope_words(scope) } else { super::screen_card::app_name(scope) })
+            .unwrap_or_default();
         let face = div().min_w_0().flex().items_center().gap(px(S1))
-            .child(glyph(assets::DESKTOP, crate::controls::ICON_SMALL, ink))
-            .when(width > side, |el| el.child(div().min_w_0().truncate().child(name)));
+            .when(signal.is_none(), |el| el.child(glyph(assets::DESKTOP, crate::controls::ICON_SMALL, ink)))
+            .when_some(signal, |el, signal| el.child(signal.orb(18.0, theme)))
+            .when(width > side, |el| el.child(div().min_w_0().truncate().child(name)))
+            .when_some(signal.filter(|_| width >= 160.0), |el, signal| {
+                let step = super::call_screen::combined_step(signal, voice.paused.is_some(),
+                    voice.ring.as_ref().is_some_and(|ring| ring.doing), voice.ring.is_some());
+                el.child(div().max_w(relative(0.45)).truncate().text_color(theme.text_dim).child(step))
+            });
         let button = self.voice_chip("chat-screen", face, theme.text, cx)
             .w(px(width)).h(px(side)).px(px(if width > side { S2 } else { 0.0 }))
             .shaped(Form::Round).bg(theme.pill_hover)

@@ -155,7 +155,11 @@ impl Signal {
 
     pub(super) fn orb(self, size: f32, theme: Theme) -> AnyElement {
         let root = div().relative().flex_none().size(px(size));
-        let Some(ms) = self.period().filter(|_| widgets::moves()) else {
+        if !widgets::moves() {
+            let still = if matches!(self, Self::Listening(_)) { Self::Listening(0.0) } else { self };
+            return still.paint(root, theme, size, 0.0).into_any_element();
+        }
+        let Some(ms) = self.period() else {
             return self.paint(root, theme, size, 0.0).into_any_element();
         };
         if widgets::step_mode() {
@@ -195,7 +199,33 @@ fn face(model: &Model, theme: Theme) -> Option<Face> {
 }
 
 #[derive(Default)]
-struct Floating(std::collections::HashMap<u64, u64>);
+struct Floating(std::collections::HashMap<u64, (u64, Option<Joined>)>);
+
+/// A combined panel keeps the same call lease and routes Return, Mute and
+/// End through the shell's original call-number checks.
+#[derive(Clone)]
+pub(super) struct Joined {
+    call: (bool, u64),
+    pill: WeakEntity<Pill>,
+}
+
+impl Joined {
+    pub(super) fn microphone(&self, cx: &App) -> Option<Action> {
+        microphone(self.pill.upgrade()?.read(cx).face.muted)
+    }
+
+    pub(super) fn press(&self, action: Action, cx: &mut App) {
+        if matches!(action, Action::Mute(_)) && self.microphone(cx) != Some(action) { return }
+        let _ = self.pill.update(cx, |pill, cx| (pill.press)(action, cx));
+    }
+}
+
+pub(super) fn joined(chat: &Entity<ChatView>, cx: &App) -> Option<Joined> {
+    let (_, joined) = cx.try_global::<Floating>()?.0.get(&chat.entity_id().as_u64())?;
+    let joined = joined.as_ref()?;
+    (call_strip::identity(chat.read(cx).call.as_ref()) == Some(joined.call)).then(|| joined.clone())
+}
+
 impl gpui_kit::Global for Floating {}
 
 pub(super) fn replaces_inline(chat: u64, cx: &App) -> bool {
@@ -205,6 +235,7 @@ pub(super) fn replaces_inline(chat: u64, cx: &App) -> bool {
 pub(crate) struct Orb {
     view: WeakEntity<Pill>,
     _lease: Entity<()>,
+    combined: Option<Entity<Pill>>,
 }
 
 struct Pill {
@@ -222,7 +253,8 @@ pub(crate) fn sync(
         return;
     }
     let Some(next) = next else { return };
-    if let Some(view) = orb.as_ref().and_then(|orb| orb.view.upgrade()) {
+    let combined = super::screen_strip::joins(chat, model, cx);
+    if let Some(view) = orb.as_ref().filter(|orb| orb.combined.is_some() == combined).and_then(|orb| orb.view.upgrade()) {
         if view.read(cx).face != next {
             view.update(cx, |pill, cx| {
                 pill.face = next;
@@ -234,23 +266,33 @@ pub(crate) fn sync(
     let lease = cx.new(|_| ());
     let id = lease.entity_id().as_u64();
     let owner = chat.entity_id();
-    let Ok((handle, view)) = crate::panel::open_voice(WIDTH, HEIGHT, theme.appearance, cx, |_, cx| {
-        cx.new(|_| Pill { face: next, press: Box::new(press) })
-    }) else { return };
+    let pill = Pill { face: next, press: Box::new(press) };
+    let (handle, view) = if combined {
+        (None, cx.new(|_| pill))
+    } else {
+        let Ok((handle, view)) = crate::panel::open_voice(WIDTH, HEIGHT, theme.appearance, cx, |_, cx| {
+            cx.new(|_| pill)
+        }) else { return };
+        (Some(handle), view)
+    };
     cx.observe_release(&lease, move |_, cx| {
         let shown = cx.default_global::<Floating>();
-        if shown.0.get(&owner.as_u64()) == Some(&id) {
+        if shown.0.get(&owner.as_u64()).is_some_and(|entry| entry.0 == id) {
             shown.0.remove(&owner.as_u64());
             cx.notify(owner);
         }
+        let Some(handle) = handle else { cx.refresh_windows(); return };
         let _ = handle.update(cx, |_, window, _| {
             if let Some(native) = crate::panel::Native::of(window) { native.forget(); }
             window.remove_window();
         });
     }).detach();
-    cx.default_global::<Floating>().0.insert(owner.as_u64(), id);
+    let joined = call_strip::identity(Some(model)).filter(|_| combined)
+        .map(|call| Joined { call, pill: view.downgrade() });
+    cx.default_global::<Floating>().0.insert(owner.as_u64(), (id, joined));
     cx.notify(owner);
-    *orb = Some(Orb { view: view.downgrade(), _lease: lease });
+    if combined { cx.refresh_windows(); }
+    *orb = Some(Orb { view: view.downgrade(), _lease: lease, combined: combined.then_some(view) });
 }
 
 impl Render for Pill {

@@ -1102,6 +1102,7 @@ impl Ui {
     /// The native controller knows the lease window at the time of the
     /// point. A failed lookup must supersede any older frame on the strip.
     pub fn apply_at(&mut self, event: Event, area: Option<Rect>) {
+        self.note_hud_event(&event, area);
         if matches!(event, Event::Asks(_) | Event::Ended(_) | Event::Paused(_))
             || matches!(&event, Event::Unasked(id) if self.review.as_ref().is_some_and(|(current, _)| id == current)) {
             self.review = None;

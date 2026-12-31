@@ -78,6 +78,21 @@ fn review_action(review: &crate::screen::attended::Review) -> Option<String> {
     }
 }
 
+pub(super) fn combined_step(signal: super::voice_orb::Signal, paused: bool, acting: bool, pointing: bool) -> &'static str {
+    use super::voice_orb::Signal;
+    match signal {
+        _ if paused => tr!("Paused"),
+        Signal::Error => tr!("Voice unavailable"),
+        Signal::Speaking => tr!("Speaking"),
+        _ if acting => tr!("Acting"),
+        _ if pointing => tr!("Pointing"),
+        Signal::Listening(_) => tr!("Listening"),
+        Signal::Muted => tr!("Mic muted"),
+        Signal::Thinking => tr!("Thinking"),
+        Signal::Idle => tr!("Watching"),
+    }
+}
+
 pub(super) fn floating_hud(ui: &share::Ui) -> Option<ScreenHud> {
     let hud = ui.hud()?;
     let live = ui.live()?;
@@ -158,7 +173,7 @@ impl ChatView {
     pub(super) fn screen_call(&self) -> Option<u64> {
         match self.call.as_ref().map(|model| &model.what) {
             Some(What::Call { snapshot }) if !matches!(snapshot.phase, Phase::Ended(_)) => Some(snapshot.call.0),
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Some(What::Direct { call, stage: crate::codex_bridge::subscription::Stage::Listening, .. }) => Some(*call),
             _ => None,
         }

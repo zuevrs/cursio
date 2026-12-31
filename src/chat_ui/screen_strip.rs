@@ -4,7 +4,7 @@
 
 mod input;
 
-use super::screen_ask;
+use super::{screen_ask, voice_orb};
 use crate::screen::attended_guard::controls::{self as host, ActionPacing, AppControlPolicy, Card, ExecutionMode};
 use super::screen_overlay::OverlayPlan;
 use crate::screen::attended_host::station;
@@ -194,6 +194,8 @@ pub(super) struct Strip {
     granting: Option<(String, AppControlPolicy)>,
     failed: bool,
     marked: Option<share::Rect>,
+    pulse: Option<u64>,
+    thread: Option<(u64, Subscription)>,
     _keys: Option<Subscription>,
     #[cfg(target_os = "macos")]
     pointer: Option<crate::screen::attended_mac::review::Review<'static>>,
@@ -202,7 +204,7 @@ pub(super) struct Strip {
 impl Strip {
     pub(super) fn new(theme: Theme) -> Self {
         Strip {
-            theme, draft: None, mic_down: None, mic_held: false, displayed: None, _keys: None, expanded: false, more: false, granting: None, failed: false, marked: None,
+            theme, draft: None, mic_down: None, mic_held: false, displayed: None, _keys: None, expanded: false, more: false, granting: None, failed: false, marked: None, pulse: None, thread: None,
             #[cfg(target_os = "macos")]
             pointer: None,
         }
@@ -274,18 +276,38 @@ struct CallMic {
     label: &'static str,
 }
 
-fn call_mic(cx: &App) -> Option<(Entity<ChatView>, CallMic, crate::call_panel::CallPanelEvent)> {
-    use crate::call_panel::What;
+fn calling_view(cx: &App) -> Option<Entity<ChatView>> {
     let (view, session) = cx.try_global::<Panels>()?.selecting.as_ref()?;
     let view = view.upgrade()?;
     let thread = crate::screen::attended::thread_name(view.entity_id().as_u64());
     let chat = view.read(cx);
-    if chat.share_generation(cx) != *session { return None }
+    if chat.share_generation(cx) != *session || !chat.in_conversation() { return None }
+    let call = call_strip::identity(chat.call.as_ref())?;
+    let agent = chat.share_agent(cx)?;
+    share::with(|ui| {
+        (ui.is_of(&thread) && ui.call_of(&thread).is_none_or(|id| id == call.1)
+            && ui.live()?.agent == agent).then_some(view)
+    })
+}
+
+/// Keep the standalone voice panel as a fallback whenever the share
+/// panel failed to open or belongs to a different Thread or call.
+pub(super) fn joins(chat: &Entity<ChatView>, model: &crate::call_panel::Model, cx: &App) -> bool {
+    cx.try_global::<Panels>().is_some_and(|panels| panels.strip.is_some())
+        && calling_view(cx).as_ref() == Some(chat)
+        && call_strip::identity(chat.read(cx).call.as_ref()) == call_strip::identity(Some(model))
+}
+
+fn call_mic(cx: &App) -> Option<(Entity<ChatView>, CallMic, crate::call_panel::CallPanelEvent)> {
+    use crate::call_panel::What;
+    let view = calling_view(cx)?;
+    let thread = crate::screen::attended::thread_name(view.entity_id().as_u64());
+    let chat = view.read(cx);
     let model = chat.call.as_ref()?;
     let owner = call_strip::identity(Some(model))?;
     let window = match &model.what {
         What::Call { snapshot } if snapshot.mode == crate::voice::turns::Mode::HandsFree => false,
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         What::Direct { stage: crate::codex_bridge::subscription::Stage::Listening, window, .. } => *window,
         _ => return None,
     };
@@ -304,7 +326,7 @@ fn press_call(stamp: (u64, u64), shown: CallMic, bind: bool, cx: &mut App) {
     if current != shown || share::with(|ui| ui.control_stamp()) != stamp { return }
     if bind {
         if !current.offer { return }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", windows))]
         { event = crate::call_panel::CallPanelEvent::DirectWindow; }
     }
     view.update(cx, |_, cx| cx.emit(ChatEvent::Call(event)));
@@ -327,6 +349,13 @@ impl Render for Strip {
         let refused = self.draft.as_ref().is_some_and(|draft| draft.refused);
         let recording = Recording::current(cx);
         let processing = recording.is_some() && !live.listening;
+        let selected = cx.try_global::<Panels>().and_then(|panels| panels.selecting.as_ref()?.0.upgrade());
+        if self.thread.as_ref().map(|(id, _)| *id) != selected.as_ref().map(|view| view.entity_id().as_u64()) {
+            self.thread = selected.map(|view| (view.entity_id().as_u64(), cx.observe(&view, |_, _, cx| cx.notify())));
+        }
+        let chat = calling_view(cx);
+        let joined = chat.as_ref().and_then(|chat| voice_orb::joined(chat, cx));
+        let signal = chat.as_ref().and_then(|view| view.read(cx).call.as_ref()).map(voice_orb::Signal::of);
         let call = call_mic(cx).map(|(_, mic, _)| mic);
         let paused = live.paused.is_some();
         let listening = call.map_or(live.listening, |mic| !mic.muted);
@@ -343,14 +372,20 @@ impl Render for Strip {
             tr_f!("Expires in {time}", time = tr!("1 minute")).to_string()
         } else if refused {
             tr!("Message not sent").to_string()
+        } else if paused && signal.is_some() {
+            tr!("Paused").to_owned()
         } else if hud.warn {
             hud.status.clone()
         } else if processing {
             tr!("Processing voice input…").to_string()
         } else if recording.is_some() {
             tr!("Listening…").to_string()
-        } else if call.is_some() && !listening {
-            tr!("Muted").to_string()
+        } else if let Some(signal) = signal {
+            let recent = share::with(|ui| ui.recent_marker().map(|m| m.kind));
+            let pointing = recent == Some(share::hud::Action::Point) || live.marking.as_ref().is_some_and(|mark| !mark.doing);
+            let acting = progress.is_some() || live.marking.as_ref().is_some_and(|mark| mark.doing)
+                || matches!(recent, Some(share::hud::Action::Click | share::hud::Action::Type | share::hud::Action::Scroll));
+            super::call_screen::combined_step(signal, paused, acting, pointing).to_owned()
         } else if live.reach == share::Reach::Look {
             tr!("View only").to_string()
         } else if hud.settling {
@@ -370,7 +405,21 @@ impl Render for Strip {
         let mut detail = format!("{} · {} · {}", head_words(&live), title, hud.status);
         if !hud.hint.is_empty() { detail.push_str(&format!(" · {}", hud.hint)); }
         let warning = asking || refused || hud.warn || extension.is_some();
-        let dot = widgets::dot(if warning { theme.warn } else { theme.done }, 7.0);
+        let dot = widgets::dot(if warning { theme.waiting } else { theme.done }, 7.0);
+        let mode = signal.map(|_| {
+            let marks = share::with(|ui| station::the_app()?.session_options(ui.owner()?).map(|(_, marks, _)| marks));
+            let word = if live.reach == share::Reach::Work { tr!("Act") }
+                else if marks == Some(true) { tr!("Point") } else { tr!("Watch") };
+            div().flex_none().rounded_full().bg(theme.pill_hover).px(px(5.0)).text_size(px(11.0)).text_color(theme.text).child(word)
+        });
+        let orb = signal.map(|signal| {
+            let orb = div().id("screen-strip-orb").flex_none().child(signal.orb(22.0, theme));
+            if let Some(joined) = joined.clone() {
+                let orb = orb.cursor_pointer().tooltip(widgets::tip(tr!("Back to Thread"), None, None, theme))
+                    .on_click(move |_, _, cx| joined.press(voice_orb::Action::Return, cx));
+                named(orb, || "voice-orb-return".into())
+            } else { orb }
+        });
         let drag = named(
             div().id("screen-strip-drag").w(px(150.0)).min_w_0().h_full().flex().items_center().gap(px(8.0))
                 .cursor(CursorStyle::OpenHand)
@@ -386,15 +435,22 @@ impl Render for Strip {
                 .child(div().flex_1().min_w_0().flex().flex_col()
                     .child(div().truncate().text_size(px(12.5)).line_height(px(16.0)).font_weight(crate::theme::medium())
                         .text_color(theme.text).child(title))
-                    .child(div().truncate().text_size(px(11.0)).line_height(px(14.0))
-                        .text_color(if warning { theme.warn } else { theme.text_dim }).child(subtitle)
-                        .when(token.is_some(), |el| named(el, || "screen-strip-review".to_owned())))),
+                    .child(div().flex().min_w_0().items_center().gap(px(4.0)).line_height(px(14.0))
+                        .children(mode)
+                        .child(div().min_w_0().truncate().text_size(px(11.0))
+                            .text_color(if warning { theme.warn } else { theme.text_dim }).child(subtitle)
+                            .when(token.is_some(), |el| named(el, || "screen-strip-review".to_owned()))))),
             || "screen-strip-drag".to_string(),
         );
-        let sending = call.is_none() && listening && recording.is_some();
-        let mic_words = if let Some(mic) = call {
+        let combined = signal.is_some();
+        let sending = !combined && listening && recording.is_some();
+        let toggle = joined.as_ref().and_then(|joined| Some((joined.clone(), joined.microphone(cx)?)));
+        let mic_words = if let Some((_, voice_orb::Action::Mute(on))) = &toggle {
+            if *on { tr!("Mute microphone") } else { tr!("Unmute microphone") }
+        } else if let Some(mic) = call {
             mic.label
-        } else if processing { tr!("Processing voice input…") } else if sending { tr!("Send voice input") }
+        } else if combined { tr!("Microphone unavailable") }
+        else if processing { tr!("Processing voice input…") } else if sending { tr!("Send voice input") }
             else if listening { tr!("Turn the microphone off") } else { tr!("Speak to the agent") };
         let muted = call.is_some_and(|mic| mic.muted);
         let ink = if muted { theme.danger.opacity(0.78) } else if listening { theme.text } else { theme.text_dim };
@@ -406,19 +462,30 @@ impl Render for Strip {
                 .tooltip(widgets::tip_of(mic_words.to_string(), None, theme))
                 .on_mouse_down(MouseButton::Left, cx.listener(move |strip, _, _, cx| {
                     strip.mic_held = false;
-                    if call.is_none() && !processing && !listening { strip.hold_mic(stamp, cx); }
+                    if !combined && !processing && !listening { strip.hold_mic(stamp, cx); }
                 }))
                 .on_mouse_up(MouseButton::Left, cx.listener(|strip, _, _, cx| strip.release_mic(cx)))
                 .on_mouse_up_out(MouseButton::Left, cx.listener(|strip, _, _, cx| strip.release_mic(cx)))
                 .on_click(cx.listener(move |strip, event: &ClickEvent, _, cx| {
                     if matches!(event, ClickEvent::Mouse(_)) && strip.mic_held { return }
+                    if let Some((joined, action)) = &toggle {
+                        if share::with(|ui| ui.control_stamp()) == stamp { joined.press(*action, cx); }
+                        return;
+                    }
                     if let Some(mic) = call { return press_call(stamp, mic, false, cx) }
-                    if call_mic(cx).is_none() && !processing && share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
+                    if !combined && calling_view(cx).is_none() && !processing && share::with(|ui| ui.control_stamp() == stamp && ui.live().is_some_and(|now| now.listening == listening)) {
                         press(share::Intent::Listen(!listening), cx);
                     }
                 })),
             || "screen-strip-mic".to_string(),
         );
+        let mic = mic.when(joined.is_some(), |button| named(button, || "voice-orb-mic".into()));
+        let end = joined.map(|joined| {
+            let button = round_button("voice-orb-end", assets::CALL_END, Theme { text_dim: theme.danger, ..theme }, 28.0)
+                .tooltip(widgets::tip(tr!("End call"), None, None, theme))
+                .on_click(move |_, _, cx| joined.press(voice_orb::Action::End, cx));
+            named(button, || "voice-orb-end".into())
+        });
         let cancel = recording.map(|input| {
             // A painted button must not keep an old capture alive or cancel its successor.
             let input = std::rc::Rc::downgrade(&input);
@@ -442,7 +509,7 @@ impl Render for Strip {
         let stop = named(
             crate::controls::destructive_button("screen-strip-stop", tr!("Stop"), true, theme)
                 .shaped(Form::Round).px(px(10.0)).icon(Icon::empty().path(assets::STOP))
-                .tooltip(tr!("Stop showing"))
+                .tooltip(if live.reach == share::Reach::Work { tr!("Stop showing (Esc ×2)") } else { tr!("Stop showing") })
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     if share::with(|ui| ui.control_stamp().0 == stamp.0) { press(share::Intent::Stop, cx); }
                 })),
@@ -468,6 +535,19 @@ impl Render for Strip {
         });
         let settings = session.as_ref().and_then(|(_, lease, _marks, _trace)| host::options(lease));
         let preview = settings.is_some_and(|(o, _)| o.preview());
+        let recent = share::with(|ui| ui.recent_marker().map(|marker| (marker.serial, marker.at)));
+        if self.pulse != recent.map(|pair| pair.0) {
+            self.pulse = recent.map(|pair| pair.0);
+            if let Some((serial, at)) = recent {
+                cx.spawn(async move |strip, cx| {
+                    let delay = share::hud::RECENT.saturating_sub(at.elapsed());
+                    cx.background_executor().timer(delay).await;
+                    let _ = strip.update(cx, |strip, cx| {
+                        if strip.pulse == Some(serial) { super::screen_share::changed(cx); }
+                    });
+                }).detach();
+            }
+        }
         let mark = share::with(|ui| host_mark(ui));
         if self.marked != mark {
             self.marked = mark;
@@ -653,6 +733,7 @@ impl Render for Strip {
         let bar = div().flex_none().h(px(BAR_HEIGHT as f32)).w_full()
             .pl(px(12.0)).pr(px(7.0)).flex().items_center().gap(px(4.0))
             .shaped(Form::Round).bg(theme.card).edged(crate::design::edge_on(&theme, theme.card))
+            .children(orb)
             .when(!expanded, |bar| bar.child(drag)
                 .child(div().flex_none().w(px(1.0)).h(px(20.0)).bg(design::edge_on(&theme, theme.card)))
                 .child(input)
@@ -670,7 +751,7 @@ impl Render for Strip {
                     .on_click(move |_, _, _| app.extend(owner.clone(), lease.clone(), stamp));
                 bar.child(named(button, || "screen-strip-extend".into()))
             })
-            .child(mic).children(cancel)
+            .child(mic).children(end).children(cancel)
             .when(available, |bar| bar.child(named(toggle, || "screen-strip-tools".into())))
             .child(pause).child(stop);
         let root = div().size_full().flex().flex_col().justify_end().gap(px(DRAWER_GAP as f32));
@@ -707,6 +788,10 @@ fn decide(strip: &mut Strip, token: Token, approve: bool, keyboard: bool, cx: &m
     if strip.displayed != Some(token) || pending().is_none_or(|review| review.token != token) { return; }
     #[cfg(target_os = "macos")]
     let pointer = strip.pointer.take();
+    let target = share::with(|ui| overlay(ui, |place, badge, _| {
+        let badge = badge.filter(|badge| badge.token == token)?;
+        Some((ui.control_stamp(), badge.pointer(place?)?))
+    }).flatten());
     #[cfg(not(target_os = "macos"))]
     let _ = keyboard;
     cx.spawn(async move |cx| {
@@ -717,7 +802,11 @@ fn decide(strip: &mut Strip, token: Token, approve: bool, keyboard: bool, cx: &m
                 approve && (keyboard || clicked)
             };
             if approve {
-                if app.approve_visual_token(token).is_err() { eprintln!("cursio: visual action was not confirmed"); }
+                if app.approve_visual_token(token).is_err() {
+                    eprintln!("cursio: visual action was not confirmed");
+                } else if let Some((stamp, target)) = target {
+                    share::with(|ui| ui.note_visual_target(stamp, target));
+                }
             } else {
                 app.reject_visual_token(token);
             }
@@ -883,6 +972,7 @@ fn host_mark(ui: &share::Ui) -> Option<share::Rect> {
 
 fn overlay_target(ui: &share::Ui) -> Option<share::Rect> {
     if let Some(rect) = host_mark(ui) { return Some(rect) }
+    if let Some(marker) = ui.recent_marker() { return Some(marker.rect) }
     // A full-display border alone covers the target in the system window list.
     // Open that panel only while there is something to point out or review.
     overlay(ui, |_, badge, scene| {
@@ -897,17 +987,27 @@ fn overlay_target(ui: &share::Ui) -> Option<share::Rect> {
 impl Render for Marks {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let (mark, ask, overlay) = share::with(|ui| {
+        let (mark, ask, overlay, recent) = share::with(|ui| {
             let mark = guide::panel_mark(ui).map(|(mark, area)| (mark.clone(), area));
             let place = ui.live().and_then(window_place);
-            let plan = overlay(ui, |current, badge, scene| OverlayPlan::new(&self.whole, self.ceiling, current.or(place), badge, scene))
+            let mut verified = place;
+            let plan = overlay(ui, |current, badge, scene| {
+                verified = current;
+                OverlayPlan::new(&self.whole, self.ceiling, current.or(place), badge, scene)
+            })
                 .unwrap_or_else(|| OverlayPlan::new(&self.whole, self.ceiling, place, None, &AnnotationScene::default()));
-            (mark, ui.live().and_then(|live| live.asking.clone()), plan)
+            let recent = ui.recent_marker().filter(|marker| Some(marker.window) == verified).cloned();
+            (mark, ui.live().and_then(|live| live.asking.clone()), plan, recent)
         });
         let within = (self.whole.w, self.whole.h);
         let reviewing = overlay.reviewing();
         let mut root = overlay.render(theme);
         if reviewing { return root; }
+        if let Some(marker) = recent {
+            let guide = mark.as_ref().is_some_and(|(mark, _)| !mark.doing);
+            root = super::screen_overlay::feedback(root, theme, &marker, &self.whole, self.ceiling, guide);
+            if !guide { return root }
+        }
         // What the agent points at, with what it calls it and says of it; and what it is about to work, with the step it is about to take, in the colour of what is not only shown. The
         // question's element is on top.
         let mut things: Vec<(share::Rect, String, String, bool)> = Vec::new();
@@ -991,6 +1091,7 @@ struct Panels {
     theme: Option<Theme>,
     selecting: Option<(WeakEntity<ChatView>, u64)>,
     choice: Option<(u64, Access)>,
+    talk: Option<(u64, u64)>,
     listening: bool,
     hidden_marks: Option<u64>,
     anchor: Option<share::Rect>,
@@ -1017,6 +1118,19 @@ pub(super) fn selected(session: u64, cx: &mut Context<ChatView>) {
     panels.dragged = false;
     panels.anchor = None;
     panels.choice = None;
+    panels.talk = None;
+}
+
+/// Do not change the call identity while the host is authorizing an Act
+/// grant. A cancelled, replaced or refused attempt cannot open the mic.
+pub(super) fn talk_when_ready(picker: &super::screen_choose::Picker, window: u32, cx: &mut Context<ChatView>) {
+    let owner = crate::screen::attended::thread_name(cx.entity_id().as_u64());
+    let attempt = share::with(|ui| {
+        let grant = ui.window_grant()?;
+        (grant.owner == owner && grant.window == window && grant.call.is_none()
+            && grant.attempt.0 > picker.generation).then_some(grant.attempt)
+    });
+    cx.default_global::<Panels>().talk = attempt;
 }
 
 /// The bridge confirms the native arm. A view or strip still opening
@@ -1044,6 +1158,18 @@ fn finish_window(cx: &mut App) {
     if let Some(stop) = stop { share::send(stop); }
     let Some((done, stamp)) = ready else { return };
     cx.global_mut::<Panels>().choice = Some((stamp.0, done.access));
+    if cx.global_mut::<Panels>().talk.take() == Some(done.attempt)
+        && let Some((view, session)) = cx.global::<Panels>().selecting.clone()
+    {
+        view.update(cx, |chat, cx| {
+            let current = chat.share_generation(cx) == session && share::with(|ui| {
+                ui.control_stamp() == stamp && ui.is_of(&done.owner) && ui.live().is_some_and(|live| {
+                    live.paused.is_none() && chat.share_agent(cx).as_deref() == Some(live.agent.as_str())
+                })
+            });
+            if current && chat.can_share_and_talk(cx) { chat.converse(true, cx); }
+        }).ok();
+    }
     if let Some(input) = done.sent && let Some(app) = station::the_app() { app.submitted_turn(&done.owner, stamp, input); }
 }
 

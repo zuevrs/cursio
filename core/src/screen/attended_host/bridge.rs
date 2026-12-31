@@ -274,6 +274,7 @@ fn tell_of(strip: &mut ui::Ui, asks: &mut Asks, event: &attended::Event, ended_a
             if !over_it {
                 strip.apply(ui::Event::Unmarked);
             }
+            strip.note_worked_target(kind, &label_of(target), target.rect.map(rect_of));
             strip.apply(ui::Event::Worked(ui::Done { label: label_of(target), action: (*kind).to_string(), came: (*came).map(came_of) }));
         }
         Heard::Approval { id, target, kind, .. } => {

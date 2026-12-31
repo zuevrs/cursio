@@ -3,7 +3,7 @@
 #![cfg(feature = "gui")]
 
 use super::*;
-use crate::screen::attended_ui::{Rect, visual::Badge};
+use crate::screen::attended_ui::{Rect, hud::{Action, Marker}, visual::Badge};
 use crate::screen::attended_visual::{
     canvas::{AnnotationScene, AnnotationShape},
     plan::{Point, SurfaceRect},
@@ -68,6 +68,103 @@ impl Arrow {
 
 fn rect(area: SurfaceRect) -> Rect {
     Rect::new(area.x, area.y, area.width, area.height)
+}
+
+/// Keep the caption on this display, even if the target straddles an edge.
+/// The point itself must never be displaced to fit the caption.
+fn caption_rect(display: Rect, target: Rect, width: f64) -> Rect {
+    let (w, h) = (width.min(display.w), 26.0_f64.min(display.h));
+    let x = if target.right() + 10.0 + w <= display.right() { target.right() + 10.0 }
+        else { target.x - w - 10.0 };
+    let y = if target.bottom() + 8.0 + h <= display.bottom() { target.bottom() + 8.0 }
+        else { target.y - h - 8.0 };
+    Rect::new(x, y, w, h).kept_inside(&display)
+}
+
+fn caption(marker: &Marker) -> String {
+    match marker.kind {
+        Action::Click if !marker.label.is_empty() => tr_f!("Clicking “{label}”", label = marker.label),
+        Action::Click => tr!("Clicking…").to_owned(),
+        Action::Type => tr!("Typing…").to_owned(),
+        Action::Scroll => tr!("Scrolling…").to_owned(),
+        Action::Read => tr!("Reading…").to_owned(),
+        Action::Point => tr!("Pointing…").to_owned(),
+    }
+}
+
+struct Feedback {
+    target: Rect,
+    center: Point,
+    trail: Vec<Point>,
+    pulse: Option<u64>,
+}
+
+impl Feedback {
+    fn project(marker: &Marker, whole: &Frame, ceiling: f64, moves: bool) -> Option<Self> {
+        let display = Rect::new(0.0, 0.0, whole.w, whole.h);
+        let local = |r: &Rect| super::screen_strip::local(r, whole, ceiling);
+        let target = local(&marker.rect.within(&marker.window)?);
+        let center = (target.x + target.w / 2.0, target.y + target.h / 2.0);
+        if !display.holds(center.0, center.1) { return None }
+        let mut trail = Vec::new();
+        if moves {
+            for &(x, y) in marker.trail.iter().rev().take(6) {
+                let p = local(&Rect::new(x, y, 1.0, 1.0));
+                if !marker.window.holds(x, y) || !display.holds(p.x, p.y) { break }
+                trail.push((p.x, p.y));
+            }
+        }
+        Some(Self { target, center, trail, pulse: moves.then_some(marker.serial) })
+    }
+
+    fn draw(self, mut root: Div, theme: Theme, marker: &Marker, display: Rect, guide: bool) -> Div {
+        let ink = if marker.kind == Action::Point { theme.waiting } else { theme.accent };
+        let (x, y) = self.center;
+        if !guide {
+            let r = self.target;
+            let highlight = Rect::new(r.x - 3.0, r.y - 3.0, r.w + 6.0, r.h + 6.0);
+            if let Some(area) = highlight.within(&display) {
+                root = root.child(placed(area).shaped(Form::Chip).border_1()
+                    .border_color(ink.opacity(0.85)).bg(ink.opacity(0.06)));
+            }
+        }
+        if let Some(serial) = self.pulse {
+            let trail = self.trail;
+            let ripple = div().absolute().size_full();
+            root = root.child(widgets::eased(true, ripple, ("screen-action-pulse", serial), widgets::Motion::PULSE,
+                move |mut layer, t| {
+                    let radius = 9.0 + 15.0 * f64::from(t);
+                    let ring = Rect::new(x - radius, y - radius, 2.0 * radius, 2.0 * radius);
+                    layer = layer.child(placed(ring).rounded_full().border_2().border_color(ink.opacity(0.6 * (1.0 - t))));
+                    for (i, pair) in trail.windows(2).enumerate() {
+                        let (a, b) = (pair[0], pair[1]);
+                        let color = ink.opacity((1.0 - t) * (0.42 - i as f32 * 0.07));
+                        let segment = canvas(|_, _, _| {}, move |bounds, (), window, _| {
+                            let at = |(x, y): Point| point(bounds.origin.x + px(x as f32), bounds.origin.y + px(y as f32));
+                            let mut path = PathBuilder::stroke(px(1.5));
+                            path.move_to(at(a));
+                            path.line_to(at(b));
+                            if let Ok(path) = path.build() { window.paint_path(path, color); }
+                        }).absolute().size_full();
+                        layer = layer.child(segment).child(placed(Rect::new(b.0 - 2.0, b.1 - 2.0, 4.0, 4.0)).rounded_full().bg(color));
+                    }
+                    layer
+                }));
+        }
+        let ring = placed(Rect::new(x - 8.0, y - 8.0, 16.0, 16.0)).rounded_full().border_2().border_color(ink);
+        if guide { return root.child(ring) }
+        let text = caption(marker);
+        let width = (text.chars().count() as f64 * 7.5 + 22.0).clamp(82.0, 236.0);
+        let pill = placed(caption_rect(display, self.target, width)).flex().items_center().justify_center()
+            .overflow_hidden().shaped(Form::Round).bg(theme.card).edged(crate::design::edge_on(&theme, theme.card))
+            .px(px(8.0)).child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(text));
+        root.child(named(ring, || "screen-mark-ring".into())).child(named(pill, || "screen-mark-card".into()))
+    }
+}
+
+pub(super) fn feedback(root: Div, theme: Theme, marker: &Marker, whole: &Frame, ceiling: f64, guide: bool) -> Div {
+    let Some(plan) = Feedback::project(marker, whole, ceiling, widgets::moves()) else { return root };
+    plan.draw(root, theme, marker, Rect::new(0.0, 0.0, whole.w, whole.h), guide)
 }
 
 impl OverlayPlan {
@@ -191,6 +288,33 @@ fn placed(area: Rect) -> Div {
 mod tests {
     use super::*;
     use crate::screen::attended_visual::plan::NormPoint;
+
+    #[test]
+    fn captions_fit_even_on_a_tiny_display_at_every_edge() {
+        for display in [Rect::new(0.0, 0.0, 960.0, 400.0), Rect::new(0.0, 0.0, 35.0, 18.0)] {
+            for x in [0.0, display.w - 1.0] {
+                for y in [0.0, display.h - 1.0] {
+                    let card = caption_rect(display, Rect::new(x, y, 1.0, 1.0), 240.0);
+                    assert_eq!(card.within(&display), Some(card));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_trail_does_not_jump_across_displays_or_animate_with_reduced_motion() {
+        let whole = Frame { x: -200.0, y: 0.0, w: 200.0, h: 200.0 };
+        let marker = Marker {
+            kind: Action::Point, label: String::new(), window: Rect::new(-200.0, 0.0, 300.0, 200.0),
+            rect: Rect::new(-150.0, 10.0, 20.0, 20.0), at: std::time::Instant::now(), serial: 8,
+            trail: vec![(-40.0, 0.0), (12.0, 10.0), (-120.0, 40.0), (-140.0, 20.0)],
+        };
+        let animated = Feedback::project(&marker, &whole, 200.0, true).unwrap();
+        assert_eq!(animated.trail, [(60.0, 20.0), (80.0, 40.0)]);
+        let still = Feedback::project(&marker, &whole, 200.0, false).unwrap();
+        assert!(still.trail.is_empty() && still.pulse.is_none());
+        assert_eq!(still.center, animated.center);
+    }
 
     #[test]
     fn window_frame_follows_the_display_and_clips_at_its_edges() {

@@ -21,6 +21,7 @@ struct Tile {
     program: Option<Program>,
     name: String,
     title: String,
+    recent: bool,
     icon: Option<Arc<Image>>,
     preview: Option<Arc<Image>>,
 }
@@ -39,7 +40,7 @@ impl Tile {
             .child(crate::graphemes::head(&app, 1).to_owned()).into_any_element()
     }
 
-    fn draw(&self, index: usize, selected: bool, width: f32, theme: Theme, cx: &Context<Sheet>) -> AnyElement {
+    fn draw(&self, index: usize, selected: bool, talk: bool, width: f32, theme: Theme, cx: &Context<Sheet>) -> AnyElement {
         let mut picture = div().relative().flex_none().w_full().aspect_ratio(16.0 / 10.0).overflow_hidden()
             .flex().items_center().justify_center().shaped(Form::Control).tone(&theme, Tone::Well)
             .border_1().border_color(if selected { theme.accent } else { design::edge_on(&theme, theme.card) });
@@ -53,6 +54,25 @@ impl Tile {
                 .shaped(Form::Chip).px(px(6.0)).bg(theme.card).text_color(theme.warn)
                 .text_size(px(11.0)).child(tr!("Entire display")));
         }
+        if self.recent {
+            picture = picture.child(div().absolute().top(px(5.0)).left(px(5.0)).max_w_full().truncate()
+                .shaped(Form::Chip).px(px(6.0)).bg(theme.card).text_color(theme.text_dim)
+                .text_size(px(11.0)).child(tr!("Recent")));
+        }
+        // Window tiles submit immediately. Offer the same single press on
+        // every other window without changing the normal tile action.
+        if talk && !selected && let share::Scope::Window { id, .. } = self.scope {
+            let name = format!("screen-share-and-talk-{id}");
+            let mic = round_button(SharedString::from(name.clone()), assets::MIC, theme, 24.0)
+                .tooltip(widgets::tip(screen_card::share_and_talk_words(), None, None, theme))
+                .on_click(cx.listener(move |sheet, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    sheet.selected = index;
+                    sheet.submit(true, window, cx);
+                }));
+            picture = picture.child(div().absolute().top(px(5.0)).right(px(5.0)).rounded_full().bg(theme.card)
+                .child(named(mic, || name)));
+        }
         let app = screen_card::app_name(&self.scope);
         let caption = div().w_full().flex().items_center().gap(px(6.0))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(self.title.clone()))
@@ -65,7 +85,7 @@ impl Tile {
             .on_click(cx.listener(move |sheet, _: &ClickEvent, window, cx| {
                 cx.stop_propagation();
                 sheet.selected = index;
-                if sheet.display { cx.notify(); } else { sheet.submit(window, cx); }
+                if sheet.display { cx.notify(); } else { sheet.submit(false, window, cx); }
             }))
             .child(picture).child(caption);
         let tile = named(tile, || self.name.clone());
@@ -102,11 +122,17 @@ impl Sheet {
         self.menu.update(cx, |_, cx| cx.emit(DismissEvent)).ok();
     }
 
-    fn submit(&self, window: &mut Window, cx: &mut App) {
+    fn submit(&self, talk: bool, window: &mut Window, cx: &mut App) {
         let Some(tile) = self.tiles().get(self.selected) else { return };
         let access = self.access.for_scope(self.display);
         self.view.update(cx, |chat, cx| {
+            if talk && (self.display || self.live || !chat.can_share_and_talk(cx)
+                || !self.picker.current(chat.share_agent(cx).as_deref(), chat.share_generation(cx), chat.screen_call(),
+                    share::with(|ui| ui.control_stamp().0))) { return }
             chat.pick_to_show(tile.scope.clone(), tile.program, self.picker.clone(), access, window, cx);
+            if talk && let share::Scope::Window { id, .. } = tile.scope {
+                super::screen_strip::talk_when_ready(&self.picker, id, cx);
+            }
         }).ok();
         self.close(cx);
     }
@@ -137,7 +163,7 @@ impl Sheet {
                 match key.key.as_str() {
                     "tab" => sheet.switch_tab(!sheet.display, cx),
                     "enter" => {
-                        if !crate::key_repeat::repeats(window, key) { sheet.submit(window, cx); }
+                        if !crate::key_repeat::repeats(window, key) { sheet.submit(false, window, cx); }
                     }
                     direction => {
                         let last = sheet.tiles().len().saturating_sub(1);
@@ -171,7 +197,7 @@ impl Sheet {
         tabs
     }
 
-    fn grid(&self, width: f32, height: f32, cx: &Context<Self>) -> AnyElement {
+    fn grid(&self, width: f32, height: f32, talk: bool, cx: &Context<Self>) -> AnyElement {
         let tiles = self.tiles();
         if tiles.is_empty() {
             let missing = !self.display && self.unlisted.is_some();
@@ -188,7 +214,7 @@ impl Sheet {
             let mut line = div().w_full().flex_none().flex().gap(px(GAP));
             for (col, tile) in group.iter().enumerate() {
                 let index = row * COLUMNS + col;
-                line = line.child(tile.draw(index, self.selected == index, tile_width, self.theme, cx));
+                line = line.child(tile.draw(index, self.selected == index, talk, tile_width, self.theme, cx));
             }
             grid = grid.child(line);
         }
@@ -245,15 +271,21 @@ impl Render for Sheet {
                 }));
             foot = foot.child(named(stop, || "chat-screen-picker-stop".into()));
         }
+        let talk = !self.display && !self.live && !self.windows.is_empty() && self.picker.call.is_none()
+            && self.view.upgrade().is_some_and(|view| view.read(cx).can_share_and_talk(cx));
+        if talk {
+            foot = foot.child(screen_card::share_and_talk(theme)
+                .on_click(cx.listener(|sheet, _: &ClickEvent, window, cx| sheet.submit(true, window, cx))));
+        }
         if self.display && !self.displays.is_empty() {
             let go = widgets::button("chat-screen-go", tr!("Share"), widgets::Kind::Primary, theme)
-                .on_click(cx.listener(|sheet, _: &ClickEvent, window, cx| sheet.submit(window, cx)));
+                .on_click(cx.listener(|sheet, _: &ClickEvent, window, cx| sheet.submit(false, window, cx)));
             foot = foot.child(named(go, || "chat-screen-go".into()));
         }
-        sheet = sheet.child(self.grid(width, height, cx))
+        sheet = sheet.child(self.grid(width, height, talk, cx))
             .child(div().w_full().text_size(px(11.0)).text_color(theme.text_dim)
                 .child(screen_card::note_words(share::Note::PicturesLeave, agent)))
-            .when(!self.displays.is_empty() || self.live, |sheet| sheet.child(foot));
+            .when(talk || !self.displays.is_empty() || self.live, |sheet| sheet.child(foot));
         named(sheet, || "chat-screen-card-strip".into())
     }
 }
@@ -303,18 +335,32 @@ pub(super) fn rows(menu: PopupMenu, view: &WeakEntity<ChatView>, picker: Picker,
         }
         return permission(menu, view.clone(), theme, here);
     }
-    let windows = here.windows.into_iter().enumerate().map(|(index, offered)| {
+    // The offer is already in desktop stacking order. When the picker has
+    // focus, the first external window is the most recent usable target.
+    let mut offered = here.windows;
+    #[cfg(all(target_os = "macos", not(test)))]
+    let front = if crate::flavour::scripted() { None } else {
+        objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication().map(|app| app.processIdentifier())
+    };
+    #[cfg(not(all(target_os = "macos", not(test))))]
+    let front = None;
+    let external = |item: &screen_offer::Offered| item.program.pid != std::process::id() as i32
+        && !item.window.app.trim().eq_ignore_ascii_case("Cursio");
+    let recent = offered.iter().position(|item| external(item) && Some(item.program.pid) == front)
+        .or_else(|| offered.iter().position(external));
+    if let Some(index) = recent { offered[..=index].rotate_right(1); }
+    let windows = offered.into_iter().enumerate().map(|(index, offered)| {
         let title = offered.caption();
         let seen = offered.window;
         let scope = share::Scope::Window { id: seen.id, app: seen.app, title: seen.title };
         let name = if index == 0 { "chat-screen-window".to_owned() } else { format!("chat-screen-window-{}", seen.id) };
         let title = if title.is_empty() { screen_card::app_name(&scope) } else { title };
-        Tile { scope, program: Some(offered.program), name, title, icon: None, preview: None }
+        Tile { scope, program: Some(offered.program), name, title, recent: index == 0 && recent.is_some(), icon: None, preview: None }
     }).collect::<Vec<_>>();
     let displays = share::displays().into_iter().filter_map(|scope| {
         let share::Scope::Display { id, name } = &scope else { return None };
         let title = if name.trim().is_empty() { tr_f!("Display {id}", id = id) } else { target::label(name) };
-        Some(Tile { title, name: format!("chat-screen-display-{id}"), scope, program: None, icon: None, preview: None })
+        Some(Tile { title, name: format!("chat-screen-display-{id}"), scope, program: None, recent: false, icon: None, preview: None })
     }).collect::<Vec<_>>();
     let (current, access) = share::with(|ui| {
         let Some(live) = ui.live() else { return (None, Access::Watch) };

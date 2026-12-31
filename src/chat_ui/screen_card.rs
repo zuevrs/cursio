@@ -38,6 +38,16 @@ pub(super) fn warns(preview: &share::Preview) -> bool {
 
 pub(super) use share::WindowAccess as Access;
 
+pub(super) fn share_and_talk_words() -> &'static str {
+    tr!("Share & Talk")
+}
+
+pub(super) fn share_and_talk(theme: Theme) -> Button {
+    let button = widgets::button("screen-share-and-talk", share_and_talk_words(), widgets::Kind::Quiet, theme)
+        .icon(Icon::empty().path(assets::MIC));
+    named(button, || "screen-share-and-talk".into())
+}
+
 pub(super) fn access_control(active: Access, agent: &str, theme: Theme, change: impl Fn(Access, &mut App) + 'static) -> Div {
     use gpui_kit::component::switch::Switch;
     let change = std::rc::Rc::new(change);
@@ -192,6 +202,11 @@ enum Shown {
 }
 
 impl ChatView {
+    pub(super) fn can_share_and_talk(&self, cx: &App) -> bool {
+        self.local && !self.call_is_on() && self.dictation.is_none() && self.voice_menu_agent(cx).is_some()
+    }
+
+
     /// The card of this Thread's share over the field: the preview that says who gets what (`Share` or `Cancel`), the start (`Cancel` only: the controller has not answered), a question
     /// about the agent's next step, and the plain statement that a share is over (`Dismiss`). Nothing where this Thread holds no share, and nothing before a controller is connected. It is the card
     /// of the foot that it is, so that a conversation that stands at once can take it into its own frame (`render`).
@@ -233,19 +248,33 @@ impl ChatView {
                 let go_words = tr!("Share");
                 let session = self.share_generation(cx);
                 let recipient = agent.clone();
-                let go = Way::new("chat-screen-go", go_words, cx.listener(move |this, _: &ClickEvent, window, cx| {
+                let start = move |this: &mut ChatView, talk: bool, window: &mut Window, cx: &mut Context<ChatView>| {
                     let owner = this.share_owner(cx);
                     let current = share::with(|ui| {
                         ui.is_of(&owner) && ui.access_stamp() == stamp && ui.call_of(&owner).is_none_or(|id| Some(id) == this.screen_call())
                     });
                     if current && this.attended_agent(cx).is_some() && this.share_generation(cx) == session && this.share_agent(cx).as_ref() == Some(&recipient) {
+                        if talk && !this.can_share_and_talk(cx) { return }
                         this.press_share(share::Intent::Share, window, cx);
+                        if talk && share::with(|ui| ui.is_of(&owner) && matches!(ui.step(), share::Step::Starting(_) | share::Step::Live(_))) {
+                            this.converse(true, cx);
+                        }
                     }
-                })).main();
+                };
+                let mut ways = vec![cancel];
+                if !preview.scope.is_display() && self.can_share_and_talk(cx) {
+                    let both = start.clone();
+                    ways.push(Way::new("screen-share-and-talk", share_and_talk_words(), cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        both(this, true, window, cx);
+                    })));
+                }
+                ways.push(Way::new("chat-screen-go", go_words, cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    start(this, false, window, cx);
+                })).main());
                 let sign = if warns(&preview) { Sign::Warn } else { Sign::Info };
                 let mut card = FootCard::new(theme, "chat-screen-card", sign, question_words(&preview))
                     .note(if preview.scope.is_display() { note_words(share::Note::WholeDisplay, &agent) } else { tr!("Watch").to_string() })
-                    .ways([cancel, go]);
+                    .ways(ways);
                 // The picture of the screen, once the station has made it for the person: the press that follows it is the yes to it.
                 if let Some(picture) = &preview.picture {
                     card = card.field(picture_view(picture, theme));
