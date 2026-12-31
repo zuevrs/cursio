@@ -24,6 +24,7 @@ use crate::assistants::lines::{self, Away, Line, Pulse};
 use crate::assistants::opening::{self, Opening};
 use crate::assistants::permit::{Refused, SideThread};
 use crate::assistants::record::{Assistant, Seat};
+use crate::assistants::remote::{self, RemotePlan, RemoteFault};
 use crate::assistants::sheet::Reach;
 use crate::assistants::snapshot::Snapshot;
 use crate::assistants::store::Store;
@@ -284,6 +285,8 @@ pub(super) struct Here {
     pub(super) notes: super::assistant_notes::Notes,
     /// The Threads that were begun for an assistant and are not tied yet.
     pending: Vec<Pending>,
+    // Paired only with this workspace's StartOnComputer events during GPUI dispatch.
+    remote_starts: std::collections::VecDeque<(String, Rc<RemotePlan>)>,
     preparing: HashMap<PaneId, Rc<SkillLaunch>>,
     /// Whose work the Thread is that is being started for an assistant, for as long as it is being started: the Thread reads its saved words as it is made, which is before the tie that says whose it
     /// is, so the pane is told as it is made (`Terminal::draft_scope`).
@@ -319,6 +322,7 @@ impl Here {
             handing: None,
             notes: super::assistant_notes::Notes::new(),
             pending: Vec::new(),
+            remote_starts: Default::default(),
             preparing: HashMap::new(),
             scope_next: None,
             branches: Default::default(),
@@ -481,7 +485,10 @@ impl Workspace {
             Rc::new(here.store.read())
         });
         let healths = self.assistant_healths(&snapshot);
-        let lines = lines::lines(&snapshot, |one| one.standing(Part::Talks, &Self::assistant_facts(&healths, one)), |_| Pulse::Quiet);
+        let lines = lines::lines(&snapshot, |one| {
+            let facts = if one.host.is_empty() { Self::assistant_facts(&healths, one) } else { Facts::default() };
+            one.standing(Part::Talks, &facts)
+        }, |_| Pulse::Quiet);
         let look = Look { away: Rc::new(lines::away(&snapshot)), lines: Rc::new(lines), snapshot };
         *here.seen.borrow_mut() = Seen { at: Some(Instant::now()), stamp, look: Some(look.clone()) };
         look
@@ -1321,8 +1328,108 @@ impl Workspace {
         }
     }
 
+    fn remote_plan(&self, id: &AssistantId, cx: &gpui_kit::App) -> Result<RemotePlan, RemoteFault> {
+        let people = self.assistants.store.read();
+        let reachable = people.get(id).and_then(|one| self.remote_summary(one, cx))
+            .is_some_and(|summary| summary.status == Some(crate::machines::Status::Ready));
+        let plan = remote::plan_remote(&people, id, &self.config.machines, reachable)?;
+        if self.config.agent_menu.is_hidden(&plan.start_id()?) { return Err(RemoteFault::UnavailableAgent) }
+        Ok(plan)
+    }
+
+    pub(in crate::workspace) fn open_remote_bot(&mut self, id: &AssistantId, cx: &mut Context<Self>) -> Result<RemotePlan, RemoteFault> {
+        let result = if self.machine.is_some() { Err(RemoteFault::Offline) } else { self.remote_plan(id, cx) };
+        let plan = result.inspect_err(|fault| self.notice_error(fault.to_string(), cx))?;
+        let tile = plan.start_id()?;
+        let request = Rc::new(plan.clone());
+        self.assistants.remote_starts.push_back((tile.clone(), request.clone()));
+        cx.emit(WorkspaceEvent::StartOnComputer {
+            computer: plan.machine_name.clone(), id: tile, folder: Some(PathBuf::from(&plan.remote_cwd)), words: String::new(),
+        });
+        // A window without a shell subscriber must never lend this plan to a later start.
+        let owner = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = owner.update(cx, |this, _| this.assistants.remote_starts.retain(|(_, plan)| !Rc::ptr_eq(plan, &request)));
+        });
+        Ok(plan)
+    }
+
+    /// The public event still carries a catalogue choice and an empty draft. Keep
+    /// the bot's identity and model on this side of the session protocol.
+    pub(crate) fn take_remote_bot_start(&mut self, computer: &str, id: &str, folder: Option<&Path>, words: &str) -> Option<RemotePlan> {
+        let starts = &mut self.assistants.remote_starts;
+        let (tile, plan) = starts.front()?;
+        if !words.is_empty() || computer != plan.machine_name || id != tile || folder?.as_os_str() != plan.remote_cwd.as_str() {
+            return None;
+        }
+        starts.pop_front().map(|(_, plan)| Rc::unwrap_or_clone(plan))
+    }
+
+    /// Only the destination window may ask its own server about the grant and
+    /// installed programs. Never queue a bot for a later reconnect.
+    pub(crate) fn start_remote_bot(&mut self, plan: RemotePlan, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(far) = self.far.clone().filter(|far| far.host() == plan.host
+            && self.machine.as_deref() == Some(plan.machine_name.as_str())) else {
+            return self.notice_error(RemoteFault::Offline.to_string(), cx);
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let replies = cx.background_executor().spawn(async move {
+                far.ask_all(vec![Question::Askers, Question::Home])
+            }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(fault) = this.finish_remote_bot(plan, &replies, window, cx) {
+                    this.notice_error(fault.to_string(), cx);
+                }
+            });
+        }).detach();
+    }
+
+    fn finish_remote_bot(&mut self, plan: RemotePlan, replies: &[Result<crate::far::Told, String>],
+        window: &mut Window, cx: &mut Context<Self>) -> Result<(), RemoteFault>
+    {
+        if self.machine.as_deref() != Some(plan.machine_name.as_str()) || self.remote_plan(&plan.assistant_id, cx)? != plan {
+            return Err(RemoteFault::Changed);
+        }
+        let [Ok(programs), Ok(home)] = replies else { return Err(RemoteFault::Offline) };
+        let (entry, line) = plan.launch_args()?;
+        let found = programs.found.as_ref().ok_or(RemoteFault::UnavailableAgent)?;
+        if !found.contains(&entry.needs) || entry.command.first().is_none_or(|cmd| !found.contains(cmd)) {
+            return Err(RemoteFault::UnavailableAgent);
+        }
+        // No local assistant id, tools, pending extra folders or warm adapter crosses the connection.
+        let line = super::assistant_toolbox::access::without_tools(line).ok_or(RemoteFault::UnavailableAgent)?;
+        let extra = std::mem::take(&mut self.added_folders);
+        let pane = self.cold_bot_pane(|this| this.start_thread_tab(Some(PathBuf::from(&plan.remote_cwd)), &entry, line, window, cx));
+        self.added_folders = extra;
+        let held = pane.and_then(|id| self.panes.get(&id)).ok_or(RemoteFault::UnavailableAgent)?;
+        let chat = held.chat.clone().ok_or(RemoteFault::UnavailableAgent)?;
+        let terminal = held.terminal.downgrade();
+        let home = home.home.as_deref().map(PathBuf::from);
+        let store = self.assistants.store.clone();
+        let preview = plan.standing_prompt(&store, &store.read());
+        chat.update(cx, |chat, _| {
+            chat.set_standing_source(Rc::new(move |cx, dispatch| {
+                let terminal = terminal.upgrade()?;
+                let terminal = terminal.read(cx);
+                if !Self::assistant_agent_matches(terminal, &plan.agent)
+                    || terminal.chat()?.folder_in(home.as_deref())?.as_os_str() != plan.remote_cwd.as_str() { return None }
+                let words = if dispatch { plan.standing_prompt(&store, &store.read()) } else { preview.clone() };
+                (!words.is_empty()).then_some(crate::chat_ui::StandingNote { words, profile: None, sent: None })
+            }));
+        });
+        Ok(())
+    }
+
     /// A press on the line of an assistant, or a pick in the list: what `assistant_act` decided is done. What is said back is what happened.
     pub(super) fn talk_to_assistant(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
+        if self.machine.is_none() && let Some(key) = AssistantId::parse(id)
+            && self.assistants.store.read().get(&key).is_some_and(|one| one.is_active() && !one.host.is_empty())
+        {
+            return match self.open_remote_bot(&key, cx) {
+                Ok(_) => Said::Shown,
+                Err(fault) => Said::Refused(fault.to_string()),
+            };
+        }
         let act = self.assistant_act(id, cx);
         self.assistant_do(act, window, cx)
     }
@@ -1929,3 +2036,7 @@ mod resume_tests {
         });
     }
 }
+
+#[cfg(test)]
+#[path = "assistant_remote_tests.rs"]
+mod assistant_remote_tests;

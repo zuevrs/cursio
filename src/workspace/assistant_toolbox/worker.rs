@@ -29,6 +29,7 @@ pub(in crate::workspace) fn current(task: &Operation, people: &crate::assistants
         return false;
     }
     let Some(one) = people.get(&task.owner) else { return false };
+    if !one.host.is_empty() { return false }
     let seat = one.seat_for(Part::Works);
     seat.agent == task.executor.agent && seat.model == task.executor.model
         && seat.model.as_deref().is_none_or(super::super::assistant_models::usable)
@@ -118,6 +119,8 @@ pub(in crate::workspace) fn authorized(
     pending: Option<(&str, &str)>,
 ) -> bool {
     use crate::assistant_grants::{confine::Cards, guard, record::State, rule};
+    // A grant can predate an owner moving to another computer.
+    if !task.host.is_empty() || people.get(&task.owner).is_none_or(|one| !one.host.is_empty()) { return false }
     let book = grants.read();
     let Ok(grant) = book.grant_for(&task.id) else { return false };
     if task.grant.as_deref() != Some(grant.id.as_str()) || grant.owner != task.owner || grant.project != task.project {

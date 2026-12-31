@@ -1682,6 +1682,19 @@ impl Shell {
                 self.in_settings_window(cx, |settings, _, cx| settings.computer_set_up_ended(&name, cx));
             }
             WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
+                if let Some(plan) = source.update(cx, |ws, _| ws.take_remote_bot_start(computer, id, folder.as_deref(), words)) {
+                    if let Some(ix) = self.list.iter().position(|machine| machine.name == *computer
+                        && machine.spec.as_ref().is_some_and(|spec| spec.host == plan.host))
+                        && let Slot::Ready { workspace, .. } = &self.list[ix].slot
+                    {
+                        let workspace = workspace.clone();
+                        self.select(ix, window, cx);
+                        workspace.update(cx, |ws, cx| ws.start_remote_bot(plan, window, cx));
+                    } else {
+                        source.update(cx, |ws, cx| ws.notice_error(crate::assistants::remote::RemoteFault::Offline.to_string(), cx));
+                    }
+                    return;
+                }
                 self.start_on(computer, PageStart { id: id.clone(), folder: folder.clone(), words: words.clone() }, window, cx)
             }
             // The host held a yes back because the plugin was written again since the card was read. The list that came with the refusal is handed to the page first, so that the card it puts

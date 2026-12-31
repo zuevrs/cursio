@@ -2,10 +2,32 @@
 use super::*;
 use super::assistants::Of;
 use crate::assistants::agent::{self, Part, Standing, Unconfirmed};
-use crate::assistants::record::Seat;
+use crate::assistants::record::{Assistant, Seat};
+use crate::assistants::remote::{self, RemoteFault};
+use crate::machines::Status;
 use std::rc::Rc;
 mod location;
 pub(super) use location::{local, session_row};
+
+/// A label for the local sidebar. A remote folder is only a grant on the
+/// named computer, never a path for Finder, a local pane or a local worker.
+pub(super) struct RemoteSummary<'a> {
+    pub name: &'a str,
+    pub status: Option<Status>,
+    pub folder: Result<&'a str, RemoteFault>,
+}
+
+impl Workspace {
+    pub(super) fn remote_summary<'a>(&self, one: &'a Assistant, cx: &gpui_kit::App) -> Option<RemoteSummary<'a>> {
+        if one.host.is_empty() { return None }
+        let machine = remote::configured_machine(&one.host, &self.config.machines);
+        let machines = self.machines.read(cx);
+        let mut named = machines.chips.iter().filter(|chip| chip.name.as_ref() == one.host.as_str());
+        let status = named.next().filter(|chip| named.next().is_none() && !machines.is_quiet(&one.host)
+            && machine.is_ok_and(|m| chip.host.as_deref() == Some(m.host.as_str()))).map(|chip| chip.status);
+        Some(RemoteSummary { name: &one.host, status, folder: machine.and_then(|_| remote::remote_folder(one)) })
+    }
+}
 
 #[derive(Clone)]
 enum Action {

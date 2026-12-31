@@ -190,6 +190,7 @@ impl Workspace {
         let active = std::rc::Rc::new(
             input.iter().map(|&(id, _)| id.to_owned()).collect::<std::collections::BTreeSet<_>>(),
         );
+        let people = self.assistants_seen().snapshot;
         for entry in ordered {
             let index = match entry {
                 priority::Row::Header(n, depth, counts) => {
@@ -215,7 +216,8 @@ impl Workspace {
             } else if current {
                 reveal = Some((line.id.as_str().to_owned(), rows.len()));
             }
-            rows.push((card() + CARD_GAP, self.assistant_row(line, groups.group(line.id.as_str()), current, &branch, cx)));
+            let remote = people.get(&line.id).and_then(|one| self.remote_summary(one, cx));
+            rows.push((card() + CARD_GAP, self.assistant_row(line, groups.group(line.id.as_str()), current, &branch, remote, cx)));
             rows.extend(branch.rows);
         }
         if let Some(pulse) = hidden {
@@ -431,7 +433,9 @@ impl Workspace {
         cx.notify();
     }
 
-    fn assistant_row(&self, line: &Line, group: Option<u64>, current: bool, branch: &Branch, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn assistant_row(&self, line: &Line, group: Option<u64>, current: bool, branch: &Branch,
+        remote: Option<super::assistant_computer::RemoteSummary<'_>>, cx: &mut Context<Self>) -> gpui_kit::AnyElement
+    {
         let theme = self.theme;
         let stem = format!("side-assistant-{}", line.id.as_str());
         let front = current && branch.selected.is_none() && self.focused_room(cx).is_none();
@@ -445,12 +449,26 @@ impl Workspace {
         };
         // What a script presses it by: the name, with whose it is where two share one.
         let named = format!("side-assistant-{}", probe::slug(&title, || "assistant".to_string()));
+        let remote = remote.map(|summary| {
+            use crate::machines::Status;
+            let name = crate::report::redact(summary.name);
+            let status = match (summary.status, summary.folder) {
+                (_, Err(fault)) => fault.to_string(),
+                (Some(Status::Ready), Ok(_)) => tr!("Ready").to_string(),
+                (Some(Status::Connecting), _) => tr!("Connecting").to_string(),
+                (Some(Status::Reconnecting(_)), _) => tr!("Reconnecting").to_string(),
+                _ => tr!("Offline").to_string(),
+            };
+            (format!("{name} · {status}"), summary.status == Some(Status::Ready) && summary.folder.is_ok())
+        });
         let tip = {
             let mut said = vec![line.agent.clone()];
             if !line.role.is_empty() {
                 said.push(line.role.clone());
             }
-            if let Some(blocked) = &line.repair {
+            if let Some((computer, _)) = &remote {
+                said.insert(0, computer.clone());
+            } else if let Some(blocked) = &line.repair {
                 said.insert(0, super::assistants::why_words(&blocked.why, &line.agent));
             }
             said.join(". ")
@@ -470,7 +488,7 @@ impl Workspace {
             .tooltip(widgets::tip(tr!("New Thread"), None, None, theme))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 cx.stop_propagation();
-                this.new_bot_thread(&new_id, None, event.position(), window, cx);
+                this.new_sidebar_thread(&new_id, event.position(), window, cx);
             }));
         let slug = branch_slug(line);
         let actions = div().absolute().right_0().top_0().flex().items_center().gap(px(design::XS)).opacity(0.0)
@@ -518,7 +536,9 @@ impl Workspace {
                 .children(assistant_mark(pulse, &stem, &theme))
                 .children(branch.age.map(crate::elapsed::short)))
             .child(actions);
-        let (words, ink) = if let Some(blocked) = &line.repair {
+        let (words, ink) = if let Some((computer, ready)) = remote {
+            (computer, if ready { theme.text_dim } else { theme.warn })
+        } else if let Some(blocked) = &line.repair {
             (next_words(blocked.next).to_owned(), theme.warn)
         } else if pulse == Pulse::Waiting {
             let why = branch.activity_text.as_deref().unwrap_or(tr!("Waiting for approval"));
@@ -655,7 +675,7 @@ impl Workspace {
                     owner.update(cx, |this, cx| {
                         this.close_tab_menu(window, cx);
                         match pick {
-                            Pick::New => this.new_bot_thread(&id, None, at, window, cx),
+                            Pick::New => this.new_sidebar_thread(&id, at, window, cx),
                             Pick::Search => this.search_for_bot(&id, at, window, cx),
                             Pick::Edit => this.open_assistant_sheet(Some(id.clone()), window, cx),
                             Pick::Memory => this.open_assistant_notes(id.clone(), super::assistant_notes::View::Decisions, window, cx),
@@ -796,12 +816,24 @@ impl Workspace {
         }
     }
 
+    fn new_sidebar_thread(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.assistants.store.read().get(id).is_some_and(|one| !one.host.is_empty()) {
+            let _ = self.open_remote_bot(id, cx);
+        } else {
+            self.new_bot_thread(id, None, at, window, cx);
+        }
+    }
+
     /// Repeated presses must neither navigate back nor start another Thread.
     /// The general assistant action may queue Overview before the chat mounts.
     fn sidebar_conversation(&mut self, id: &AssistantId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         use super::assistants::Act;
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
+        if !one.host.is_empty() {
+            let _ = self.open_remote_bot(id, cx);
+            return;
+        }
         if self.repair_from_sidebar(one, window, cx) { return }
         let act = self.assistant_act(id.as_str(), cx);
         // An expanded owner is also a way back from a child to the anchored
@@ -859,6 +891,10 @@ impl Workspace {
         use super::assistants::Act;
         let snapshot = self.assistants.store.read();
         let Some(one) = snapshot.get(id).filter(|one| one.is_active() && self.machine.is_none()) else { return };
+        if !one.host.is_empty() {
+            let _ = self.open_remote_bot(id, cx);
+            return;
+        }
         if self.repair_from_sidebar(one, window, cx) {
             return;
         }
