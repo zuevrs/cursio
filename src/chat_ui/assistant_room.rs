@@ -1,5 +1,9 @@
 #![cfg(feature = "gui")]
 
+use super::ask_card::{self, Act, Foot};
+use crate::assistant_rooms::record::TurnReservation;
+use crate::workspace::notify_actions::Declined;
+use std::rc::Rc;
 use super::foot_card::{FootCard, Sign, Way};
 use super::{PROSE, THREAD_META, THREAD_ROW, THREAD_SMALL, column_cap, field, glyph, in_column, send_colours, user_box};
 use crate::assistant_rooms::{delivery::RoomCoordinator, mentions, record::{Attachment, Room, RoomId, State}, transcript::{DisplayRow, Sender, TopicDivider, Transcript}};
@@ -45,7 +49,131 @@ pub(crate) fn reviewed_files(files: Vec<crate::assistants::handover::File>, no_i
     }).collect()
 }
 
+/// Shared by the buttons of one live card. A reused ask number alone is
+/// insufficient to identify a command or one page of a question.
+#[derive(PartialEq)]
+pub(crate) struct RoomAsk {
+    ask: crate::chat::Ask,
+    session: Option<String>,
+    row: usize,
+    question: String,
+    buttons: Vec<(Act, usize, String)>,
+    tool: Option<String>,
+}
+
+impl RoomAsk {
+    pub(crate) fn denies(&self, button: usize) -> bool {
+        matches!(self.buttons.get(button), Some((Act::Reject, _, _)))
+    }
+}
+
 impl super::ChatView {
+    pub(crate) fn room_ask(&self, start: usize, prompt: &str, cx: &gpui_kit::App) -> Option<RoomAsk> {
+        use crate::chat::{AskKind, Item};
+        let log = self.terminal.read(cx).chat()?;
+        if log.over || log.asked().is_none() { return None }
+        let (ask, row) = self.ask_now(cx)?;
+        let rows = log.items.get(start..)?;
+        let last = rows.iter().rposition(|item| matches!(item, Item::User { .. } | Item::Footer { .. }))?;
+        if start + last >= row || !matches!(&rows[last], Item::User { text, queued: false, .. }
+            if reviewed_message(Some(prompt), text)) { return None }
+
+        let tool = super::govern::call_of(&log.items, row, &ask.title);
+        let spec = ask_card::spec_of(&ask_card::in_the_voice(&ask, tool), tool.map_or("", |call| call.kind.as_str()), None, None);
+        let mut question = spec.question.clone();
+        let mut buttons = Vec::new();
+        if !spec.secret && !spec.sign_in && !self.ask.draft.sent {
+            match &spec.foot {
+                Foot::Permit { allow, reject, .. } => {
+                    // Use the Thread's protocol mapping, never a positional yes or a persistent grant.
+                    let once = |at: usize, way: &str| ask.shape.ways.is_empty()
+                        || ask.shape.ways.get(at).is_some_and(|kind| kind == way);
+                    if let Some(no) = reject && once(no.offer, "reject_once") {
+                        buttons.push((Act::Reject, no.offer, tr!("Deny").to_owned()));
+                    }
+                    if once(allow.offer, "allow_once") {
+                        buttons.push((Act::Allow, allow.offer, tr!("Approve").to_owned()));
+                    }
+                    for note in spec.notes.iter().chain(spec.plan.iter()) {
+                        question.push('\n');
+                        question.push_str(note);
+                    }
+                    for detail in &spec.code {
+                        use crate::acp::Detail;
+                        let (prefix, text) = match detail {
+                            Detail::Output(text) | Detail::File(text) => ("", text),
+                            Detail::Added(text) => ("+ ", text),
+                            Detail::Removed(text) => ("- ", text),
+                            _ => continue,
+                        };
+                        question.push('\n');
+                        question.push_str(prefix);
+                        question.push_str(text);
+                        if question.len() > 2048 { break; }
+                    }
+                }
+                Foot::Pick if ask.what == AskKind::Question && spec.answers_by_pick() && spec.rows.len() <= 6 => {
+                    for (at, choice) in spec.rows.iter().enumerate() {
+                        buttons.push((Act::Row(at), choice.offer, crate::wire::without_turning(&choice.label).into_owned()));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut question = crate::wire::without_turning(&question).into_owned();
+        if question.len() > 2048 {
+            question = format!("{}…", crate::graphemes::head_bytes(&question, 2048));
+        }
+        Some(RoomAsk { ask, session: log.session.clone(), row, question, buttons, tool: tool.map(|call| call.title.clone()) })
+    }
+
+    /// Room sessions have a per-topic grant instead of a private assistant
+    /// binding. The host checks that grant before this synchronous response.
+    pub(crate) fn answer_room_ask(&mut self, lease: &TurnReservation, shown: &RoomAsk, button: usize,
+        window: &mut gpui_kit::Window, cx: &mut Context<Self>) -> Result<usize, Declined>
+    {
+        if self.ask_now(cx).as_ref().is_none_or(|(ask, row)| *row != shown.row || ask != &shown.ask) {
+            return Err(Declined::Changed);
+        }
+        let &(_, offer, _) = shown.buttons.get(button).ok_or(Declined::Changed)?;
+        let terminal = self.terminal.read(cx);
+        if terminal.draft_scope() != Some(lease.session.as_str()) || !room_scope(Some(&lease.session))
+            || terminal.chat().is_none_or(|log| log.over || log.session != shown.session)
+        {
+            return Err(Declined::Moved);
+        }
+        if !shown.denies(button) && shown.ask.what == crate::chat::AskKind::Permission {
+            use crate::workspace::assistant_toolbox::access;
+            if std::iter::once(shown.ask.title.as_str()).chain(shown.tool.as_deref())
+                .filter_map(access::tool).any(|key| !access::permits(lease.speaker.as_str(), &key))
+            { return Err(Declined::NotSent(tr!("Blocked in assistant settings"))); }
+        }
+        self.ask_sync(window, cx);
+        if self.ask.draft.sent { return Err(Declined::Answered) }
+        if self.ask.draft.other || !self.ask.field.read(cx).text().is_empty() || !self.ask.files.paths().is_empty() {
+            return Err(Declined::Begun);
+        }
+        let input = crate::chat::Input::Answer { ask: shown.ask.id, choice: Some(offer) };
+        if !self.terminal.read(cx).send_chat(&input) {
+            return Err(Declined::NotSent(tr!("Not sent: reconnecting")));
+        }
+        // Keep both the Room and Thread quiet until the acknowledgement.
+        let place = self.ask.of;
+        self.ask.draft.sent = true;
+        self.ask.draft.failed = None;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(2500)).await;
+            let _ = this.update(cx, |chat, cx| {
+                if chat.ask.of == place && chat.ask.draft.sent {
+                    chat.ask.draft.sent = false;
+                    cx.notify();
+                }
+            });
+        }).detach();
+        cx.notify();
+        Ok(offer)
+    }
+
     /// A Room grant lasts for one synchronous send. The ordinary startup queue
     /// cannot retain or recreate that grant when the agent later becomes ready.
     pub(crate) fn room_ready(&self, cx: &gpui_kit::App) -> bool {
@@ -139,6 +267,47 @@ fn a_cold_or_restored_room_never_retries_through_the_thread_queue(cx: &mut gpui_
     assert!(!cx.update(|cx| view.read(cx).room_ready(cx)));
 }
 
+#[cfg(all(test, feature = "offscreen"))]
+#[gpui_kit::test]
+fn room_approvals_use_the_live_ask_and_only_the_once_offers(cx: &mut gpui_kit::TestAppContext) {
+    use crate::chat::{AskKind, Event, Shape};
+    let speaker = AssistantId::fresh(|_| false).unwrap();
+    let room = Room::new(RoomId::fresh().unwrap(), "Review", Room::home_project().clone(),
+        vec![speaker.clone(), AssistantId::fresh(|_| false).unwrap()]);
+    let lease = RoomCoordinator::new(room).reserve(speaker, "request", "review", 1).unwrap();
+    let ask = |id| Event::Ask {
+        id, what: AskKind::Permission, title: "Run tests?".into(), details: vec![],
+        offers: vec!["Reject".into(), "Always allow".into(), "Allow once".into()],
+        shape: Shape { ways: vec!["reject_once".into(), "allow_always".into(), "allow_once".into()], ..Default::default() },
+    };
+    let events = vec![Event::User { text: "review".into(), queued: false, files: vec![] },
+        Event::Working { doing: None, secs: 0 }, ask(1)];
+    let (_guard, handle, terminal, view) = super::window_tests::chat_window(cx, true, events);
+    let _link = crate::terminal::pretend_link_up();
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, _| terminal.set_draft_scope(Some(lease.session.clone())));
+        view.update(cx, |chat, cx| {
+            assert!(chat.room_ask(0, "another turn", cx).is_none());
+            let shown = chat.room_ask(0, "review", cx).unwrap();
+            assert_eq!(shown.buttons.len(), 2);
+            let yes = shown.buttons.iter().position(|(act, ..)| *act == Act::Allow).unwrap();
+            let mut other = lease.clone();
+            other.session.push_str(":other");
+            assert_eq!(chat.answer_room_ask(&other, &shown, yes, window, cx), Err(Declined::Moved));
+            assert_eq!(chat.answer_room_ask(&lease, &shown, yes, window, cx), Ok(2));
+            assert_eq!(chat.answer_room_ask(&lease, &shown, yes, window, cx), Err(Declined::Answered));
+            terminal.update(cx, |terminal, cx| terminal.hears(&[
+                Event::Answered { id: 1, label: Some("Allow once".into()), ok: true }, ask(2),
+            ], cx));
+            chat.ask_sync(window, cx);
+            assert_eq!(chat.answer_room_ask(&lease, &shown, yes, window, cx), Err(Declined::Changed));
+            let next = chat.room_ask(0, "review", cx).unwrap();
+            let no = next.buttons.iter().position(|(act, ..)| *act == Act::Reject).unwrap();
+            assert_eq!(chat.answer_room_ask(&lease, &next, no, window, cx), Ok(0));
+        });
+    }).unwrap();
+}
+
 pub struct RoomViewModel {
     pub can_stop_all: bool,
 }
@@ -160,6 +329,10 @@ pub(crate) enum Action {
     Reply(AssistantId), Files(Vec<std::path::PathBuf>), Remove(RoomId),
     Threads, NewThread, Switch(RoomThreadId), Rename, SaveName, Mode(ReplyMode), Attach,
     Queue, Voice, MentionFile(String), Command, EditQueued, PasteError(String),
+    Compact,
+    StopSpeaker(TurnReservation),
+    AnswerSpeaker(TurnReservation, Rc<RoomAsk>, usize),
+    OpenSpeaker(TurnReservation, Rc<RoomAsk>),
 }
 
 /// A hit beyond recent scrollback gets a bounded view of its own topic.
@@ -238,7 +411,42 @@ fn column_width(width: f32) -> f32 {
 }
 
 pub(crate) fn thread_only(text: &str) -> bool {
-    chat_offer::slash_name(text).and_then(|(name, _)| Builtin::named(name)).is_some_and(|cmd| cmd != Builtin::New)
+    chat_offer::slash_name(text).and_then(|(name, _)| Builtin::named(name))
+        .is_some_and(|cmd| !matches!(cmd, Builtin::New | Builtin::Compact))
+}
+
+fn compact_words(text: &str) -> Option<&str> {
+    let text = text.trim();
+    let (cmd, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    cmd.eq_ignore_ascii_case("/compact").then(|| rest.trim())
+}
+
+/// A Room topic has a new session per speaker. The recap in its title is for
+/// the person only. Only words they supply may cross a private audience boundary.
+pub(crate) fn topic(text: &str, history: &Transcript, at: u64) -> Option<TopicDivider> {
+    let Some(rest) = compact_words(text) else { return TopicDivider::chosen(text, at) };
+    let summary = rest.strip_prefix("--summary").filter(|s| s.is_empty() || s.starts_with(char::is_whitespace))
+        .unwrap_or(rest).trim();
+    let mut title = tr!("Summary").to_owned();
+    if summary.is_empty() {
+        let recent = history.entries().skip(history.entries().len().saturating_sub(3));
+        for row in recent {
+            let excerpt = crate::graphemes::head(row.text.trim(), 44).split_whitespace().collect::<Vec<_>>().join(" ");
+            if !excerpt.is_empty() { title.push_str(" · "); title.push_str(&excerpt); }
+        }
+    }
+    Some(TopicDivider {
+        title, created_at_ms: at,
+        carry_summary: (!summary.is_empty()).then(|| crate::graphemes::head_bytes(summary, 4096).to_owned()),
+    })
+}
+
+pub(crate) fn topic_blocked(files: usize, busy: bool, queued: usize) -> Option<String> {
+    if files != 0 {
+        let count = tr_n!(files, "{n} attachment", "{n} attachments");
+        return Some(tr_f!("Remove {name}", name = count));
+    }
+    (busy || queued != 0).then(|| tr!("Wait for this assistant to finish replying").to_owned())
 }
 
 pub(crate) fn slash_query(text: &str, caret: usize) -> Option<String> {
@@ -282,6 +490,10 @@ pub(crate) struct Panel<'a> {
     pub layout: &'a DraftLayout,
     pub config: &'a crate::config::Config,
     pub queued: usize,
+    pub asks: std::collections::HashMap<&'a str, &'a Rc<RoomAsk>>,
+    pub stopped: &'a [String],
+    pub saving: bool,
+    pub adding_files: bool,
     pub listening: bool,
     pub attach: gpui_kit::FocusHandle,
     pub scroll: &'a ScrollHandle,
@@ -600,6 +812,32 @@ impl Panel<'_> {
             }).into_any_element()
     }
 
+    fn speaker_button(&self, key: String, label: String, action: Action, cx: &Context<Workspace>) -> AnyElement {
+        let button = controls::chip(SharedString::from(key.clone()), label, self.theme)
+            .on_click(cx.listener(move |ws, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                ws.room_action(action.clone(), window, cx);
+            }));
+        probe::named(button, move || key).into_any_element()
+    }
+
+    fn approval(&self, lease: &TurnReservation, shown: &Rc<RoomAsk>, cx: &Context<Workspace>) -> Div {
+        let op = &lease.operation_id;
+        let mut actions = div().flex().flex_wrap().items_center().gap(px(XS));
+        for (index, (act, _, label)) in shown.buttons.iter().enumerate() {
+            let name = match act { Act::Allow => "approve".into(), Act::Reject => "deny".into(), _ => format!("pick-{index}") };
+            actions = actions.child(self.speaker_button(format!("room-{name}-{op}"), label.clone(),
+                Action::AnswerSpeaker(lease.clone(), shown.clone(), index), cx));
+        }
+        actions = actions.child(self.speaker_button(format!("room-open-thread-{op}"), tr!("Open Thread").into(),
+            Action::OpenSpeaker(lease.clone(), shown.clone()), cx));
+        let card = ask_card::frame(self.theme, shown.ask.id)
+            .child(div().id("room-question").min_w_0().max_h(px(self.height * 0.3)).overflow_y_scroll()
+                .text_size(px(THREAD_META)).child(shown.question.clone()))
+            .child(actions);
+        div().child(div().id(SharedString::from(format!("room-ask-{op}"))).child(card))
+    }
+
     fn messages(&self, turns: &RoomCoordinator, cx: &Context<Workspace>) -> AnyElement {
         let theme = self.theme;
         let inset = px(design::pane_head().height);
@@ -675,7 +913,11 @@ impl Panel<'_> {
         for delivery in turns.deliveries() {
             let partial = turns.partial(&delivery.operation_id);
             let name = self.name(&delivery.speaker);
+            let lease = turns.leases().find(|lease| lease.operation_id == delivery.operation_id);
+            let ask = lease.and_then(|lease| self.asks.get(lease.operation_id.as_str()).map(|shown| (lease, *shown)));
             let label = match (partial, delivery.state) {
+                _ if ask.is_some() => format!("{name} · {}", tr!("Needs you")),
+                (_, State::NoReply) if self.stopped.contains(&delivery.operation_id) => format!("{name} · {}", tr!("Stopped")),
                 (Some(_), _) => tr_f!("{name} is answering", name = name),
                 (_, State::Queued) => tr_f!("Waiting to send to {name}", name = name),
                 (_, State::Uncertain) => tr_f!("Delivery to {name} uncertain. Check their Thread.", name = name),
@@ -686,8 +928,12 @@ impl Panel<'_> {
                 (_, State::Stopped) => format!("{name} · {}", tr!("Stopped")),
             };
             let mut line = div().flex().items_center().gap(px(SM)).py(px(XS)).text_size(px(THREAD_SMALL))
-                .text_color(theme.text_dim).child(self.face(&delivery.speaker))
+                .text_color(if ask.is_some() { theme.warn } else { theme.text_dim }).child(self.face(&delivery.speaker))
                 .child(div().min_w_0().flex_1().child(label));
+            if let Some(lease) = lease {
+                line = line.child(self.speaker_button(format!("room-stop-{}", lease.operation_id), tr!("Stop").into(),
+                    Action::StopSpeaker(lease.clone()), cx));
+            }
             if partial.is_none() && (delivery.state == State::Uncertain || (self.paused && delivery.state == State::Queued)) {
                 let retry = delivery.state == State::Uncertain;
                 let operation = retry.then(|| delivery.operation_id.clone());
@@ -700,6 +946,9 @@ impl Panel<'_> {
                 line = line.child(probe::named(button, move || key));
             }
             stream = stream.child(in_column(line));
+            if let Some((lease, shown)) = ask {
+                stream = stream.child(in_column(self.approval(lease, shown, cx)));
+            }
             if let Some(words) = partial.filter(|text| !text.is_empty()) {
                 stream = stream.child(in_column(div().child(self.answer(&delivery.operation_id, words))));
             }
@@ -762,7 +1011,7 @@ impl Panel<'_> {
         let stop = model.can_stop_all;
         let action = model.primary();
         let key = if stop { "room-stop" } else { "room-send" };
-        let label = if stop { tr!("Stop") } else { tr!("Send") };
+        let label = if stop { tr!("Stop all") } else { tr!("Send") };
         let colours = send_colours(self.theme, ready, stop);
         let mut button = div().id(key).size(px(field::SEND_CIRCLE)).flex_none().flex().items_center().justify_center()
             .shaped(Form::Round).bg(colours.fill).role(gpui_kit::Role::Button).aria_label(label);
@@ -853,13 +1102,15 @@ impl Panel<'_> {
         let mut choices = Vec::new();
         if let Some(typed) = slash_query(text, caret) {
             let mut commands = Builtin::ALL;
-            commands.sort_by_key(|cmd| *cmd != Builtin::New);
+            commands.sort_by_key(|cmd| match cmd { Builtin::New => 0, Builtin::Compact => 1, _ => 2 });
             for command in commands {
                 let Some(name) = command.names().iter().find(|name| mentions::matches(name, &typed)) else { continue };
-                let enabled = command == Builtin::New;
-                let hint = if enabled { tr!("New topic") } else { command.about() };
-                choices.push((format!("room-command-{name}"), format!("/{name}"), Some(hint.into()), None,
-                    enabled.then_some(Action::Command)));
+                let (hint, action) = match command {
+                    Builtin::New => (tr!("New topic"), Some(Action::Command)),
+                    Builtin::Compact => (tr!("Compact context"), Some(Action::Compact)),
+                    _ => (command.about(), None),
+                };
+                choices.push((format!("room-command-{name}"), format!("/{name}"), Some(hint.into()), None, action));
             }
         } else {
             let query = mentions::query(before)?;
@@ -1055,19 +1306,24 @@ impl Panel<'_> {
             let shape = self.shape(draft, &text, cx);
             let names = turns.room().members.iter().map(|id| (id.clone(), self.name(id))).collect::<Vec<_>>();
             let too_long = text.len() > 16384;
-            let new_topic = !too_long && TopicDivider::command_title(&text).is_some();
+            let new_topic = !too_long && (TopicDivider::command_title(&text).is_some() || compact_words(&text).is_some());
             let mode = &turns.room().reply_mode;
             let suggestions = if too_long || new_topic { None } else { self.suggestions(&names, &text, draft.cursor(), shape, cx) };
             let invalid = if too_long { Some(tr!("Shorten the room message").to_owned()) }
                 else if thread_only(&text) { Some(tr!("Thread only").to_owned()) }
-                else if new_topic { None } else { invalid_address(&text, &names) };
+                else if new_topic { topic_blocked(self.files.len(), model.can_stop_all, self.queued) }
+                else { invalid_address(&text, &names) };
             let needs_address = !too_long && !new_topic && !text.trim().is_empty()
                 && mentions::route(&text, &names, mode).is_none();
             if invalid.is_none() && needs_address && suggestions.is_none() {
                 foot = foot.child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
                     .child(self.mode_label(mode)));
             }
-            let ready = !needs_address && invalid.is_none() && !text.trim().is_empty();
+            let ready = !self.saving && !self.adding_files && !needs_address && invalid.is_none() && !text.trim().is_empty();
+            if self.adding_files || self.saving {
+                foot = foot.child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
+                    .child(if self.adding_files { tr!("Loading…") } else { tr!("Saving…") }));
+            }
             if suggestions.is_none() { warning = warning.or(invalid); }
             if self.queued > 0 {
                 let count = tr_f!("{n} queued", n = self.queued);
@@ -1076,7 +1332,7 @@ impl Panel<'_> {
                 }));
                 foot = foot.child(div().flex().child(probe::named(queued, || "room-queue".into())));
             }
-            if new_topic {
+            if new_topic && warning.is_none() {
                 foot = foot.child(div().text_size(px(THREAD_SMALL)).text_color(theme.text_dim)
                     .child(tr!("Add --summary followed by the text to keep.")));
             }
@@ -1182,6 +1438,28 @@ mod tests {
         assert!(thread_only("/model"));
         assert!(!thread_only("/new topic --summary context"));
         assert!(!thread_only("look in /model"));
+    }
+
+    #[test]
+    fn compact_starts_fresh_and_only_explicit_text_is_shared() {
+        let mut history = Transcript::default();
+        let member = AssistantId::fresh(|_| false).unwrap();
+        history.append(crate::assistant_rooms::transcript::RoomEntry {
+            sender: Sender::User, text: "private".into(), timestamp: 1, turn_id: "one".into(),
+        });
+        assert!(!thread_only("/compact"));
+        assert!(topic("/compactly", &history, 2).is_none());
+        let divider = topic("/compact", &history, 2).unwrap();
+        assert!(divider.title.contains("private"));
+        history.new_topic(divider);
+        assert!(history.context(&member).is_empty());
+        assert_eq!(history.search("private").count(), 1);
+        let explicit = topic("/compact --summary keep @Lee", &history, 3).unwrap();
+        assert_eq!(explicit.carry_summary.as_deref(), Some("keep @Lee"));
+        assert!(topic_blocked(1, false, 0).is_some());
+        assert!(topic_blocked(0, true, 0).is_some());
+        assert!(topic_blocked(0, false, 1).is_some());
+        assert!(topic_blocked(0, false, 0).is_none());
     }
 
     #[test]

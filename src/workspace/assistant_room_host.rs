@@ -3,15 +3,16 @@ use super::*;
 use super::agent_switch::BotSkills;
 use crate::assistants::{agent::Facts, handover};
 use crate::assistant_rooms::{
-    threads::{ReplyMode, RoomThreadId}, transcript::{RoomEntry, Sender, TopicDivider},
+    threads::{ReplyMode, RoomThreadId}, transcript::{RoomEntry, Sender},
     delivery::RoomCoordinator, mentions::{query, recipients}, record::{Attachment, Room, RoomId, TurnReservation}, store::{RoomStore, StoreError},
 };
 use crate::assistants::id::{AssistantId, ProjectId};
 use crate::chat::{How, Item};
-use crate::chat_ui::assistant_room::{self, Action, Dispatch, DraftLayout, Panel, RoomField, SearchView, reviewed_files};
+use crate::chat_ui::assistant_room::{self, Action, Dispatch, DraftLayout, Panel, RoomAsk, RoomField, SearchView, reviewed_files};
 use gpui_kit::component::input::{InputEvent, TextareaState};
 use std::collections::VecDeque;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 use crate::assistants::snapshot::Snapshot;
 
@@ -76,6 +77,7 @@ struct Live {
 struct Running {
     turns: RoomCoordinator,
     draft: Entity<TextareaState>,
+    draft_gen: Rc<Cell<u64>>,
     layout: DraftLayout,
     followups: VecDeque<Followup>,
     posting: bool,
@@ -91,8 +93,27 @@ struct Running {
     owner: Option<Arc<std::fs::File>>,
     saving: bool,
     stopping: bool,
+    stopped: Vec<String>,
+    stop_checkpoint: bool,
     people: Option<Arc<Snapshot>>,
     reviewing: HashMap<String, gpui_kit::Task<Option<Target>>>,
+}
+
+/// Text and attachments can change independently while the Room file is being saved.
+struct Submission {
+    submission_gen: u64,
+    submitted_file_ids: Vec<RoomId>,
+}
+
+impl Submission {
+    fn new(generation: u64, files: &[Attachment]) -> Self {
+        Self { submission_gen: generation, submitted_file_ids: files.iter().map(|file| file.id.clone()).collect() }
+    }
+
+    fn committed(&self, generation: u64, files: &mut Vec<Attachment>) -> bool {
+        files.retain(|file| !self.submitted_file_ids.contains(&file.id));
+        generation == self.submission_gen
+    }
 }
 
 struct Followup {
@@ -119,7 +140,7 @@ enum Write {
     Rename(String),
     Mode(ReplyMode),
     Read(PaneId),
-    Post { draft: String, names: Vec<(AssistantId, String)>, queued: bool },
+    Post { submission: Option<Submission>, names: Vec<(AssistantId, String)> },
     Resume,
     Checkpoint,
     Stop,
@@ -240,7 +261,11 @@ impl Live {
         if !self.threads.contains_key(id) {
             let turns = self.store.coordinator(id)?;
             let draft = cx.new(|cx| assistant_room::draft(window, cx));
-            cx.subscribe_in(&draft, window, |ws, field, event: &InputEvent, window, cx| {
+            let draft_gen = Rc::new(Cell::new(0_u64));
+            let generation = draft_gen.clone();
+            cx.subscribe_in(&draft, window, move |ws, field, event: &InputEvent, window, cx| {
+                // A background edit (for example dictation) still belongs to this editor.
+                if matches!(event, InputEvent::Change) { generation.set(generation.get().saturating_add(1)); }
                 let Some(pane) = ws.tabs.get(ws.active).map(|tab| tab.focused) else { return };
                 let host = &mut ws.projects.rooms;
                 if host.creating.contains_key(&pane) { return }
@@ -276,10 +301,10 @@ impl Live {
             let scroll = ScrollHandle::new();
             scroll.scroll_to_bottom();
             self.threads.insert(id.clone(), Running {
-                turns, draft, scroll, search: None, flights: HashMap::new(),
+                turns, draft, draft_gen, scroll, search: None, flights: HashMap::new(),
                 layout: DraftLayout::default(), followups: VecDeque::new(), posting: false, queue_paused: false,
                 files: Vec::new(), adding_files: false, drive: 0, error: None, owner: None,
-                saving: false, stopping: false, people: None, reviewing: HashMap::new(),
+                saving: false, stopping: false, stopped: Vec::new(), stop_checkpoint: false, people: None, reviewing: HashMap::new(),
             });
         }
         self.threads.get_mut(id)
@@ -552,6 +577,12 @@ impl Workspace {
             config: &self.config, layout: live.map_or(&layout, |r| &r.layout),
             index: host.mentions.as_ref().filter(|index| index.project == open.project).map(|index| &index.files),
             queued: live.map_or(0, |r| r.followups.len()),
+            saving: live.is_some_and(|r| r.posting || r.stopping || (r.turns.active().is_none() && r.saving)
+                || host.live.get(&r.turns.room().id).is_some_and(|room| room.changing_mode)),
+            adding_files: live.is_some_and(|r| r.adding_files),
+            stopped: live.map_or(&[], |r| r.stopped.as_slice()),
+            asks: live.into_iter().flat_map(|r| r.flights.iter())
+                .filter_map(|(op, flight)| Some((op.as_str(), flight.ask.as_ref()?))).collect(),
             listening: host.dictating.as_ref().is_some_and(|(key, _)| open.key().as_ref() == Some(key)),
             dialog: dialog.map(|window| {
                 let trap = self.assistants.stop_of("room-dialog", cx);
@@ -612,6 +643,20 @@ impl Workspace {
                 Ok(())
             }
             Action::Reply(to) => self.room_reply(&open, to, window, cx),
+            Action::AnswerSpeaker(lease, shown, button) => {
+                self.answer_speaker(pane, &open, lease, shown, button, window, cx)
+            }
+            Action::OpenSpeaker(lease, shown) => match self.room_ask_target(&open, &lease, &shown, cx) {
+                Ok((target, _)) if matches!(self.go_to_pane(target, window, cx), crate::open_door::Said::Went) => {
+                    self.projects.rooms.open.remove(&target);
+                    self.focus_pane(target, window, cx);
+                    if target == pane { return }
+                    Ok(())
+                }
+                Ok(_) => Err(super::notify_actions::Declined::Moved.words().to_owned()),
+                Err(why) => Err(why),
+            },
+            Action::StopSpeaker(lease) => open.key().map_or(Ok(()), |id| self.stop_room_speaker(&id, &lease, window, cx)),
             Action::StopAll => open.key().map_or(Ok(()), |id| self.stop_room(&id, window, cx)),
             Action::Close => {
                 if let Some(previous) = self.projects.rooms.open.get(&pane) {
@@ -633,17 +678,17 @@ impl Workspace {
                 }
                 Ok(())
             }
-            Action::Mention(_) | Action::MentionFile(_) | Action::Command => {
+            Action::Mention(_) | Action::MentionFile(_) | Action::Command | Action::Compact => {
                 if let RoomField::Draft(editor) = &open.field {
                     editor.focus_handle(cx).focus(window, cx);
                     editor.update(cx, |input, cx| {
                         let caret = input.cursor();
                         let text = input.value();
                         let Some(before) = text.get(..caret) else { return };
-                        if matches!(action, Action::Command) {
+                        if matches!(action, Action::Command | Action::Compact) {
                             if assistant_room::slash_query(&text, caret).is_some() {
                                 input.set_selected_range(0..caret, cx);
-                                input.replace("/new ", window, cx);
+                                input.replace(if matches!(action, Action::Compact) { "/compact " } else { "/new " }, window, cx);
                             }
                             return;
                         }
@@ -828,6 +873,14 @@ impl gpui_kit::RenderOnce for NewRoom {
     }
 }
 
+/// Settle just this lease without publishing a reply or any of its pending
+/// mentions. Unlike skip, this also retires a delivery already marked uncertain.
+fn stop_one(turns: &mut RoomCoordinator, lease: &TurnReservation, at: u64) -> bool {
+    if turns.finish(lease, "", at).is_err() { return false; }
+    turns.fill_ready(at);
+    true
+}
+
 struct Target {
     root: PathBuf,
     preview: handover::Preview,
@@ -844,7 +897,8 @@ struct Flight {
     pane: PaneId,
     prompt: String,
     checkpointed: bool,
-    sent_from: Option<usize>,
+    sent_from: Option<(usize, gpui_kit::WeakEntity<ChatView>)>,
+    ask: Option<Rc<RoomAsk>>,
     dispatch: std::rc::Rc<Cell<Dispatch>>,
 }
 
@@ -1009,6 +1063,8 @@ impl Workspace {
         let words = format!("@{name} {}", live.draft.read(cx).value());
         if recipients(&words, &names) != Some(vec![to]) { return Err(invalid()); }
         live.draft.focus_handle(cx).focus(window, cx);
+        // set_value deliberately emits no InputEvent::Change.
+        live.draft_gen.set(live.draft_gen.get().saturating_add(1));
         live.draft.update(cx, |input, cx| {
             input.set_value(words.clone(), window, cx);
             input.set_selected_range(words.len()..words.len(), cx);
@@ -1059,11 +1115,18 @@ impl Workspace {
         if room.archived || room.project_id != open.project || self.machine.is_some() {
             return Err(problem(StoreError::Conflict));
         }
-        if let Some(divider) = TopicDivider::chosen(&text, now()) {
+        let submission = || {
+            live.draft_gen.set(live.draft_gen.get().saturating_add(1));
+            Submission::new(live.draft_gen.get(), &live.files)
+        };
+        if let Some(divider) = assistant_room::topic(&text, live.turns.history(), now()) {
             // An uncertain or queued delivery still belongs to the old topic.
-            if !live.files.is_empty() || busy || !live.followups.is_empty() { return Err(problem(StoreError::Conflict)); }
+            if let Some(why) = assistant_room::topic_blocked(live.files.len(), busy, live.followups.len()) {
+                return Err(why);
+            }
             live.turns.new_topic(divider).map_err(|_| problem(StoreError::Conflict))?;
-            self.write_room(id, Write::Post { draft: text, names: Vec::new(), queued: false }, window, cx);
+            let write = Write::Post { submission: Some(submission()), names: Vec::new() };
+            self.write_room(id, write, window, cx);
             return Ok(());
         }
         if let Some(hint) = Self::room_path_hint(room, people, &text) { return Err(hint) }
@@ -1084,7 +1147,8 @@ impl Workspace {
         let request = RoomId::fresh().ok_or_else(|| problem(StoreError::Invalid))?;
         live.turns.post(&names, request.as_str(), &text, now(), live.files.clone())
             .map_err(|_| tr!("Check the assistant mention").to_owned())?;
-        self.write_room(id, Write::Post { draft: text, names, queued: false }, window, cx);
+        let write = Write::Post { submission: Some(submission()), names };
+        self.write_room(id, write, window, cx);
         Ok(())
     }
 
@@ -1116,7 +1180,7 @@ impl Workspace {
             live.error = Some(tr!("Check the room members").into());
             return;
         }
-        let write = Write::Post { draft: next.text.clone(), names: next.names.clone(), queued: true };
+        let write = Write::Post { submission: None, names: next.names.clone() };
         self.write_room(id, write, window, cx);
     }
 
@@ -1192,6 +1256,7 @@ impl Workspace {
                             live.turns = room.store.coordinator(&key.1).expect("stored Room Thread");
                             live.owner = None;
                             live.stopping = false;
+                            live.stop_checkpoint = false;
                             live.reviewing.clear();
                             for flight in std::mem::take(&mut live.flights).into_values() { ws.cancel_speaker(&flight, cx); }
                         }
@@ -1213,19 +1278,28 @@ impl Workspace {
                         } else if write.delivery() {
                             live.owner = Some(owner);
                             live.people = people;
-                            if let Write::Post { draft, queued, .. } = &write {
-                                if *queued {
+                            if let Write::Post { submission, .. } = &write {
+                                if let Some(sent) = submission {
+                                    if sent.committed(live.draft_gen.get(), &mut live.files) {
+                                        live.draft.update(cx, |field, cx| field.set_value("", window, cx));
+                                    }
+                                } else {
                                     live.followups.pop_front();
                                     if live.followups.is_empty() { live.queue_paused = false; }
-                                } else if live.draft.read(cx).value().trim() == draft && live.files == live.turns.attachments() {
-                                    live.draft.update(cx, |field, cx| field.set_value("", window, cx));
-                                    live.files.clear();
                                 }
+                                live.stopped.retain(|op| live.turns.deliveries().iter().any(|row| row.operation_id == *op));
                                 live.show_latest();
                             }
                             if live.search.is_none() { live.scroll.scroll_to_bottom(); }
                             if live.stopping && !matches!(write, Write::Stop) {
                                 ws.write_room(key, Write::Stop, window, cx);
+                            } else if std::mem::take(&mut live.stop_checkpoint) {
+                                // A speaker was stopped after this write took its snapshot.
+                                // A new broadcast still needs its first driver after the checkpoint.
+                                let next = if !matches!(write, Write::Checkpoint) && live.turns.active().is_some() {
+                                    Write::Resume
+                                } else { Write::Checkpoint };
+                                ws.write_room(key, next, window, cx);
                             } else if live.turns.active().is_none() {
                                 live.owner = None;
                                 live.stopping = false;
@@ -1261,12 +1335,99 @@ impl Workspace {
         Ok(())
     }
 
+    fn answer_speaker(&self, pane: PaneId, open: &Open, lease: TurnReservation, shown: Rc<RoomAsk>, button: usize,
+        window: &mut Window, cx: &mut Context<Self>) -> Result<(), String>
+    {
+        let (_, chat) = self.room_ask_target(open, &lease, &shown, cx)?;
+        if shown.denies(button) {
+            return chat.update(cx, |chat, cx| chat.answer_room_ask(&lease, &shown, button, window, cx))
+                .map(|_| ()).map_err(|why| why.words().to_owned());
+        }
+
+        // A Project can be on a network drive. Revalidate the original speaker
+        // and grant off the UI thread, without resending or reopening any files.
+        let blocked = || tr!("Blocked in assistant settings").to_owned();
+        let key = open.key().ok_or_else(blocked)?;
+        let flight = self.projects.rooms.thread(&key).and_then(|live| live.flights.get(&lease.operation_id)).ok_or_else(blocked)?;
+        let preview = flight.preview.clone();
+        let root = flight.root.clone();
+        let agent = flight.agent.clone();
+        let (health, off) = self.assistant_health_of(&agent).ok_or_else(blocked)?;
+        let checked = health.clone();
+        let store = self.assistants.store.clone();
+        let verify = cx.background_executor().spawn(async move {
+            let facts = Facts { health: Some(&checked), switched_off: off, ..Facts::default() };
+            let people = store.inspect();
+            crate::assistants::opening::readable(&people)
+                && handover::verify_draft(&people, &preview, &root, &facts, &[]).is_ok()
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let allowed = verify.await;
+            let _ = this.update_in(cx, |ws, window, cx| {
+                let Some(open) = ws.projects.rooms.open.get(&pane) else { return };
+                if !ws.tabs.get(ws.active).is_some_and(|tab| tab.focused == pane) || open.key().as_ref() != Some(&key)
+                    || ws.projects.rooms.creating.contains_key(&pane)
+                    || !ws.room_project(cx).is_some_and(|here| visible(&open.project, &here)) { return }
+                let Ok((_, chat)) = ws.room_ask_target(open, &lease, &shown, cx) else { return };
+                let result = if allowed && ws.assistant_health_of(&agent) == Some((health, off)) {
+                    chat.update(cx, |chat, cx| chat.answer_room_ask(&lease, &shown, button, window, cx))
+                        .map(|_| ()).map_err(|why| why.words().to_owned())
+                } else { Err(blocked()) };
+                if let Err(why) = result && let Some(open) = ws.projects.rooms.open.get_mut(&pane) {
+                    open.error = Some(why);
+                }
+                cx.notify();
+            });
+        }).detach();
+        Ok(())
+    }
+
+    /// Recheck the live Thread on a press. The card can outlive a tab switch,
+    /// a retry of the same operation or a replacement ask between driver ticks.
+    fn room_ask_target(&self, open: &Open, lease: &TurnReservation, shown: &Rc<RoomAsk>, cx: &gpui_kit::App)
+        -> Result<(PaneId, Entity<ChatView>), String>
+    {
+        let gone = || super::notify_actions::Declined::Gone.words().to_owned();
+        let live = open.key().and_then(|key| self.projects.rooms.thread(&key)).ok_or_else(gone)?;
+        if self.machine.is_some() || live.owner.is_none() || live.stopping || now() >= lease.expires_ms
+            || !live.turns.leases().any(|current| current == lease) { return Err(gone()); }
+        let flight = live.flights.get(&lease.operation_id).ok_or_else(gone)?;
+        let (start, view) = flight.sent_from.as_ref().ok_or_else(gone)?;
+        let pane = self.panes.get(&flight.pane).ok_or_else(gone)?;
+        let chat = pane.chat.as_ref().ok_or_else(gone)?;
+        let terminal = pane.terminal.read(cx);
+        if flight.preview.cover.id != lease.speaker || flight.dispatch.get() != Dispatch::Sent
+            || !flight.ask.as_ref().is_some_and(|ask| Rc::ptr_eq(ask, shown))
+            || view != &chat.downgrade() || terminal.draft_scope() != Some(lease.session.as_str())
+            || !Self::assistant_agent_matches(terminal, &flight.agent)
+            || terminal.chat().and_then(|log| log.folder()).as_deref() != Some(flight.root.as_path())
+            || chat.read(cx).room_ask(*start, &flight.prompt, cx).as_ref() != Some(shown.as_ref())
+        { return Err(gone()); }
+        Ok((flight.pane, chat.clone()))
+    }
+
+    fn stop_room_speaker(&mut self, id: &Key, lease: &TurnReservation, window: &Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let Some(live) = self.projects.rooms.thread_mut(id) else { return Ok(()) };
+        if live.stopping || !stop_one(&mut live.turns, lease, now()) { return Ok(()) }
+        live.stopped.push(lease.operation_id.clone());
+        live.reviewing.remove(&lease.operation_id);
+        let flight = live.flights.remove(&lease.operation_id);
+        if live.saving {
+            live.stop_checkpoint = true;
+        } else {
+            self.write_room(id.clone(), Write::Checkpoint, window, cx);
+        }
+        if let Some(flight) = flight { self.cancel_speaker(&flight, cx); }
+        Ok(())
+    }
+
     fn stop_room(&mut self, id: &Key, window: &Window, cx: &mut Context<Self>) -> Result<(), String> {
         let live = self.projects.rooms.thread_mut(id).ok_or_else(|| problem(StoreError::Conflict))?;
         if live.stopping { return Ok(()); }
         live.drive += 1;
         live.turns.interrupt();
         live.stopping = true;
+        live.stop_checkpoint = false;
         live.queue_paused = !live.followups.is_empty();
         live.reviewing.clear();
         let flights = std::mem::take(&mut live.flights);
@@ -1276,11 +1437,12 @@ impl Workspace {
     }
 
     fn cancel_speaker(&self, flight: &Flight, cx: &mut Context<Self>) {
-        let Some(start) = flight.sent_from.filter(|_| flight.dispatch.get() == Dispatch::Sent) else { return };
+        let Some((start, view)) = flight.sent_from.as_ref().filter(|_| flight.dispatch.get() == Dispatch::Sent) else { return };
         let Some(target) = self.panes.get(&flight.pane) else { return };
         let terminal = target.terminal.read(cx);
         if terminal.draft_scope() != Some(&flight.scope) || !Self::assistant_agent_matches(terminal, &flight.agent) { return; }
-        let Some(rows) = terminal.chat().and_then(|log| log.items.get(start..)) else { return };
+        if !target.chat.as_ref().is_some_and(|chat| &chat.downgrade() == view) { return; }
+        let Some(rows) = terminal.chat().and_then(|log| log.items.get(*start..)) else { return };
         match rows.iter().rev().find(|row| matches!(row, Item::User { .. } | Item::Footer { .. })) {
             Some(Item::User { text, queued: false, .. }) if matches_prompt(text, &flight.prompt) => {}
             None => {} // The accepted send may still be ahead of its first echo.
@@ -1464,7 +1626,7 @@ impl Workspace {
             }
             started.ok_or(())?
         };
-        Ok(Some(Flight { scope, root, agent, preview, pane, prompt, checkpointed: false, sent_from: None, dispatch: Default::default() }))
+        Ok(Some(Flight { scope, root, agent, preview, pane, prompt, checkpointed: false, sent_from: None, ask: None, dispatch: Default::default() }))
     }
 
     fn room_answer(&mut self, id: &Key, flight: &mut Flight, lease: &TurnReservation, partial: &mut String,
@@ -1477,9 +1639,20 @@ impl Workspace {
         if terminal.draft_scope() != Some(&flight.scope) || !Self::assistant_agent_matches(terminal, &flight.agent)
             || log.folder().as_deref() != Some(flight.root.as_path())
         { return Err(()); }
-        if let Some(start) = flight.sent_from {
+        if let Some((start, view)) = &flight.sent_from {
+            if &chat.downgrade() != view { return Err(()); }
             if flight.dispatch.get() == Dispatch::Rejected { return Ok(Some(Reply::Failed)); }
-            let reply = answer(log.items.get(start..).ok_or(())?, &flight.prompt, partial)?;
+            let reply = answer(log.items.get(*start..).ok_or(())?, &flight.prompt, partial)?;
+            if reply.is_none() && flight.dispatch.get() == Dispatch::Sent {
+                let ask = chat.read(cx).room_ask(*start, &flight.prompt, cx);
+                if ask.as_ref() != flight.ask.as_deref() {
+                    flight.ask = ask.map(Rc::new);
+                    if let Some(live) = self.projects.rooms.thread(id) && live.search.is_none() {
+                        live.scroll.scroll_to_bottom();
+                    }
+                    cx.notify();
+                }
+            }
             if reply.is_some() || !log.over { return Ok(reply); }
             return Err(());
         }
@@ -1528,7 +1701,7 @@ impl Workspace {
                     })
             }, window, cx);
         });
-        flight.sent_from = Some(start);
+        flight.sent_from = Some((start, chat.downgrade()));
         Ok(None)
     }
 }
@@ -1542,6 +1715,44 @@ fn room_note(store: &crate::assistants::store::Store, one: &crate::assistants::r
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopping_one_sent_speaker_retires_only_that_reservation() {
+        let members = vec![AssistantId::fresh(|_| false).unwrap(), AssistantId::fresh(|_| false).unwrap()];
+        let room = Room::new(RoomId::fresh().unwrap(), "Review", ProjectId::of("", std::path::Path::new("repo")), members.clone());
+        let mut turns = RoomCoordinator::new(room);
+        let leases = turns.address_parallel(&members, "request", "question", 1).unwrap();
+        turns.sending(&leases[0]).unwrap();
+        let first = leases[0].clone();
+        let mut stale = first.clone();
+        stale.generation += 1;
+        assert!(!stop_one(&mut turns, &stale, 2));
+        assert!(stop_one(&mut turns, &first, 2));
+        assert!(!stop_one(&mut turns, &first, 3));
+        assert!(turns.finish(&first, "late", 4).is_err());
+        assert_eq!(turns.active(), Some(&leases[1]));
+        turns.finish(&leases[1], "done", 5).unwrap();
+        assert_eq!(turns.pending(), 0);
+        assert_eq!(turns.history().entries().len(), 2);
+    }
+
+    #[test]
+    fn a_commit_consumes_only_the_original_files_and_draft_generation() {
+        let file = || Attachment {
+            id: RoomId::fresh().unwrap(), path: "note".into(), bytes: 1, modified: std::time::UNIX_EPOCH,
+        };
+        let mut files = vec![file(), file()];
+        let sent = Submission::new(3, &files);
+        files.remove(0);
+        let mut edited = files.clone();
+        assert!(sent.committed(3, &mut files));
+        assert!(files.is_empty());
+        // Retyping the same words and attaching the same path again are new edits.
+        let next = file();
+        edited.push(next.clone());
+        assert!(!sent.committed(5, &mut edited));
+        assert_eq!(edited, [next]);
+    }
 
     #[test]
     fn a_followup_needs_the_last_recipient_and_the_original_audience() {
