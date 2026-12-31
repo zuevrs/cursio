@@ -1,9 +1,11 @@
-//! A scoped, read-only view inside the Files dock. The chooser is a child of the
+//! A scoped view inside the Files dock. The chooser is a child of the
 //! dock so scrolling, window resizing and a change of side cannot move it outside.
 use super::*;
 use crate::assistants::id::AssistantId;
 use crate::design::{self, Form, Lit, Shaped, Surface as _, Tone};
+use crate::whole_letters::WholeLetters as _;
 use gpui_kit::AnyElement;
+use gpui_kit::component::input::{Textarea, TextareaState};
 
 pub(in crate::workspace) struct Panel {
     pub(super) pane: PaneId,
@@ -13,8 +15,34 @@ pub(in crate::workspace) struct Panel {
     pub(super) page: Option<Page>,
     pub(super) rows: Vec<Row>,
     search: Option<Entity<Field>>,
+    observed: Option<u64>,
+    form: Option<WriteForm>,
     // The panel alone holds a strong reference. A late read must never reopen a closed page.
     live: Rc<()>,
+}
+
+struct WriteForm {
+    input: WriteInput,
+    saving: bool,
+    error: Option<String>,
+}
+
+enum WriteInput {
+    Edit(std::sync::Arc<path::Edit>, Entity<TextareaState>),
+    New(bool, Entity<Field>),
+}
+
+fn write_error(error: path::WriteError) -> String {
+    use path::WriteError::*;
+    match error {
+        Conflict => tr!("This file changed on the disk after you began.").into(),
+        InvalidName => tr!("the name is not allowed").into(),
+        Exists => tr!("That name is taken or has nothing in it").into(),
+        TooLarge => tr!("This file is too big to edit here.").into(),
+        InvalidText => tr!("This file is not text that a save would write back as it is.").into(),
+        Denied => tr!("Check the assistant’s folder and Project access, then reopen Files.").into(),
+        Disk(why) => why,
+    }
 }
 
 pub(super) struct Picker {
@@ -24,6 +52,29 @@ pub(super) struct Picker {
 }
 
 impl Panel {
+    pub(super) fn writing(&self) -> bool { self.form.is_some() }
+
+    fn revalidate(&mut self, store: &crate::assistants::store::Store, people: &crate::assistants::snapshot::Snapshot,
+        tie: Option<&Of>, thread: Option<&Path>)
+    {
+        let Some(scope) = &self.scope else { return };
+        let same = tie == Some(&scope.tie) && thread == Some(scope.thread.as_path())
+            && if self.observed == Some(people.revision()) {
+                scope.folder.current()
+            } else {
+                Scope::resolve(store, people, scope.tie.clone(), scope.thread.clone(), Some(scope.selected)).as_ref() == Some(scope)
+            };
+        self.observed = Some(people.revision());
+        if same { return }
+        self.form = None;
+        self.live = Rc::new(());
+        self.scope = None;
+        self.locations = None;
+        self.page = None;
+        self.search = None;
+        self.rows = recovery_rows();
+    }
+
     fn browsing(&self) -> Option<&Folder> {
         match self.page.as_ref()?.origin() {
             Page::Browse(folder) | Page::File { folder, .. } => Some(folder),
@@ -55,7 +106,7 @@ impl Workspace {
         let live = Rc::new(());
         let request = Rc::downgrade(&live);
         let first = self.files.card.assistant.is_none();
-        self.files.card.assistant = Some(Panel { pane, owner, scope, rows, page, live, locations: None, search: None });
+        self.files.card.assistant = Some(Panel { pane, owner, scope, rows, page, live, locations: None, search: None, form: None, observed: None });
         if first {
             if self.zen_on() { self.leave_zen(window, cx); }
             self.board_gives_way(window, cx);
@@ -81,17 +132,11 @@ impl Workspace {
         }
         // Never leave a preview from a revoked grant on screen. Every action additionally
         // checks the live store and the directory identity before starting a read.
-        if let Some(scope) = &panel.scope {
+        if panel.scope.is_some() {
             let people = self.assistants_seen().snapshot;
-            if people.revision() != scope.revision || self.tie_of_pane(panel.pane, &people, cx).as_ref() != Some(&scope.tie) {
-                let panel = self.files.card.assistant.as_mut().unwrap();
-                panel.live = Rc::new(());
-                panel.scope = None;
-                panel.locations = None;
-                panel.page = None;
-                panel.search = None;
-                panel.rows = recovery_rows();
-            }
+            let tie = self.tie_of_pane(panel.pane, &people, cx);
+            let thread = self.panes.get(&panel.pane).and_then(|pane| pane.terminal.read(cx).chat()?.folder());
+            self.files.card.assistant.as_mut().unwrap().revalidate(&self.assistants.store, &people, tie.as_ref(), thread.as_deref());
         }
         true
     }
@@ -122,6 +167,133 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn files_write_action(&mut self, action: Page, scope: Scope, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = self.files.card.assistant.as_mut() else { return };
+        if panel.form.as_ref().is_some_and(|form| form.saving) { return }
+        let Some(folder) = panel.browsing().cloned() else { return };
+        let input = match action {
+            Page::Edit(edit) => {
+                let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).submit_on_enter(false));
+                field.update(cx, |field, cx| field.set_value(edit.text().to_owned(), window, cx));
+                window.focus(&field.focus_handle(cx), cx);
+                WriteInput::Edit(edit, field)
+            }
+            Page::New(directory) => {
+                let label = if directory { tr!("New folder") } else { tr!("New file") };
+                let field = cx.new(|cx| Field::new(label, self.theme, 12.5, window, cx));
+                window.focus(&field.read(cx).focus.clone(), cx);
+                WriteInput::New(directory, field)
+            }
+            Page::Cancel => {
+                panel.form = None;
+                window.focus(&self.card_stop_handle("assistant-files-folder", cx), cx);
+                return;
+            }
+            Page::Save => {
+                let Some(form) = &mut panel.form else { return };
+                let Some(page) = panel.page.clone() else { return };
+                let (edit, text) = match &form.input {
+                    WriteInput::Edit(edit, field) => (Some(edit.clone()), field.read(cx).value().to_string()),
+                    WriteInput::New(_, field) => (None, field.read(cx).text().to_owned()),
+                };
+                let directory = matches!(form.input, WriteInput::New(true, _));
+                form.saving = true;
+                form.error = None;
+                let pane = panel.pane;
+                let live = Rc::downgrade(&panel.live);
+                let store = self.assistants.store.clone();
+                let held = scope.clone();
+                cx.spawn_in(window, async move |this, cx| {
+                    let result: Result<Page, path::WriteError> = cx.background_executor().spawn(async move {
+                        let access = path::Access {
+                            store: &store, owner: &held.tie.assistant, grant: &held.grant, revision: held.owner_revision,
+                            thread: &held.thread, project: &held.tie.project, binding: held.tie.binding.as_ref(),
+                        };
+                        if let Some(edit) = edit {
+                            held.folder.write_file(&access, &edit, &text)?;
+                            Ok(page)
+                        } else {
+                            held.folder.create_entry(&access, &folder.relative, &text, directory)?;
+                            // Clear old filters and reveal the new entry even beyond the first page.
+                            let index = held.folder.list(&folder.relative, "")
+                                .and_then(|list| list.entries.iter().position(|(_, name)| name == &text));
+                            let offset = index.unwrap_or_default() / rows::PAGE * rows::PAGE;
+                            let query = if index.is_none() { text } else { String::new() };
+                            Ok(Page::Browse(Folder { relative: folder.relative, offset, query, ..Folder::default() }))
+                        }
+                    }).await;
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if live.upgrade().is_none() { return }
+                        if this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
+                            return this.files_recover(pane, window, cx);
+                        }
+                        match result {
+                            Ok(page) => {
+                                window.focus(&this.card_stop_handle("assistant-files-folder", cx), cx);
+                                this.files_load(pane, scope, page, window, cx);
+                            }
+                            Err(error) => {
+                                if let Some(form) = this.files.card.assistant.as_mut().and_then(|panel| panel.form.as_mut()) {
+                                    form.saving = false;
+                                    form.error = Some(write_error(error));
+                                    cx.notify();
+                                }
+                            }
+                        }
+                    });
+                }).detach();
+                return;
+            }
+            _ => return,
+        };
+        panel.search = None;
+        panel.form = Some(WriteForm { input, saving: false, error: None });
+    }
+
+    fn assistant_write_form(&self, form: &WriteForm, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let mut body = div().flex_1().min_h_0().flex().flex_col().p(px(design::SM)).gap(px(design::SM));
+        let (key, label) = match &form.input {
+            WriteInput::Edit(_, field) => {
+                let area = div().flex_1().min_h_0().w_full().text_color(theme.text)
+                    .font_family(SharedString::from(self.config.font.code_mono().to_string()))
+                    .whole_letters_of(field)
+                    .child(Textarea::new(field).appearance(false).bordered(false).readonly(form.saving)
+                        .h_full().text_size(px(12.0)).line_height(px(18.0)));
+                body = body.child(probe::named(area, || "assistant-files-editor".into()));
+                ("save", tr!("Save"))
+            }
+            WriteInput::New(_, field) => {
+                let well = files_view::search_well(&theme, field.read(cx).focus.is_focused(window))
+                    .flex_none().cursor_text().child(div().flex_1().min_w_0().child(field.clone()))
+                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                        let action = match event.keystroke.key.as_str() {
+                            "enter" => Page::Save,
+                            "escape" => Page::Cancel,
+                            _ => return,
+                        };
+                        this.files_action(action, window, cx);
+                        cx.stop_propagation();
+                    }));
+                body = body.child(probe::named(well, || "assistant-files-name".into()));
+                ("create", tr!("Create"))
+            }
+        };
+        if let Some(error) = &form.error {
+            let note = div().text_size(px(12.0)).text_color(theme.warn).child(SharedString::from(error.clone()));
+            body = body.child(probe::named(note, || "assistant-files-error".into()));
+        }
+        let mut bar = div().flex_none().flex().items_center().gap(px(design::XS));
+        if form.saving {
+            let status = if key == "save" { tr!("Saving…") } else { tr!("Creating…") };
+            bar = bar.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(status));
+        } else {
+            bar = bar.child(self.files_control(key, Page::Save, controls::chip("files-write", label, theme), window, cx))
+                .child(self.files_control("cancel", Page::Cancel, controls::chip("files-cancel", tr!("Cancel"), theme), window, cx));
+        }
+        body.child(bar).into_any_element()
+    }
+
     fn folder_name(&self, root: &Path) -> String {
         if crate::assistants::store::is_home(&root.to_string_lossy()) {
             tr!("Personal files").into()
@@ -132,7 +304,7 @@ impl Workspace {
 
     pub(super) fn files_locations(&mut self, pane: PaneId, scope: &Scope, window: &mut Window, cx: &mut Context<Self>) {
         let people = self.assistants.store.read();
-        let Some(one) = people.get(&scope.tie.assistant).filter(|_| people.revision() == scope.revision) else {
+        let Some(one) = people.get(&scope.tie.assistant).filter(|_| scope.held_in(&people)) else {
             return self.files_recover(pane, window, cx);
         };
         let labels = one.allowed.iter().map(|grant| {
@@ -181,7 +353,7 @@ impl Workspace {
             let _ = this.update_in(cx, |this, window, cx| {
                 if live.upgrade().is_none() || this.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) { return }
                 let people = this.assistants.store.read();
-                let Some(one) = people.get(&scope.tie.assistant).filter(|_| people.revision() == scope.revision) else { return };
+                let Some(one) = people.get(&scope.tie.assistant).filter(|_| scope.held_in(&people)) else { return };
                 if let Some(index) = one.allowed.iter().position(|grant| Path::new(&grant.root) == folder) {
                     this.files_action(Page::Select(index), window, cx);
                 } else if this.add_access_project(one.id.clone(), pane, one.revision, at, window, cx) {
@@ -326,7 +498,7 @@ impl Workspace {
                     .child(text.truncate()).tooltip(widgets::tip_of(label.clone(), None, theme));
                 list = list.child(self.files_control(key, action.clone(), row, window, cx));
             } else {
-                let note = text.px(px(design::SM)).py(px(design::XS)).text_color(theme.text_dim);
+                let note = text.w_full().whitespace_normal().px(px(design::SM)).py(px(design::XS)).text_color(theme.text_dim);
                 list = list.child(probe::named(note, || format!("assistant-files-{key}")));
             }
         }
@@ -349,6 +521,21 @@ impl Workspace {
             .pr(px(design::HALF + under_group)).gap(px(design::XS))
             .children(corner.and_then(|corner| self.corner_drag(corner)))
             .when(!buttons.is_empty(), |row| row.child(div().flex_none().flex().items_center().gap(px(gap)).children(buttons)));
+        if let Some(form) = &panel.form {
+            let title = match &form.input {
+                WriteInput::Edit(..) => panel.rows.iter().find(|row| row.1 == "inspect").map(|row| row.0.clone())
+                    .unwrap_or_else(|| tr!("Edit").to_owned()),
+                WriteInput::New(directory, _) => {
+                    let label = if *directory { tr!("New folder") } else { tr!("New file") };
+                    let folder = panel.browsing().map(|folder| folder.relative.display().to_string()).unwrap_or_default();
+                    if folder.is_empty() { label.to_owned() } else { format!("{label} · {folder}") }
+                }
+            };
+            header = header.child(div().min_w_0().truncate().px(px(design::SM)).text_size(px(12.0))
+                .text_color(theme.text_dim).child(SharedString::from(title)));
+            let dock = self.dock_card("files", rect).child(header).child(self.assistant_write_form(form, window, cx));
+            return probe::named(dock, || "assistant-files-panel".into());
+        }
         for (key, title, active, action) in [
             ("folder", tr!("Files"), !changes, Page::Browse(Folder::default())),
             ("changes", tr!("Changes"), changes, Page::Changes(0)),
@@ -384,6 +571,10 @@ impl Workspace {
                 else { folder.relative.display().to_string() };
             middle = middle.child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim)
                 .child(SharedString::from(label)));
+            if !panel.rows.iter().any(|row| row.1 == "loading") {
+                tools = tools.child(tool("new-file", assets::FILE_PLUS, tr!("New file"), Page::New(false)))
+                    .child(tool("new-folder", assets::FOLDER_PLUS, tr!("New folder"), Page::New(true)));
+            }
             tools = tools.child(tool("find", assets::SEARCH, tr!("Find a file"), Page::Find(folder.clone())))
                 .child(tool("filter", assets::FILTER, tr!("Filter"), Page::Filter(folder.clone())));
         }
@@ -423,6 +614,43 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unrelated_store_edit_keeps_the_open_page_but_revocation_retires_it() {
+        use crate::testkit::assistants::{personal, place, store_at};
+        let store = store_at(&place("bot-files-revision"));
+        let owner = store.create(personal("Wren")).unwrap();
+        let other = store.create(personal("Finch")).unwrap();
+        let folder = store.home_of(&owner, "Wren");
+        std::fs::create_dir_all(&folder).unwrap();
+        let grant = store.allow_folder(&owner, 1, &folder).unwrap();
+        let thread = PathBuf::from(&grant.root);
+        let tie = Of { assistant: owner.clone(), project: grant.project.clone(), host: String::new(),
+            agent: "claude".into(), account: String::new(), binding: None };
+        let before = store.read();
+        let scope = Scope::resolve(&store, &before, tie.clone(), thread.clone(), None).unwrap();
+        let folder = Folder { query: "note".into(), offset: rows::PAGE, ..Folder::default() };
+        let page = Page::File { folder, name: "notes.md".into(), start: rows::PAGE, siblings: Vec::new() };
+        let mut panel = Panel {
+            pane: 1, owner: Some(owner.clone()), scope: Some(scope), locations: None, page: Some(page),
+            rows: vec![Row("reviewed".into(), "line-0".into(), None)], search: None, form: None,
+            live: Rc::new(()), observed: Some(before.revision()),
+        };
+        let live = Rc::downgrade(&panel.live);
+        store.rename(&other, "Robin", 1).unwrap();
+        let after = store.read();
+        assert_ne!(before.revision(), after.revision());
+        panel.revalidate(&store, &after, Some(&tie), Some(&thread));
+        assert!(live.upgrade().is_some());
+        assert_eq!(panel.rows[0].0, "reviewed");
+        assert!(matches!(&panel.page, Some(Page::File { folder, start, .. })
+            if folder.query == "note" && folder.offset == rows::PAGE && *start == rows::PAGE));
+        store.revoke_project(&owner, 2, &grant.project).unwrap();
+        panel.revalidate(&store, &store.read(), Some(&tie), Some(&thread));
+        assert!(live.upgrade().is_none());
+        assert!(panel.scope.is_none() && panel.page.is_none());
+        assert!(panel.rows.iter().any(|row| matches!(row.2, Some(Page::Retry))));
+    }
 
     #[test]
     fn folder_choices_stay_inside_the_dock_below_its_header() {

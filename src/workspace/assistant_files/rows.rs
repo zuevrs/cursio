@@ -166,27 +166,11 @@ pub(super) fn results(root: &Path, names: &[String], offset: usize, start: usize
     out
 }
 
-// A source line can span several menu rows. Pagination uses displayed
-// rows, while chat links count source lines from one.
-fn wrapped(words: &str, limit: Option<usize>) -> Option<Vec<&str>> {
-    let mut lines = Vec::new();
-    for line in words.lines().take(limit.unwrap_or(usize::MAX)) {
-        let mut rest = line;
-        while rest.len() > 56 {
-            let chunk = crate::graphemes::head(rest, 56);
-            if chunk.is_empty() { return None }
-            if chunk.len() == rest.len() { break }
-            lines.push(chunk);
-            rest = &rest[chunk.len()..];
-        }
-        lines.push(rest);
-    }
-    Some(lines)
-}
-
+// The renderer wraps each source line at the available width. A link and
+// the page buttons always count the same lines, even after resizing.
 pub(super) fn linked_offset(content: &Preview, line: Option<usize>, start: usize) -> usize {
-    let (Preview::Text(words), Some(line)) = (content, line) else { return start };
-    wrapped(words, Some(line.saturating_sub(1))).map_or(0, |before| before.len() / PAGE * PAGE)
+    let (Preview::Text(_), Some(line)) = (content, line) else { return start };
+    line.saturating_sub(1) / PAGE * PAGE
 }
 
 pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, same_project: bool, page: impl Fn(usize) -> Page) -> Vec<Row> {
@@ -199,17 +183,14 @@ pub(super) fn preview(name: &str, content: Preview, start: usize, back: Page, sa
         Preview::Binary => out.push(note(tr!("Text preview is unavailable for this file."), "binary")),
         Preview::Text(words) if words.is_empty() => out.push(note(tr!("Empty file"), "empty")),
         Preview::Text(words) => {
-            let Some(lines) = wrapped(&words, None) else {
-                out.push(note(tr!("Text preview is unavailable for this file."), "binary"));
-                return out;
-            };
+            let lines = words.lines().count();
             if same_project && !words.trim().is_empty() {
                 let draft = Page::Draft(Box::new(page(start)), std::sync::Arc::from(words.as_str()));
                 out.push(button(tr!("Edit a copy in this Thread"), "draft", draft));
             }
-            let at = start.min(lines.len().saturating_sub(1) / PAGE * PAGE);
-            pages(&mut out, at, lines.len(), page);
-            for (index, line) in lines.into_iter().skip(at).take(PAGE).enumerate() {
+            let at = start.min(lines.saturating_sub(1) / PAGE * PAGE);
+            pages(&mut out, at, lines, page);
+            for (index, line) in words.lines().skip(at).take(PAGE).enumerate() {
                 out.push(note(&line.replace('\t', "    "), &format!("line-{index}")));
             }
         }
@@ -323,12 +304,20 @@ mod tests {
     }
 
     #[test]
-    fn links_count_source_lines_before_paging_wrapped_rows() {
-        let words = format!("{}\n{}target", "x".repeat(90), "a\n".repeat(PAGE - 2));
+    fn links_and_pages_count_whole_source_lines_at_any_width() {
+        let long = "λ界".repeat(300);
+        let words = format!("{long}\n{}target\nnext", "a\n".repeat(PAGE - 2));
         let content = Preview::Text(words);
-        assert_eq!(linked_offset(&content, Some(PAGE), 0), PAGE);
+        // Long lines no longer advance the page before the linked source line.
+        assert_eq!(linked_offset(&content, Some(PAGE), 0), 0);
+        assert_eq!(linked_offset(&content, Some(PAGE + 1), 0), PAGE);
         assert_eq!(linked_offset(&content, Some(1), PAGE), 0);
         assert_eq!(linked_offset(&content, None, PAGE), PAGE);
+        let rows = preview("note", content, 0, Page::Retry, true, Page::Changes);
+        let lines: Vec<_> = rows.iter().filter(|row| row.1.starts_with("line-")).collect();
+        assert_eq!(lines.len(), PAGE);
+        assert_eq!(lines[0].0, long);
+        assert_eq!(lines[PAGE - 1].0, "target");
     }
 
     #[test]

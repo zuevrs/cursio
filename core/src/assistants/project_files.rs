@@ -1,3 +1,6 @@
+use super::{id::{AssistantId, BindingId, ProjectId}, record::Allowed, snapshot::Snapshot, store::Store};
+use crate::atomic_file;
+use crate::os_fs::PermissionsExt as _;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -71,6 +74,102 @@ fn directory_id(root: &Path) -> Option<(u64, u64)> {
     { crate::os_query::file_identity(root) }
 }
 
+/// A preview alone (for example one from a task receipt) cannot authorize a write.
+#[derive(Clone, Copy)]
+pub struct Access<'a> {
+    pub store: &'a Store,
+    pub owner: &'a AssistantId,
+    pub grant: &'a Allowed,
+    pub revision: u64,
+    pub thread: &'a Path,
+    pub project: &'a ProjectId,
+    pub binding: Option<&'a BindingId>,
+}
+
+impl Access<'_> {
+    // Store::change takes the turn on the directory containing assistant-homes.
+    // Share that turn so a withdrawal cannot land between clearance and commit.
+    fn hold(&self) -> Result<crate::install::Held, WriteError> {
+        let home = self.store.home_of(self.owner, "");
+        let homes = home.parent().and_then(Path::parent).ok_or(WriteError::Denied)?;
+        let turn = crate::install::hold(homes);
+        if turn.gave_up() { return Err(WriteError::Denied) }
+        Ok(turn)
+    }
+
+    fn check(&self, directory: &Directory) -> Result<(), WriteError> {
+        let people = self.store.read();
+        let one = people.get(self.owner).ok_or(WriteError::Denied)?;
+        if one.revision != self.revision || !one.allowed.contains(self.grant)
+            || !directory.exclusive(&people, self.owner, self.grant)
+        {
+            return Err(WriteError::Denied);
+        }
+        // Binding changes do not necessarily advance the assistant's revision.
+        let thread = people.clear(self.owner, "", self.thread).map_err(|_| WriteError::Denied)?;
+        if thread.folder != self.thread || &thread.project != self.project
+            || self.binding.is_some_and(|id| !one.bindings.iter().any(|binding| {
+                &binding.id == id && binding.project == thread.project && super::reopen::eligible(&people, self.owner, binding)
+            }))
+        {
+            return Err(WriteError::Denied);
+        }
+        let expected = if self.grant.project == thread.project { self.thread } else { Path::new(&self.grant.root) };
+        if directory.path() != expected { return Err(WriteError::Denied) }
+        let place = people.clear(self.owner, "", directory.path()).map_err(|_| WriteError::Denied)?;
+        if place.project != self.grant.project || place.root != Path::new(&self.grant.root) || place.folder != directory.0 {
+            return Err(WriteError::Denied);
+        }
+        let valid = if directory.personal_folder() {
+            super::soul::home(self.store, one).ok().as_deref() == Some(directory.path()) && directory.current()
+        } else {
+            Directory::cleared(&place).as_ref() == Some(directory)
+        };
+        valid.then_some(()).ok_or(WriteError::Denied)
+    }
+}
+
+/// Keep the unredacted, complete version only when it is also safe to display.
+#[derive(PartialEq, Eq)]
+pub struct Edit {
+    path: PathBuf,
+    identity: (u64, u64),
+    modified: std::time::SystemTime,
+    size: u64,
+    mode: u32,
+    text: String,
+    crlf: bool,
+}
+
+impl Edit {
+    pub fn text(&self) -> &str { &self.text }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum WriteError {
+    Denied,
+    Conflict,
+    InvalidName,
+    Exists,
+    TooLarge,
+    InvalidText,
+    Disk(String),
+}
+
+fn disk(error: std::io::Error) -> WriteError {
+    if error.kind() == std::io::ErrorKind::AlreadyExists { WriteError::Exists }
+    else { WriteError::Disk(crate::io_words::why(&error)) }
+}
+
+fn writable_name(name: &str) -> bool {
+    visible(name) && !name.eq_ignore_ascii_case(super::soul::FILE)
+        && !name.ends_with([' ', '.']) && !crate::os_fs::names_a_device(name)
+}
+
+fn plain_text(words: &str) -> bool {
+    !words.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))
+}
+
 impl Directory {
     pub fn project(root: &Path) -> Option<Self> {
         if !allowed(root) { return None }
@@ -130,6 +229,116 @@ impl Directory {
 
     pub fn inspect(&self, name: &str) -> Option<Preview> {
         self.checked(|| preview(self, name))
+    }
+
+    pub fn current(&self) -> bool {
+        directory_id(&self.0) == Some(self.1)
+    }
+
+    pub fn exclusive(&self, people: &Snapshot, owner: &AssistantId, grant: &Allowed) -> bool {
+        let personal = self.personal_folder();
+        !people.all().iter().any(|person| person.allowed.iter().any(|other| {
+            let other_root = Path::new(&other.root);
+            (other.project != grant.project && other_root.starts_with(self.path()))
+                || (personal && &person.id != owner && self.path().starts_with(other_root))
+        }))
+    }
+
+    /// The editor must never seed a save from a redacted or partial preview.
+    pub fn inspect_for_edit(&self, name: &str) -> Option<(Preview, Option<Edit>)> {
+        self.checked(|| {
+            let before = self.inspect(name)?;
+            let (after, edit) = read_preview(self, name)?;
+            (before == after).then_some((after, edit))
+        })
+    }
+
+    pub fn write_file(&self, access: &Access<'_>, edit: &Edit, text: &str) -> Result<(), WriteError> {
+        let _turn = access.hold()?;
+        access.check(self)?;
+        if text.len() as u64 > LIMIT { return Err(WriteError::TooLarge) }
+        if !plain_text(text) || text.contains('\r') || crate::report::redact(text) != text {
+            return Err(WriteError::InvalidText);
+        }
+        let name = edit.path.strip_prefix(self.path()).ok().and_then(|path| path.to_str()).ok_or(WriteError::Denied)?;
+        let unchanged = || self.checked(|| read_preview(self, name)?.1).as_ref() == Some(edit);
+        if !unchanged() { return Err(WriteError::Conflict) }
+        if text == edit.text { return Ok(()) }
+        let encoded;
+        let bytes = if edit.crlf {
+            encoded = text.replace('\n', "\r\n");
+            encoded.as_bytes()
+        } else {
+            text.as_bytes()
+        };
+        if bytes.len() as u64 > LIMIT { return Err(WriteError::TooLarge) }
+        // The atomic writer resolves links. Refuse a different destination, even
+        // inside this grant, and check the whole version after staging the bytes.
+        let mut refused = None;
+        atomic_file::write_checked(&edit.path, bytes, atomic_file::Mode::Exact(edit.mode), |target| {
+            refused = access.check(self).err();
+            if refused.is_none() && (crate::os_fs::plain(target) != edit.path || !unchanged()) {
+                refused = Some(WriteError::Conflict);
+            }
+            if refused.is_some() { return Err(std::io::ErrorKind::PermissionDenied.into()) }
+            Ok(())
+        }).map_err(|error| refused.unwrap_or_else(|| disk(error)))
+    }
+
+    pub fn create_entry(&self, access: &Access<'_>, folder: &Path, name: &str, directory: bool) -> Result<(), WriteError> {
+        if !writable_name(name) { return Err(WriteError::InvalidName) }
+        let _turn = access.hold()?;
+        access.check(self)?;
+        let parent = locate(self.path(), folder).ok_or(WriteError::Denied)?;
+        let mut options = fs::OpenOptions::new();
+        options.read(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt as _;
+            // Open the directory itself and keep it from being renamed.
+            options.share_mode(3).custom_flags(0x02200000);
+        }
+        let held = options.open(&parent).map_err(disk)?;
+        #[cfg(unix)]
+        let id = crate::os_fs::file_identity(&held.metadata().map_err(disk)?);
+        #[cfg(windows)]
+        let id = crate::os_query::held_identity(&held);
+        if id.is_none() || directory_id(&parent) != id || !self.current() || locate(self.path(), folder).as_ref() != Some(&parent) {
+            return Err(WriteError::Denied);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::fd::{AsRawFd as _, FromRawFd as _};
+            let name = std::ffi::CString::new(name).map_err(|_| WriteError::InvalidName)?;
+            let fd = held.as_raw_fd();
+            // SAFETY: the held directory and single NUL-terminated leaf live through
+            // the call. Only a fresh descriptor from a successful open is adopted.
+            unsafe {
+                if directory {
+                    if libc::mkdirat(fd, name.as_ptr(), 0o700) != 0 { return Err(disk(std::io::Error::last_os_error())) }
+                } else {
+                    let flags = libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+                    let file = libc::openat(fd, name.as_ptr(), flags, 0o600 as libc::c_int);
+                    if file < 0 { return Err(disk(std::io::Error::last_os_error())) }
+                    drop(fs::File::from_raw_fd(file));
+                }
+            }
+        }
+        #[cfg(windows)]
+        {
+            let target = parent.join(name);
+            if directory {
+                fs::create_dir(target).map_err(disk)?;
+            } else if !atomic_file::write_new(&target, b"", atomic_file::PRIVATE).map_err(disk)? {
+                return Err(WriteError::Exists);
+            }
+        }
+        Ok(())
     }
 
     // A rename followed by another folder at the same path must invalidate
@@ -253,6 +462,7 @@ fn listing(root: &Path, folder: &Path, filter: &str) -> Option<Listing> {
     Some(Listing { entries, limited: items.next().is_some() })
 }
 
+#[derive(PartialEq, Eq)]
 pub enum Preview {
     Text(String),
     Large,
@@ -260,10 +470,14 @@ pub enum Preview {
 }
 
 fn preview(directory: &Directory, name: &str) -> Option<Preview> {
+    Some(read_preview(directory, name)?.0)
+}
+
+fn read_preview(directory: &Directory, name: &str) -> Option<(Preview, Option<Edit>)> {
     let root = directory.path();
     let path = regular(root, name)?;
     let before = metadata(&path)?;
-    if before.len() > LIMIT { return Some(Preview::Large) }
+    if before.len() > LIMIT { return Some((Preview::Large, None)) }
     #[cfg(windows)]
     let expected = crate::os_query::file_identity(&path)?;
     let mut options = fs::OpenOptions::new();
@@ -305,12 +519,29 @@ fn preview(directory: &Directory, name: &str) -> Option<Preview> {
     if directory_id(root)? != directory.1 { return None }
     let mut bytes = Vec::new();
     (&file).take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() as u64 > LIMIT { return Some(Preview::Large) }
+    if bytes.len() as u64 > LIMIT { return Some((Preview::Large, None)) }
     unchanged()?;
-    Some(match String::from_utf8(bytes) {
-        Ok(words) if !words.chars().any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n')) => Preview::Text(crate::report::redact(&words)),
-        _ => Preview::Binary,
-    })
+    let Ok(words) = String::from_utf8(bytes) else { return Some((Preview::Binary, None)) };
+    if !plain_text(&words) { return Some((Preview::Binary, None)) }
+    let shown = crate::report::redact(&words);
+    let edit = (|| {
+        if shown != words || !writable_name(path.file_name()?.to_str()?) || opened.permissions().readonly()
+            || !crate::os_fs::is_owned_by_me(&opened) || opened.len() != words.len() as u64
+            || opened.modified().ok()? != file.metadata().ok()?.modified().ok()?
+        {
+            return None;
+        }
+        let crlf = words.contains("\r\n");
+        let text = if crlf { words.replace("\r\n", "\n") } else { words };
+        if text.contains('\r') || (crlf && text.replace('\n', "\r\n") != shown) { return None }
+        #[cfg(unix)]
+        let identity = crate::os_fs::file_identity(&opened)?;
+        #[cfg(windows)]
+        let identity = expected;
+        Some(Edit { path, identity, modified: opened.modified().ok()?, size: opened.len(),
+            mode: opened.permissions().mode() & 0o777, text, crlf })
+    })();
+    Some((Preview::Text(shown), edit))
 }
 
 #[cfg(test)]
@@ -449,6 +680,126 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(&self.0).unwrap();
         }
+    }
+
+    #[test]
+    fn personal_creation_and_atomic_save_require_the_original_grant() {
+        use super::super::fixtures::{personal, store_at};
+        let Fixture(ref base) = Fixture::new("write-personal");
+        let store = store_at(&base.join("assistants/people.json"));
+        let owner = store.create(personal("Wren")).unwrap();
+        let root = store.home_of(&owner, "Wren");
+        fs::create_dir_all(&root).unwrap();
+        let grant = store.allow_folder(&owner, 1, &root).unwrap();
+        let dir = Directory::personal(&base.join("assistants/assistant-homes"), &root, owner.as_str()).unwrap();
+        let access = Access {
+            store: &store, owner: &owner, grant: &grant, revision: 2, thread: &root, project: &grant.project, binding: None,
+        };
+        dir.create_entry(&access, Path::new(""), "notes", true).unwrap();
+        let create = || dir.create_entry(&access, Path::new("notes"), "entry.md", false);
+        create().unwrap();
+        let file = root.join("notes/entry.md");
+        let open = || dir.inspect_for_edit("notes/entry.md").unwrap().1.unwrap();
+        let empty = open();
+        assert_eq!(empty.text(), "");
+        dir.write_file(&access, &empty, "first\nsecond\n").unwrap();
+        let saved = open();
+        assert_ne!(saved.identity, empty.identity);
+        assert_eq!(create(), Err(WriteError::Exists));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "first\nsecond\n");
+        assert_eq!(dir.write_file(&access, &empty, "stale"), Err(WriteError::Conflict));
+        store.revoke_project(&owner, 2, &grant.project).unwrap();
+        assert_eq!(dir.write_file(&access, &saved, "denied"), Err(WriteError::Denied));
+        assert_eq!(create(), Err(WriteError::Denied));
+        assert_eq!(fs::read_to_string(file).unwrap(), saved.text());
+    }
+
+    #[test]
+    fn project_save_preserves_line_ends_and_refuses_concurrent_edits_and_replacements() {
+        use super::super::fixtures::{personal, store_at};
+        let Fixture(ref base) = Fixture::new("write-project");
+        let root = base.join("project");
+        fs::create_dir(&root).unwrap();
+        let store = store_at(&base.join("assistants/people.json"));
+        let owner = store.create(personal("Wren")).unwrap();
+        let grant = store.allow_folder(&owner, 1, &root).unwrap();
+        let access = Access {
+            store: &store, owner: &owner, grant: &grant, revision: 2, thread: &root, project: &grant.project, binding: None,
+        };
+        let dir = Directory::project(&root).unwrap();
+        let file = root.join("note");
+        let open = || dir.inspect_for_edit("note").unwrap().1.unwrap();
+        fs::write(&file, "first\r\n").unwrap();
+        let edit = open();
+        assert_eq!(edit.text(), "first\n");
+        dir.write_file(&access, &edit, "second\nline").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "second\r\nline");
+        for text in ["other!\r\nline", "short"] {
+            let edit = open();
+            fs::write(&file, text).unwrap();
+            assert_eq!(dir.write_file(&access, &edit, "mine"), Err(WriteError::Conflict));
+            assert_eq!(fs::read_to_string(&file).unwrap(), text);
+        }
+        let edit = open();
+        fs::File::options().write(true).open(&file).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(60)).unwrap();
+        assert_eq!(dir.write_file(&access, &edit, "mine"), Err(WriteError::Conflict));
+        let edit = open();
+        fs::rename(&root, base.join("old")).unwrap();
+        fs::create_dir(&root).unwrap();
+        fs::write(&file, "replacement").unwrap();
+        assert_eq!(dir.write_file(&access, &edit, "mine"), Err(WriteError::Denied));
+        assert_eq!(fs::read_to_string(&file).unwrap(), "replacement");
+    }
+
+    #[test]
+    fn creation_and_save_reject_redirects_private_names_and_redacted_previews() {
+        use super::super::fixtures::{personal, store_at};
+        let Fixture(ref base) = Fixture::new("write-links");
+        let root = base.join("project");
+        let outside = base.join("outside");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let store = store_at(&base.join("assistants/people.json"));
+        let owner = store.create(personal("Wren")).unwrap();
+        let grant = store.allow_folder(&owner, 1, &root).unwrap();
+        let access = Access {
+            store: &store, owner: &owner, grant: &grant, revision: 2, thread: &root, project: &grant.project, binding: None,
+        };
+        let dir = Directory::project(&root).unwrap();
+        for folder in [true, false] {
+            for name in ["", ".", "..", ".env", "a/b", "a\\b", "x:y", "SOUL.md", "memory.md", "secret.json", "id_rsa"] {
+                assert!(dir.create_entry(&access, Path::new(""), name, folder).is_err());
+            }
+            for parent in [Path::new("../outside"), outside.as_path()] {
+                assert!(dir.create_entry(&access, parent, "escape", folder).is_err());
+            }
+        }
+        for (name, text) in [("soul.MD", "persona"), ("note", "api_key=synthetic_value"), ("data", "a\0b")] {
+            fs::write(root.join(name), text).unwrap();
+            assert!(dir.inspect_for_edit(name).unwrap().1.is_none());
+        }
+        let child = root.join("child");
+        fs::create_dir(&child).unwrap();
+        let narrowed = Access { thread: &child, ..access };
+        assert_eq!(dir.create_entry(&narrowed, Path::new(""), "escape", false), Err(WriteError::Denied));
+        let file = root.join("entry");
+        fs::write(&file, "original").unwrap();
+        let edit = dir.inspect_for_edit("entry").unwrap().1.unwrap();
+        let target = outside.join("entry");
+        fs::write(&target, "other").unwrap();
+        fs::remove_file(&file).unwrap();
+        fs::hard_link(&target, &file).unwrap();
+        assert!(dir.write_file(&access, &edit, "mine").is_err());
+        #[cfg(unix)]
+        {
+            fs::remove_file(&file).unwrap();
+            std::os::unix::fs::symlink(&target, &file).unwrap();
+            std::os::unix::fs::symlink(&outside, root.join("redirect")).unwrap();
+            assert!(dir.write_file(&access, &edit, "mine").is_err());
+            assert!(dir.create_entry(&access, Path::new("redirect"), "escape", false).is_err());
+        }
+        assert!(!outside.join("escape").exists());
+        assert_eq!(fs::read_to_string(target).unwrap(), "other");
     }
 
     #[test]

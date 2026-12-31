@@ -1,4 +1,4 @@
-//! The assistant's read-only Files dock. Its selection never enters the general
+//! The assistant's scoped Files dock. Its selection never enters the general
 //! tree, which can follow a different Thread or widen to a repository.
 use super::*;
 use super::assistants::Of;
@@ -21,7 +21,7 @@ struct Scope {
     selected: usize,
     current: usize,
     grant: crate::assistants::record::Allowed,
-    revision: u64,
+    owner_revision: u64,
 }
 
 #[derive(Clone, Default)]
@@ -35,6 +35,10 @@ struct Folder {
 #[derive(Clone)]
 enum Page {
     Browse(Folder),
+    Edit(std::sync::Arc<path::Edit>),
+    New(bool),
+    Save,
+    Cancel,
     Draft(Box<Page>, std::sync::Arc<str>),
     Linked(Box<Page>, usize),
     Handoff(PathBuf),
@@ -132,14 +136,10 @@ fn personal_base_resolves_the_mac_temp_alias_without_following_bot_folders() {
     assert_eq!(personal_base(base), Some(expected));
 }
 
-impl Workspace {
-    fn files_for_assistant(&self, pane: PaneId, selected: Option<usize>, cx: &gpui_kit::App) -> Option<Scope> {
-        if self.tabs.get(self.active)?.focused != pane { return None }
-        let tie = self.space_tie(pane, cx)?;
-        let people = self.assistants.store.read();
-        if !tie.host.is_empty() || self.tie_of_pane(pane, &people, cx)? != tie { return None }
-        let terminal = self.panes.get(&pane)?.terminal.read(cx);
-        let thread = terminal.chat()?.folder()?;
+impl Scope {
+    fn resolve(store: &crate::assistants::store::Store, people: &crate::assistants::snapshot::Snapshot,
+        tie: Of, thread: PathBuf, selected: Option<usize>) -> Option<Self>
+    {
         let cleared = people.clear(&tie.assistant, "", &thread).ok()?;
         if thread != cleared.folder || cleared.project != tie.project { return None }
         let one = people.get(&tie.assistant)?;
@@ -155,7 +155,7 @@ impl Workspace {
         };
         if place.project != grant.project || Path::new(&grant.root) != place.root { return None }
         let folder = if crate::assistants::store::is_home(&grant.root) {
-            let home = self.assistants.store.home_of(&tie.assistant, "");
+            let home = store.home_of(&tie.assistant, "");
             if place.folder != place.root || crate::assistants::store::owner_of_home(&grant.root).as_ref() != Some(&tie.assistant) {
                 return None;
             }
@@ -163,15 +163,28 @@ impl Workspace {
         } else {
             path::Directory::cleared(&place)?
         };
-        let personal = folder.personal_folder();
-        if people.all().iter().any(|person| person.allowed.iter().any(|other| {
-            let other_root = Path::new(&other.root);
-            (other.project != grant.project && other_root.starts_with(folder.path()))
-                || (personal && person.id != one.id && folder.path().starts_with(other_root))
-        })) {
-            return None;
-        }
-        Some(Scope { tie, thread, root: place.root, folder, selected, current, grant: grant.clone(), revision: people.revision() })
+        if !folder.exclusive(people, &tie.assistant, grant) { return None }
+        Some(Self { tie, thread, root: place.root, folder, selected, current, grant: grant.clone(), owner_revision: one.revision })
+    }
+
+    // Location buttons hold indices into this assistant’s grants. A store-wide
+    // counter also changes when someone edits an entirely different assistant.
+    fn held_in(&self, people: &crate::assistants::snapshot::Snapshot) -> bool {
+        people.get(&self.tie.assistant).is_some_and(|one| {
+            one.revision == self.owner_revision && one.allowed.get(self.selected) == Some(&self.grant)
+        }) && self.folder.exclusive(people, &self.tie.assistant, &self.grant)
+    }
+}
+
+impl Workspace {
+    fn files_for_assistant(&self, pane: PaneId, selected: Option<usize>, cx: &gpui_kit::App) -> Option<Scope> {
+        if self.tabs.get(self.active)?.focused != pane { return None }
+        let tie = self.space_tie(pane, cx)?;
+        let people = self.assistants.store.read();
+        if !tie.host.is_empty() || self.tie_of_pane(pane, &people, cx)? != tie { return None }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let thread = terminal.chat()?.folder()?;
+        Scope::resolve(&self.assistants.store, &people, tie, thread, selected)
     }
 
     pub(super) fn assistant_reference(&mut self, pane: PaneId, target: &Path, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -258,7 +271,7 @@ impl Workspace {
                 let request = page.clone();
                 cx.background_executor().spawn(async move {
                     let people = stores.people.read();
-                    if people.revision() != scope.revision { return None }
+                    if !scope.held_in(&people) { return None }
                     let book = stores.tasks.read();
                     if let Some(result) = result_reference(&scope, &people, book.all(), &target) {
                         return Some(match request {
@@ -293,8 +306,7 @@ impl Workspace {
             let ready = cx.background_executor().spawn(async move {
                 // The worker may have waited while another window removed a grant.
                 let people = stores.people.read();
-                if people.revision() != held.revision
-                    || people.get(&held.tie.assistant)?.allowed.get(held.selected)? != &held.grant
+                if !held.held_in(&people)
                     || people.clear(&held.tie.assistant, "", &held.thread).ok()?.project != held.tie.project
                     || people.clear(&held.tie.assistant, "", held.folder.path()).ok()?.project != held.grant.project
                 {
@@ -310,13 +322,17 @@ impl Workspace {
                     Page::File { folder, name, start, .. } => {
                         let back = Page::Browse(folder.clone());
                         let file = folder.relative.join(&name);
-                        let content = reference::inspect(&held.folder, file.to_str()?)?;
+                        let (content, edit) = held.folder.inspect_for_edit(file.to_str()?)?;
                         let label = held.folder.path().file_name()?.to_str()?;
                         let title = format!("{label} · {}", file.display());
                         let start = rows::linked_offset(&content, line, start);
-                        Some(rows::preview(&title, content, start, back, held.selected == held.current, |start| Page::File {
+                        let mut rows = rows::preview(&title, content, start, back, held.selected == held.current, |start| Page::File {
                             folder: folder.clone(), name: name.clone(), start, siblings: Vec::new(),
-                        }))
+                        });
+                        if let Some(edit) = edit {
+                            rows.insert(2, Row(tr!("Edit").into(), "edit".into(), Some(Page::Edit(std::sync::Arc::new(edit)))));
+                        }
+                        Some(rows)
                     }
                     Page::Changes(offset) => {
                         let book = stores.tasks.read();
@@ -369,7 +385,8 @@ impl Workspace {
                         let root = &people.get(&held.tie.assistant)?.allowed.get(index)?.root;
                         Some(rows::confirm_switch(index, *file, root))
                     }
-                    Page::Draft(..) | Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Choose | Page::Select(_) => None,
+                    Page::Edit(_) | Page::New(_) | Page::Save | Page::Cancel
+                    | Page::Draft(..) | Page::Handoff(_) | Page::Linked(..) | Page::Find(_) | Page::Task(..) | Page::Restore(_) | Page::Retry | Page::Project | Page::Locations | Page::Choose | Page::Select(_) => None,
                 }
             }).await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -425,6 +442,7 @@ impl Workspace {
         let Some(panel) = self.files.card.assistant.as_mut() else { return };
         let (pane, scope, assistant) = (panel.pane, panel.scope.clone(), panel.owner.clone());
         if self.tabs.get(self.active).is_none_or(|tab| tab.focused != pane) { return }
+        if panel.writing() && !matches!(action, Page::Save | Page::Cancel) { return }
         action.keep_listing(panel.page.as_ref(), &panel.rows);
         let picking = panel.locations.take().is_some();
         if picking { window.focus(&self.card_stop_handle("assistant-files-locations", cx), cx); }
@@ -437,7 +455,7 @@ impl Workspace {
                     .filter(|now| now.tie == held.tie && now.thread == held.thread) else {
                     return self.files_recover(pane, window, cx);
                 };
-                if current.revision != held.revision {
+                if current.owner_revision != held.owner_revision {
                     return self.files_load(pane, current, Page::Browse(Folder::default()), window, cx);
                 }
                 self.files_locations(pane, held, window, cx);
@@ -479,6 +497,9 @@ impl Workspace {
             _ => {
                 let Some(scope) = scope.clone() else { return };
                 if self.files_for_assistant(pane, Some(scope.selected), cx).as_ref() != Some(&scope) {
+                    if matches!(action, Page::Edit(_) | Page::New(_) | Page::Save | Page::Cancel) {
+                        return self.files_recover(pane, window, cx);
+                    }
                     // A location index can point to another grant after a reorder.
                     let retry = match &action {
                         Page::Select(_) | Page::OpenAt(..) | Page::Task(..) | Page::Choose => Page::Browse(Folder::default()),
@@ -487,6 +508,7 @@ impl Workspace {
                     return self.files_lost(pane, &scope, retry, window, cx);
                 }
                 match &action {
+                    Page::Edit(_) | Page::New(_) | Page::Save | Page::Cancel => self.files_write_action(action, scope, window, cx),
                     Page::Find(folder) => self.files_find(folder.clone(), window, cx),
                     Page::Choose => self.files_choose(pane, scope, window, cx),
                     Page::Task(id, key) => {
@@ -505,7 +527,7 @@ impl Workspace {
                     }
                     Page::Select(index) | Page::OpenAt(index, _) => {
                         let Some(next) = self.files_for_assistant(pane, Some(*index), cx)
-                            .filter(|next| next.tie == scope.tie && next.thread == scope.thread && next.revision == scope.revision) else {
+                            .filter(|next| next.tie == scope.tie && next.thread == scope.thread && next.owner_revision == scope.owner_revision) else {
                             let rows = match &action {
                                 Page::OpenAt(..) => rows::unavailable(action.clone()),
                                 _ => rows::missing_location(*index),
